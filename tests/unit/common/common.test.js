@@ -28,6 +28,9 @@ import { computeUserInitials } from "/static/js/common/users/initials.js";
 import { isObjectEmpty } from "/static/js/common/utils.js";
 import { resetDom, setLocationPath, mockScrollTo } from "/tests/unit/test-utils/dom.js";
 
+// Inline 1x1 GIF used to verify recovery loads without external network requests.
+const RECOVERED_IMAGE_URL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
+
 describe("common utilities", () => {
   const originalPath = window.location.pathname;
 
@@ -317,7 +320,7 @@ describe("common utilities", () => {
     expect(image.dataset.ocgBrokenImagePlaceholder).to.equal(undefined);
   });
 
-  it("clears broken image state when a later source loads", () => {
+  it("clears broken image state when a later source loads", async () => {
     // Create the image fixture.
     const container = document.createElement("div");
     const image = document.createElement("img");
@@ -325,12 +328,17 @@ describe("common utilities", () => {
     container.append(image);
     document.body.append(container);
 
-    // Assert the error event.
+    // Trigger the fallback, then let a real replacement image load so currentSrc updates.
     image.dispatchEvent(new Event("error"));
-    image.src = "https://example.com/recovered.png";
-    image.dispatchEvent(new Event("load"));
+    expect(image.dataset.ocgBrokenImagePlaceholder).to.equal("true");
 
-    // The image fallback is left untouched.
+    const imageLoaded = new Promise((resolve) => {
+      image.addEventListener("load", resolve, { once: true });
+    });
+    image.src = RECOVERED_IMAGE_URL;
+    await imageLoaded;
+
+    // The broken-image placeholder state is cleared.
     expect(image.dataset.ocgBrokenImagePlaceholder).to.equal(undefined);
     expect(image.classList.contains("invisible")).to.equal(false);
     expect(image.parentElement?.classList.contains("relative")).to.equal(false);
