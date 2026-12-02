@@ -48,7 +48,6 @@ describe("group membership", () => {
     withHtmx: true,
     withScroll: true,
     withSwal: true,
-    bodyDatasetKeysToClear: ["membershipListenersReady"],
   });
 
   it("shows the leave action after a successful membership check", () => {

@@ -467,6 +467,44 @@ test.describe("group dashboard check-in", () => {
     await expect.poll(wakeLock).toEqual({ held: 0, requests: 1 });
   });
 
+  scannerTest(
+    "scanner opens after navigating to invitations, reloading, and going back @mobile",
+    async ({ checkInManagerGroupPage }) => {
+      // Load Check-In with a deterministic camera before navigating away.
+      await installFakeQrScanner(checkInManagerGroupPage);
+      await navigateToPath(checkInManagerGroupPage, "/dashboard/group?tab=check-in");
+      await expect(checkInManagerGroupPage.locator("[data-group-check-in-root]")).toHaveAttribute(
+        "data-group-check-in-ready",
+        "true",
+      );
+
+      // Navigate to Invitations from the user menu via hx-boost, reload, then go back.
+      await checkInManagerGroupPage.getByRole("button", { name: "User menu" }).click();
+      const userMenu = checkInManagerGroupPage.locator("#user-dropdown");
+      await expect(userMenu).toBeVisible();
+      await userMenu.getByRole("menuitem", { name: "Invitations" }).click();
+      await expect(checkInManagerGroupPage).toHaveURL(/\/dashboard\/user\?tab=invitations$/u);
+      await checkInManagerGroupPage.reload();
+      await expect(checkInManagerGroupPage.getByText("Event Invitations", { exact: true })).toBeVisible();
+      await checkInManagerGroupPage.goBack();
+      await expect(checkInManagerGroupPage).toHaveURL(/\/dashboard\/group\?tab=check-in$/u);
+      await expect(checkInManagerGroupPage.locator("[data-group-check-in-root]")).toHaveAttribute(
+        "data-group-check-in-ready",
+        "true",
+      );
+
+      // Verify the restored scan button opens and starts the scanner.
+      const scanButton = checkInManagerGroupPage.locator("[data-group-check-in-open]", {
+        hasText: TEST_OPEN_CHECK_IN_EVENT.name,
+      });
+      await expect(scanButton).toBeVisible();
+      await scanButton.click();
+      const modal = checkInManagerGroupPage.locator("#group-check-in-scanner-modal");
+      await expect(modal).toBeVisible();
+      await expect(modal.getByText("Hold an attendee QR code inside the frame.")).toBeVisible();
+    },
+  );
+
   test("organizer recovers mobile check-in after selecting a read-only group @mobile", async ({
     organizerGroupPage,
   }) => {

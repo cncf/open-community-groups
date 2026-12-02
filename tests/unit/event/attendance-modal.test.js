@@ -11,7 +11,6 @@ import { mockFetch } from "/tests/unit/test-utils/network.js";
 
 // Initialize attendance dom for the test.
 const initializeAttendanceDom = async () => {
-  document.body.dataset.attendanceListenersReady = "true";
   await import(`/static/js/event/attendance.js?test=${Date.now()}`);
 };
 
@@ -430,7 +429,6 @@ describe("event attendance paid modal", () => {
   const env = useDashboardTestEnv({
     path: "/events/test-event",
     withSwal: true,
-    bodyDatasetKeysToClear: ["attendanceListenersReady"],
   });
 
   it("keeps the logged-out paid flow on the sign-in alert instead of opening the modal", async () => {

@@ -1,4 +1,4 @@
-import { expect } from "@open-wc/testing";
+import { expect, waitUntil } from "@open-wc/testing";
 
 import { Calendar } from "/static/js/community/explore/calendar.js";
 import {
@@ -263,6 +263,28 @@ describe("explore helpers", () => {
     // The payload initializes the calendar and the buttons call its public API.
     const [calendarApi] = calendars;
     expect(calendarApi.events).to.have.length(1);
+    expect(calendarApi.todayCalls).to.equal(1);
+    expect(calendarApi.previousCalls).to.equal(1);
+    expect(calendarApi.nextCalls).to.equal(1);
+  });
+
+  it("binds restored calendar buttons once across afterSwap and historyRestore", async () => {
+    // Render a restored calendar snapshot and trigger HTMX's restore lifecycle order.
+    const calendars = mockFullCalendar();
+    document.body.innerHTML = CALENDAR_VIEW_HTML;
+    document.body.dispatchEvent(new CustomEvent("htmx:afterSwap", { bubbles: true }));
+    document.body.dispatchEvent(new CustomEvent("htmx:historyRestore", { bubbles: true }));
+    await waitUntil(() => calendars.length > 0);
+    await waitForMicrotask();
+
+    // Click each month control once.
+    document.getElementById("current-month-btn").click();
+    document.getElementById("prev-month-btn").click();
+    document.getElementById("next-month-btn").click();
+
+    // Each button fires its calendar action once.
+    expect(calendars).to.have.length(1);
+    const [calendarApi] = calendars;
     expect(calendarApi.todayCalls).to.equal(1);
     expect(calendarApi.previousCalls).to.equal(1);
     expect(calendarApi.nextCalls).to.equal(1);

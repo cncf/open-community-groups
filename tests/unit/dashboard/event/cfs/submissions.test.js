@@ -17,7 +17,6 @@ describe("review-submission-modal", () => {
     withHtmx: true,
     withScroll: true,
     withSwal: true,
-    bodyDatasetKeysToClear: ["cfsSubmissionModalReady"],
   });
 
   useMountedElementsCleanup("review-submission-modal");

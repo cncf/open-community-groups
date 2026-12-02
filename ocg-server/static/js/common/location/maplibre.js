@@ -32,6 +32,9 @@ export const loadMap = async (divId, lat, lng, options = {}) => {
   await loadMapScript();
   if (!container?.isConnected || document.getElementById(divId) !== container) return null;
 
+  // Clear stale MapLibre canvases and controls preserved in HTMX history snapshots.
+  container.replaceChildren();
+
   const interactive = options.interactive !== false;
   let styleUrl = getMapStyleUrl(getResolvedTheme());
   const map = new maplibregl.Map({

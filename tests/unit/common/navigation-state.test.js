@@ -1,10 +1,12 @@
 import { expect } from "@open-wc/testing";
 
+import { markDatasetReady } from "/static/js/common/dom.js";
 import {
   clearRestoredLoadingState,
   initializeNavigationState,
   isNavigationSwap,
 } from "/static/js/common/navigation-state.js";
+import { waitForMicrotask } from "/tests/unit/test-utils/async.js";
 import {
   resetDom,
   trackAddedEventListeners,
@@ -244,6 +246,28 @@ describe("navigation state", () => {
 
     // A restored page needs no reload.
     expect(reloads).to.equal(0);
+  });
+
+  it("strips mirrored dataset readiness attributes before HTMX history snapshots", async () => {
+    // Register navigation state and mark an element inside body ready.
+    initializeNavigationState();
+    const section = document.createElement("section");
+    document.body.append(section);
+    markDatasetReady(section, "navigationSnapshotReady");
+
+    // Dispatch beforeHistorySave and clone the body as HTMX does.
+    document.body.dispatchEvent(
+      new CustomEvent("htmx:beforeHistorySave", {
+        bubbles: true,
+        detail: { historyElt: document.body },
+      }),
+    );
+    const snapshot = document.body.cloneNode(true);
+
+    // The snapshot omits the attribute while the live element regains it.
+    expect(snapshot.querySelector("section").dataset.navigationSnapshotReady).to.equal(undefined);
+    await waitForMicrotask();
+    expect(section.dataset.navigationSnapshotReady).to.equal("true");
   });
 
   it("clears loading classes retained by a history snapshot", () => {

@@ -98,13 +98,31 @@ describe("event agenda filter", () => {
       session.hidden = true;
     });
 
-    // Initialize the restored agenda.
-    initializeAgendaFilter(document, { historyRestore: true });
+    // Initialize via htmx:historyRestore and verify filtering works again.
+    document.body.dispatchEvent(new CustomEvent("htmx:historyRestore", { bubbles: true }));
 
     // Every session is visible and the filter listener is bound again.
     expect(visibleSessionNames()).to.have.length(4);
     selectLabels(["label-ai"]);
     expect(visibleSessionNames()).to.deep.equal(["AI keynote", "AI security panel"]);
+  });
+
+  it("reconciles stale filtered sessions when the module initializes after history restore", () => {
+    // Render a restored snapshot carrying hidden sessions and a stale ready marker.
+    renderAgenda();
+    const agenda = document.querySelector("[data-agenda]");
+    agenda.dataset.agendaFilterReady = "true";
+    agenda.querySelectorAll("[data-agenda-session]").forEach((session) => {
+      session.hidden = true;
+    });
+
+    // Initialize without historyRestore, as when an async module loads after Back.
+    initializeAgendaFilter(document);
+
+    // Every session is visible again and filtering works.
+    expect(visibleSessionNames()).to.have.length(4);
+    selectLabels(["label-room"]);
+    expect(visibleSessionNames()).to.deep.equal(["Room A workshop"]);
   });
 });
 

@@ -25,7 +25,6 @@ export const initializeUserCheckIn = (container = document, { historyRestore = f
   if (historyRestore) {
     activeRoot = null;
     releaseScreen();
-    delete root.dataset.userCheckInReady;
   }
   if (!markDatasetReady(root, "userCheckInReady")) {
     return;

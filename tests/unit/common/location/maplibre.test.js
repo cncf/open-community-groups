@@ -72,6 +72,19 @@ describe("shared MapLibre map", () => {
     expect(darkMap.options.style).to.equal(DARK_STYLE_URL);
   });
 
+  it("clears stale map markup before mounting into a restored container", async () => {
+    // Seed the map container with serialized canvas markup from a history snapshot.
+    const container = document.getElementById("location-map");
+    container.innerHTML = '<div class="maplibregl-canvas-container">stale</div>';
+
+    // Load a fresh map into the container.
+    await loadMap("location-map", 36.7213, -4.4214);
+
+    // Verify stale snapshot children were removed before constructing the new map.
+    expect(container.querySelector(".maplibregl-canvas-container")).to.equal(null);
+    expect(mapLibre.maps).to.have.length(1);
+  });
+
   it("swaps the basemap once per color theme change", async () => {
     // Load a map with a style transform, then switch to dark twice within one frame.
     const transformStyle = (previousStyle, nextStyle) => nextStyle;

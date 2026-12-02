@@ -3,6 +3,7 @@ import { expect } from "@open-wc/testing";
 import {
   bindOutsideClickListener,
   buildElementId,
+  clearDatasetReady,
   closestElement,
   closestElementWithinRoot,
   ensureElementId,
@@ -18,6 +19,7 @@ import {
   loadStylesheetOnce,
   markDatasetReady,
   setElementHidden,
+  stripMirroredDatasetAttributesForSnapshot,
   toggleElementHidden,
 } from "/static/js/common/dom.js";
 import { waitForMicrotask } from "/tests/unit/test-utils/async.js";
@@ -139,18 +141,51 @@ describe("common dom", () => {
     expect(initializedIds).to.deep.equal(["root", "child"]);
   });
 
-  it("marks dataset readiness once", () => {
+  it("marks dataset readiness once per runtime element instance", () => {
     // Build the element that owns a behavior-ready flag.
     const element = document.createElement("section");
 
-    // The helper marks the element only the first time.
+    // The helper marks the element once and mirrors the DOM attribute.
     expect(isDatasetReady(element, "behaviorReady")).to.equal(false);
     expect(markDatasetReady(element, "behaviorReady")).to.equal(true);
     expect(isDatasetReady(element, "behaviorReady")).to.equal(true);
+    expect(element.dataset.behaviorReady).to.equal("true");
     expect(markDatasetReady(element, "behaviorReady")).to.equal(false);
+
+    // A cloned element keeps the serialized attribute without runtime readiness.
+    const restoredClone = element.cloneNode(true);
+    expect(restoredClone.dataset.behaviorReady).to.equal("true");
+    expect(isDatasetReady(restoredClone, "behaviorReady")).to.equal(false);
+    expect(markDatasetReady(restoredClone, "behaviorReady")).to.equal(true);
+    expect(isDatasetReady(restoredClone, "behaviorReady")).to.equal(true);
+
+    // Clearing readiness resets both runtime state and the mirrored attribute.
+    clearDatasetReady(element, "behaviorReady");
+    expect(isDatasetReady(element, "behaviorReady")).to.equal(false);
+    expect(element.dataset.behaviorReady).to.equal(undefined);
+    expect(markDatasetReady(element, "behaviorReady")).to.equal(true);
 
     // Missing elements are treated as not markable.
     expect(markDatasetReady(null, "behaviorReady")).to.equal(false);
+    expect(() => clearDatasetReady(null, "behaviorReady")).not.to.throw();
+  });
+
+  it("strips mirrored dataset readiness attributes for HTMX history snapshots and restores live ones", async () => {
+    // Mount an element inside body and mark it ready.
+    const element = document.createElement("section");
+    document.body.append(element);
+    markDatasetReady(element, "snapshotReady");
+    expect(element.dataset.snapshotReady).to.equal("true");
+
+    // Strip mirrored attributes right before HTMX snapshots the root.
+    stripMirroredDatasetAttributesForSnapshot(document.body);
+    const snapshot = document.body.cloneNode(true);
+
+    // The snapshot omits the attribute while the live element regains it on the next microtask.
+    expect(snapshot.querySelector("section").dataset.snapshotReady).to.equal(undefined);
+    await waitForMicrotask();
+    expect(element.dataset.snapshotReady).to.equal("true");
+    expect(isDatasetReady(element, "snapshotReady")).to.equal(true);
   });
 
   it("sets element hidden state", () => {

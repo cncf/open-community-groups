@@ -1,5 +1,5 @@
 import { closeActionsMenus } from "/static/js/common/actions-menu.js";
-import { initializeMatchingRoots } from "/static/js/common/dom.js";
+import { initializeMatchingRoots, stripMirroredDatasetAttributesForSnapshot } from "/static/js/common/dom.js";
 import { resetRestoredModalState } from "/static/js/common/modals/modal-lifecycle.js";
 
 // Layout refreshers that redraw the current view after an action and keep its alert open.
@@ -68,6 +68,9 @@ export const initializeNavigationState = ({ reloadPage = () => window.location.r
     const requester = event.detail?.requestConfig?.elt;
     const isRefresh = requester instanceof Element && requester.matches(KEEPS_ALERTS_SELECTOR);
     dismissNavigationOverlays({ refreshedView: isRefresh ? event.detail?.target : undefined });
+  });
+  document.addEventListener("htmx:beforeHistorySave", (event) => {
+    stripMirroredDatasetAttributesForSnapshot(event.detail?.historyElt);
   });
   // HTMX reports only a refetch error status, so a network failure is caught on the refetch itself
   document.addEventListener("htmx:historyCacheMiss", (event) => {

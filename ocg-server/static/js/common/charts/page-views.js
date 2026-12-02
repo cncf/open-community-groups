@@ -1,8 +1,7 @@
-import { initializeOnReadyAndHtmxLoad, markDatasetReady } from "/static/js/common/dom.js";
+import { initializeOnReadyAndHtmxLoad } from "/static/js/common/dom.js";
 
 const HTMX_HISTORY_PATH_STORAGE_KEY = "htmx-current-path-for-history";
 const PAGE_VIEW_SELECTOR = "[data-page-view]";
-const PAGE_VIEW_READY_KEY = "pageViewReady";
 const UTM_PARAM_NAMES = ["utm_campaign", "utm_medium", "utm_source"];
 
 /** Mutable page view queue state shared by visibility and page-show listeners. */
@@ -50,10 +49,12 @@ export const trackPageView = ({ entityId, entityType }) => {
  */
 export const initializePageViewTracking = (root = document) => {
   getPageViewMarkers(root).forEach((marker) => {
-    if (!markDatasetReady(marker, PAGE_VIEW_READY_KEY)) {
+    // Persist on the DOM dataset so HTMX history snapshots do not replay this view.
+    if (marker.dataset.pageViewReady === "true") {
       return;
     }
 
+    marker.dataset.pageViewReady = "true";
     trackPageView({
       entityId: marker.dataset.entityId || "",
       entityType: marker.dataset.entityType || "",

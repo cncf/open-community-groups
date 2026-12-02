@@ -14,15 +14,9 @@ const TAB_SELECTOR = '[role="tab"]';
 /**
  * Initializes the agenda day tabs on event pages.
  * @param {Document|Element} root Root element containing agenda tabs
- * @param {object} [context] Initialization context
- * @param {boolean} [context.historyRestore] Whether the root came from the HTMX history cache
  */
-export const initializeAgendaTabs = (root = document, { historyRestore = false } = {}) => {
+export const initializeAgendaTabs = (root = document) => {
   initializeMatchingRoots(root, AGENDA_TABS_SELECTOR, (tablist) => {
-    // Rebind restored snapshots, whose ready marker survives without listeners.
-    if (historyRestore) {
-      delete tablist.dataset[AGENDA_TABS_READY_KEY];
-    }
     if (!markDatasetReady(tablist, AGENDA_TABS_READY_KEY)) {
       return;
     }
