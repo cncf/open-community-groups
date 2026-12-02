@@ -504,6 +504,7 @@ select set_eq(
         ('resolve_unique_username(p_base_username text, p_excluded_user_id uuid)'),
         ('respond_session_proposal_co_speaker_invitation(p_actor_user_id uuid, p_session_proposal_id uuid, p_accepted boolean)'),
         ('resubmit_cfs_submission(p_actor_user_id uuid, p_cfs_submission_id uuid)'),
+        ('retry_event_meeting_sync(p_group_id uuid, p_event_id uuid, p_session_id uuid)'),
         ('revoke_group_user_badge(p_actor_user_id uuid, p_community_id uuid, p_group_id uuid, p_user_badge_id uuid, p_reason text)'),
         ('revoke_user_badge(p_actor_user_id uuid, p_user_badge_id uuid)'),
         ('revoke_user_badges_on_user_delete()'),

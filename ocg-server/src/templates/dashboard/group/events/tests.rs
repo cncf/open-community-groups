@@ -636,6 +636,72 @@ fn test_update_page_marks_past_events_for_meeting_details() {
 }
 
 #[test]
+fn test_update_page_renders_meeting_sync_state_hooks() {
+    // Setup upcoming published, ongoing published, and upcoming draft events
+    let mut published_upcoming = sample_update_page(GroupExternalPaymentsContext::default(), true);
+    published_upcoming.event.published = true;
+    published_upcoming.event.starts_at = Some(Utc::now() + Duration::hours(2));
+    published_upcoming.event.ends_at = Some(Utc::now() + Duration::hours(4));
+
+    let mut ongoing = sample_update_page(GroupExternalPaymentsContext::default(), true);
+    ongoing.event.published = true;
+    ongoing.event.starts_at = Some(Utc::now() - Duration::minutes(30));
+    ongoing.event.ends_at = Some(Utc::now() + Duration::hours(2));
+
+    let mut draft = sample_update_page(GroupExternalPaymentsContext::default(), true);
+    draft.event.published = false;
+    draft.event.starts_at = Some(Utc::now() + Duration::hours(2));
+    draft.event.ends_at = Some(Utc::now() + Duration::hours(4));
+
+    let cases = [
+        ("published upcoming", published_upcoming, false, false),
+        ("ongoing", ongoing, true, false),
+        ("draft", draft, false, true),
+    ];
+
+    for (case, mut page, expected_started, expected_unpublished) in cases {
+        page.meetings_enabled = true;
+        let event_id = page.event.event_id;
+        let html = page.render().unwrap();
+
+        // Check event online-event-details carries retry URL, started and unpublished hooks
+        let online_tag = opening_tag_with(&html, r#"id="online-event-details""#);
+        assert!(
+            online_tag.contains(&format!(
+                r#"retry-url="/dashboard/group/events/{event_id}/meeting/retry""#
+            )),
+            "{case}: retry-url"
+        );
+        assert_eq!(
+            online_tag.split_whitespace().any(|token| token == "meeting-started"),
+            expected_started,
+            "{case}: meeting-started"
+        );
+        assert_eq!(
+            online_tag
+                .split_whitespace()
+                .any(|token| token == "event-unpublished"),
+            expected_unpublished,
+            "{case}: event-unpublished"
+        );
+
+        // Check sessions-section carries event-id and unpublished hooks
+        let sessions_tag = opening_tag_with(&html, "<sessions-section");
+        assert!(
+            sessions_tag.contains(&format!(r#"event-id="{event_id}""#)),
+            "{case}: sessions event-id"
+        );
+        assert_eq!(
+            sessions_tag
+                .split_whitespace()
+                .any(|token| token == "event-unpublished"),
+            expected_unpublished,
+            "{case}: sessions event-unpublished"
+        );
+    }
+}
+
+#[test]
 fn test_update_page_renders_event_id_in_details() {
     // Render the update page
     let page = sample_update_page(GroupExternalPaymentsContext::default(), true);

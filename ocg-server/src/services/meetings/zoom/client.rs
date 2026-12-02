@@ -2,11 +2,11 @@
 
 use std::time::{Duration, Instant};
 
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use chrono::{DateTime, Utc};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
-use reqwest::{Client as HttpClient, RequestBuilder, Response, StatusCode};
+use reqwest::{Client as HttpClient, RequestBuilder, Response, StatusCode, header::HeaderMap};
 use serde::{Deserialize, Serialize};
 use serde_with::skip_serializing_none;
 use tokio::{sync::Mutex, time::sleep};
@@ -40,6 +40,9 @@ const LIST_MEETINGS_PAGE_SIZE: u16 = 300;
 
 /// Maximum meeting duration in minutes.
 const MAX_DURATION_MINUTES: i64 = MeetingProvider::Zoom.max_duration_minutes();
+
+/// Maximum number of characters included from an unparsed error response body.
+const MAX_ERROR_BODY_SNIPPET_CHARS: usize = 200;
 
 /// Minimum meeting duration in minutes.
 const MIN_DURATION_MINUTES: i64 = MeetingProvider::Zoom.min_duration_minutes();
@@ -214,7 +217,7 @@ impl ZoomClient {
 
     /// Fetch a new access token from Zoom using server-to-server OAuth.
     #[instrument(skip(self), err)]
-    async fn fetch_token(&self) -> Result<CachedToken> {
+    async fn fetch_token(&self) -> Result<CachedToken, ZoomClientError> {
         trace!("zoom client: fetch token");
 
         // Setup credentials
@@ -233,18 +236,35 @@ impl ZoomClient {
                 self.cfg.account_id
             ))
             .send()
-            .await?;
+            .await
+            .map_err(|e| ZoomClientError::Network(e.to_string()))?;
+
+        // Classify token endpoint failures so bad credentials fail fast while transient outages retry
         if !response.status().is_success() {
-            let error: ZoomClientErrorResponse = response.json().await.unwrap_or_default();
-            return Err(anyhow!(
-                "zoom token error: {} - {}",
-                error.code,
-                error.message
-            ));
+            let retry_after = parse_retry_after(response.headers());
+            let status = response.status();
+            let body = response.text().await.unwrap_or_default();
+
+            if status == StatusCode::TOO_MANY_REQUESTS {
+                return Err(ZoomClientError::RateLimit { retry_after });
+            }
+
+            let detail = format_token_error(status, &body);
+            if matches!(
+                status,
+                StatusCode::BAD_REQUEST | StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+            ) {
+                return Err(ZoomClientError::Credentials(detail));
+            }
+
+            return Err(ZoomClientError::Token(detail));
         }
 
         // Parse the token response
-        let token_response: TokenResponse = response.json().await?;
+        let token_response: TokenResponse = response
+            .json()
+            .await
+            .map_err(|e| ZoomClientError::Token(format!("invalid zoom token response: {e}")))?;
         let expires_at = Instant::now() + Duration::from_secs(token_response.expires_in);
 
         Ok(CachedToken {
@@ -254,7 +274,7 @@ impl ZoomClient {
     }
 
     /// Get a valid access token, fetching a new one if needed.
-    async fn get_token(&self) -> Result<String> {
+    async fn get_token(&self) -> Result<String, ZoomClientError> {
         // Check if we have a valid cached token
         let mut token_guard = self.token.lock().await;
         if let Some(ref cached) = *token_guard
@@ -290,10 +310,7 @@ impl ZoomClient {
         let mut retried = false;
         loop {
             // Acquire a cached or fresh access token
-            let token = self
-                .get_token()
-                .await
-                .map_err(|e| ZoomClientError::Token(e.to_string()))?;
+            let token = self.get_token().await?;
 
             // Send the request once a request slot is available
             self.wait_for_request_slot().await;
@@ -312,8 +329,8 @@ impl ZoomClient {
             if response.status() == StatusCode::UNAUTHORIZED && !retried {
                 let error: ZoomClientErrorResponse = response.json().await.unwrap_or_default();
                 debug!(
-                    code = error.code,
-                    message = %error.message,
+                    code = error.code.unwrap_or_default(),
+                    message = error.message.as_deref().unwrap_or_default(),
                     "zoom client: unauthorized response, invalidating token and retrying",
                 );
                 self.invalidate_token(&token).await;
@@ -491,6 +508,8 @@ struct UpdateMeetingStatusRequest {
 pub(crate) enum ZoomClientError {
     /// Non-retryable client errors (4xx except 429).
     Client { code: i32, message: String },
+    /// Non-retryable OAuth credential or app configuration errors.
+    Credentials(String),
     /// Invalid meeting duration (too short or too long).
     InvalidDuration { minutes: i64 },
     /// Network or connection errors (retryable).
@@ -499,7 +518,7 @@ pub(crate) enum ZoomClientError {
     RateLimit { retry_after: Duration },
     /// Server errors (5xx, retryable).
     Server { code: i32, message: String },
-    /// Token fetch error (retryable).
+    /// Token fetch or API authentication errors (retryable).
     Token(String),
 }
 
@@ -507,8 +526,13 @@ impl std::fmt::Display for ZoomClientError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Client { code, message } => {
-                write!(f, "zoom client client error: {code} - {message}")
+                if *code == 0 {
+                    write!(f, "zoom client client error: {message}")
+                } else {
+                    write!(f, "zoom client client error: {code} - {message}")
+                }
             }
+            Self::Credentials(msg) => write!(f, "zoom client credentials error: {msg}"),
             Self::InvalidDuration { minutes } => {
                 write!(f, "invalid meeting duration: {minutes} minutes")
             }
@@ -521,7 +545,11 @@ impl std::fmt::Display for ZoomClientError {
                 )
             }
             Self::Server { code, message } => {
-                write!(f, "zoom client server error: {code} - {message}")
+                if *code == 0 {
+                    write!(f, "zoom client server error: {message}")
+                } else {
+                    write!(f, "zoom client server error: {code} - {message}")
+                }
             }
             Self::Token(msg) => write!(f, "zoom client token error: {msg}"),
         }
@@ -536,16 +564,25 @@ impl From<ZoomClientError> for MeetingProviderError {
             ZoomClientError::Client { code, message } => {
                 if code == ZOOM_MEETING_NOT_FOUND {
                     Self::NotFound
+                } else if code == 0 {
+                    Self::Client(message)
                 } else {
                     Self::Client(format!("{code}: {message}"))
                 }
             }
+            ZoomClientError::Credentials(msg) => Self::Credentials(msg),
             ZoomClientError::InvalidDuration { minutes } => {
                 Self::Client(format!("invalid meeting duration: {minutes} minutes"))
             }
             ZoomClientError::Network(msg) => Self::Network(msg),
             ZoomClientError::RateLimit { retry_after } => Self::RateLimit { retry_after },
-            ZoomClientError::Server { code, message } => Self::Server(format!("{code}: {message}")),
+            ZoomClientError::Server { code, message } => {
+                if code == 0 {
+                    Self::Server(message)
+                } else {
+                    Self::Server(format!("{code}: {message}"))
+                }
+            }
             ZoomClientError::Token(msg) => Self::Token(msg),
         }
     }
@@ -555,46 +592,70 @@ impl ZoomClientError {
     /// Create error from HTTP response status and body.
     async fn from_response(response: Response) -> Self {
         // Parse Retry-After header before consuming response body
-        let retry_after = response
-            .headers()
-            .get(reqwest::header::RETRY_AFTER)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.parse::<u64>().ok())
-            .map_or(DEFAULT_RATE_LIMIT_RETRY, Duration::from_secs);
+        let retry_after = parse_retry_after(response.headers());
 
-        // Get status and parse error body
+        // Read status and error body once so non-JSON errors retain diagnostics
         let status = response.status();
-        let error: ZoomClientErrorResponse = response.json().await.unwrap_or_default();
+        let body = response.text().await.unwrap_or_default();
+        let parsed = serde_json::from_str::<ZoomClientErrorResponse>(&body).ok();
+        let parsed_code = parsed.as_ref().and_then(|error| error.code).filter(|&code| code != 0);
+        let parsed_message = parsed
+            .as_ref()
+            .and_then(|error| error.message.as_deref())
+            .map(str::trim)
+            .filter(|message| !message.is_empty());
+        let has_structured_error = parsed_code.is_some() || parsed_message.is_some();
+        let (code, message) = if has_structured_error {
+            (
+                parsed_code.unwrap_or(0),
+                parsed_message.unwrap_or_default().to_string(),
+            )
+        } else {
+            (0, format_http_status_fallback(status, &body))
+        };
 
         // Determine error type based on status code
         if status == StatusCode::TOO_MANY_REQUESTS {
             Self::RateLimit { retry_after }
         } else if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
             // Auth errors are retryable (token may have expired)
-            Self::Token(format!("{} - {}", error.code, error.message))
+            let detail = match (parsed_code, parsed_message) {
+                (Some(code), Some(message)) => format!("{code} - {message}"),
+                (Some(code), None) => code.to_string(),
+                (None, Some(message)) => message.to_string(),
+                (None, None) => message,
+            };
+            Self::Token(detail)
         } else if status.is_client_error() {
-            Self::Client {
-                code: error.code,
-                message: error.message,
-            }
+            Self::Client { code, message }
         } else {
-            Self::Server {
-                code: error.code,
-                message: error.message,
-            }
+            Self::Server { code, message }
         }
     }
 }
 
-/// Error response from Zoom client (for deserialization).
+/// Error response from Zoom API v2 endpoints (for deserialization).
 #[derive(Debug, Default, Deserialize)]
 struct ZoomClientErrorResponse {
     /// Zoom error code.
-    #[serde(default)]
-    code: i32,
+    code: Option<i32>,
     /// Zoom error message.
-    #[serde(default)]
-    message: String,
+    message: Option<String>,
+}
+
+/// Error response from Zoom's OAuth token endpoint (for deserialization).
+#[derive(Debug, Default, Deserialize)]
+struct ZoomOAuthErrorResponse {
+    /// Zoom API error code when returned.
+    code: Option<i32>,
+    /// OAuth error identifier (for example `invalid_client`).
+    error: Option<String>,
+    /// Standard OAuth error description.
+    error_description: Option<String>,
+    /// Zoom API error message when returned.
+    message: Option<String>,
+    /// Zoom OAuth error reason.
+    reason: Option<String>,
 }
 
 /// Meeting response from Zoom client.
@@ -634,4 +695,87 @@ fn default_meeting_settings(recording_requested: Option<bool>) -> MeetingSetting
         participant_video: Some(false),
         waiting_room: Some(false),
     }
+}
+
+/// Collapses whitespace and bounds an unparsed HTTP error body for logs.
+fn format_body_snippet(body: &str) -> String {
+    let collapsed = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = collapsed.chars();
+    let snippet: String = chars.by_ref().take(MAX_ERROR_BODY_SNIPPET_CHARS).collect();
+    if chars.next().is_some() {
+        format!("{snippet}...")
+    } else {
+        snippet
+    }
+}
+
+/// Formats an HTTP status with an optional bounded response snippet.
+fn format_http_status_fallback(status: StatusCode, body: &str) -> String {
+    let snippet = format_body_snippet(body);
+    if snippet.is_empty() {
+        format!("HTTP {}", status.as_u16())
+    } else {
+        format!("HTTP {} - {snippet}", status.as_u16())
+    }
+}
+
+/// Formats an error response from Zoom's OAuth token endpoint for operator logs.
+fn format_token_error(status: StatusCode, body: &str) -> String {
+    let status_code = status.as_u16();
+
+    // Prefer Zoom's OAuth JSON fields (`error` + `reason`/`error_description`)
+    if let Ok(parsed) = serde_json::from_str::<ZoomOAuthErrorResponse>(body) {
+        fn non_empty(value: Option<&str>) -> Option<&str> {
+            value.map(str::trim).filter(|s| !s.is_empty())
+        }
+        let oauth_error = non_empty(parsed.error.as_deref());
+        let oauth_detail = non_empty(parsed.reason.as_deref())
+            .or_else(|| non_empty(parsed.error_description.as_deref()));
+
+        match (oauth_error, oauth_detail) {
+            (Some(error), Some(detail)) => {
+                return format!("zoom token error (HTTP {status_code}): {error} - {detail}");
+            }
+            (Some(error), None) => {
+                return format!("zoom token error (HTTP {status_code}): {error}");
+            }
+            (None, Some(detail)) => {
+                return format!("zoom token error (HTTP {status_code}): {detail}");
+            }
+            (None, None) => {}
+        }
+
+        // Fall back to Zoom API v2 `code`/`message` fields when present
+        let code = parsed.code.filter(|&code| code != 0);
+        let message = non_empty(parsed.message.as_deref());
+        match (code, message) {
+            (Some(code), Some(message)) => {
+                return format!("zoom token error (HTTP {status_code}): {code} - {message}");
+            }
+            (Some(code), None) => {
+                return format!("zoom token error (HTTP {status_code}): {code}");
+            }
+            (None, Some(message)) => {
+                return format!("zoom token error (HTTP {status_code}): {message}");
+            }
+            (None, None) => {}
+        }
+    }
+
+    // Fall back to the HTTP status and bounded body snippet for non-JSON responses
+    let snippet = format_body_snippet(body);
+    if snippet.is_empty() {
+        format!("zoom token error (HTTP {status_code})")
+    } else {
+        format!("zoom token error (HTTP {status_code}): {snippet}")
+    }
+}
+
+/// Parses a `Retry-After` header in seconds, falling back to the default delay.
+fn parse_retry_after(headers: &HeaderMap) -> Duration {
+    headers
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<u64>().ok())
+        .map_or(DEFAULT_RATE_LIMIT_RETRY, Duration::from_secs)
 }

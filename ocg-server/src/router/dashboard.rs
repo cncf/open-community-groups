@@ -437,12 +437,20 @@ pub(super) fn setup_group_dashboard_router(state: &State) -> Router<State> {
             delete(dashboard::group::events::delete),
         )
         .route(
+            "/events/{event_id}/meeting/retry",
+            put(dashboard::group::events::retry_meeting_sync),
+        )
+        .route(
             "/events/{event_id}/publish",
             put(dashboard::group::events::publish),
         )
         .route(
             "/events/{event_id}/purchases/{event_purchase_id}/external-payment",
             post(dashboard::group::attendees::mark_external_payment),
+        )
+        .route(
+            "/events/{event_id}/sessions/{session_id}/meeting/retry",
+            put(dashboard::group::events::retry_session_meeting_sync),
         )
         .route(
             "/events/{event_id}/submissions/{cfs_submission_id}",

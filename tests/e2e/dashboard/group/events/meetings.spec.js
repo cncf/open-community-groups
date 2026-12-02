@@ -310,7 +310,103 @@ test.describe("group dashboard event meetings", () => {
       }
     });
   }
+
+  test("organizer can retry a failed automatic event meeting sync", async ({ organizerGroupPage, owned }) => {
+    const event = TEST_MEETING_EVENTS.error;
+    owned.track(snapshotRow({ key: { event_id: event.id }, table: "event" }), restoreRow);
+
+    // Open the failed automatic meeting event and trigger a manual retry.
+    const onlineEventDetails = await openMeetingEventEditor(organizerGroupPage, event);
+    const retryButton = onlineEventDetails.getByRole("button", { name: "Retry sync" });
+    await expect(retryButton).toBeVisible();
+
+    await waitForActionResponse(organizerGroupPage, () => retryButton.click(), {
+      method: "PUT",
+      status: 204,
+      urlIncludes: `/dashboard/group/events/${event.id}/meeting/retry`,
+    });
+
+    // Verify the status transitions to pending without marking the event form dirty.
+    await expect(onlineEventDetails.getByText("Meeting not synced yet", { exact: true })).toBeVisible();
+    await expect(retryButton).toBeHidden();
+    await expect(organizerGroupPage.locator("#pending-changes-alert")).toBeHidden();
+  });
+
+  test("organizer can retry a failed automatic session meeting sync", async ({
+    organizerGroupPage,
+    owned,
+  }) => {
+    const event = TEST_MEETING_EVENTS.error;
+    const sessionId = "55555555-5555-5555-5555-555555559946";
+    const sessionName = uniqueName("failed session meeting");
+
+    // Seed an upcoming session with a terminal meeting sync error on the event.
+    insertFailedSessionMeeting(event.id, sessionId, sessionName);
+    owned.track(sessionId, (id) => {
+      queryE2eDatabase(`delete from session where session_id = '${id}';`);
+    });
+
+    // Open the event editor on the sessions tab and edit the failed session.
+    await openMeetingEventEditor(organizerGroupPage, event);
+    await organizerGroupPage.locator('button[data-section="sessions"]').click();
+    const sessionCard = organizerGroupPage.locator("session-card").filter({ hasText: sessionName });
+    await expect(sessionCard).toBeVisible();
+    await sessionCard.getByRole("button", { name: "Edit", exact: true }).click();
+
+    // Retry the failed session meeting sync inside the modal.
+    const sessionModal = organizerGroupPage.locator("session-form-modal");
+    const sessionOnlineDetails = sessionModal.locator("online-event-details");
+    const retryButton = sessionOnlineDetails.getByRole("button", { name: "Retry sync" });
+    await expect(retryButton).toBeVisible();
+
+    await waitForActionResponse(organizerGroupPage, () => retryButton.click(), {
+      method: "PUT",
+      status: 204,
+      urlIncludes: `/dashboard/group/events/${event.id}/sessions/${sessionId}/meeting/retry`,
+    });
+
+    // Verify the modal status updates and stays pending when reopened without saving.
+    await expect(sessionOnlineDetails.getByText("Meeting not synced yet", { exact: true })).toBeVisible();
+    await expect(retryButton).toBeHidden();
+    await sessionModal.getByRole("button", { name: "Cancel" }).click();
+    await expect(organizerGroupPage.locator("#pending-changes-alert")).toBeHidden();
+
+    await sessionCard.getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(sessionOnlineDetails.getByText("Meeting not synced yet", { exact: true })).toBeVisible();
+    await expect(sessionOnlineDetails.getByRole("button", { name: "Retry sync" })).toBeHidden();
+  });
 });
+
+/** Inserts an upcoming virtual session with a failed automatic meeting sync. */
+const insertFailedSessionMeeting = (eventId, sessionId, sessionName) => {
+  queryE2eDatabase(`
+    insert into session (
+      session_id,
+      event_id,
+      name,
+      session_kind_id,
+      starts_at,
+      ends_at,
+      meeting_provider_id,
+      meeting_requested,
+      meeting_in_sync,
+      meeting_error
+    )
+    select
+      '${sessionId}',
+      e.event_id,
+      '${sessionName}',
+      'virtual',
+      e.starts_at + interval '15 minutes',
+      e.starts_at + interval '45 minutes',
+      'zoom',
+      true,
+      true,
+      'The meeting provider is currently unavailable.'
+    from event e
+    where e.event_id = '${eventId}';
+  `);
+};
 
 /** Shifts a UTC datetime-local input value by whole days. */
 const shiftDateTimeValue = (value, { days }) => {

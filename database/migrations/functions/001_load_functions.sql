@@ -445,6 +445,7 @@
 {{ template "dashboard-group/reject_event_cohost.sql" }}
 {{ template "dashboard-group/reject_event_invitation_request.sql" }}
 {{ template "dashboard-group/resolve_event_custom_notification_recipient_ids.sql" }}
+{{ template "dashboard-group/retry_event_meeting_sync.sql" }}
 {{ template "dashboard-group/revoke_group_user_badge.sql" }}
 {{ template "dashboard-group/search_event_attendees.sql" }}
 {{ template "dashboard-group/search_event_invitation_requests.sql" }}

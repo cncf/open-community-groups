@@ -888,6 +888,12 @@ mock! {
             recipient_scope: &str,
             requested_user_ids: Option<Vec<Uuid>>,
         ) -> Result<Vec<Uuid>>;
+        async fn retry_event_meeting_sync(
+            &self,
+            group_id: Uuid,
+            event_id: Uuid,
+            session_id: Option<Uuid>,
+        ) -> Result<()>;
         async fn revoke_group_user_badge(
             &self,
             actor_user_id: Uuid,

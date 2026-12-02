@@ -7,8 +7,14 @@ import {
   MAX_MEETING_MINUTES,
   DEFAULT_MEETING_PROVIDER,
 } from "/static/js/dashboard/group/meeting-validations.js";
-import { getCommonAlertOptions, showErrorAlert, showInfoAlert } from "/static/js/common/alerts.js";
+import {
+  getCommonAlertOptions,
+  showErrorAlert,
+  showInfoAlert,
+  showSuccessAlert,
+} from "/static/js/common/alerts.js";
 import { resolveEventTimezone } from "/static/js/common/datetime.js";
+import { ocgFetch } from "/static/js/common/fetch.js";
 import {
   MEETING_RECORDING_RAW_URLS_LEGEND,
   MEETING_RECORDING_URL_LEGEND,
@@ -46,6 +52,7 @@ export class OnlineEventDetails extends LitWrapper {
     },
     meetingRequested: { type: Boolean, attribute: "meeting-requested" },
     eventPast: { type: Boolean, attribute: "event-past" },
+    eventUnpublished: { type: Boolean, attribute: "event-unpublished" },
     meetingHosts: {
       type: Array,
       attribute: "meeting-hosts",
@@ -58,6 +65,8 @@ export class OnlineEventDetails extends LitWrapper {
     meetingInSync: { type: Boolean, attribute: "meeting-in-sync" },
     meetingPassword: { type: String, attribute: "meeting-password" },
     meetingError: { type: String, attribute: "meeting-error" },
+    meetingStarted: { type: Boolean, attribute: "meeting-started" },
+    retryUrl: { type: String, attribute: "retry-url" },
     fieldNamePrefix: { type: String, attribute: "field-name-prefix" },
     meetingProviderId: { type: String, attribute: "meeting-provider-id" },
     meetingRecordingRawUrls: {
@@ -92,6 +101,7 @@ export class OnlineEventDetails extends LitWrapper {
     _providerId: { type: String, state: true },
     _hosts: { type: Array, state: true },
     _capacityWarning: { type: String, state: true },
+    _retrying: { type: Boolean, state: true },
     disabled: { type: Boolean },
   };
 
@@ -104,12 +114,15 @@ export class OnlineEventDetails extends LitWrapper {
     this.meetingRecordingRequested = true;
     this.meetingRequested = false;
     this.eventPast = false;
+    this.eventUnpublished = false;
     this.meetingHosts = [];
     this.startsAt = "";
     this.endsAt = "";
     this.meetingInSync = false;
     this.meetingPassword = "";
     this.meetingError = "";
+    this.meetingStarted = false;
+    this.retryUrl = "";
     this.fieldNamePrefix = "";
     this.meetingProviderId = DEFAULT_MEETING_PROVIDER;
     this.meetingRecordingRawUrls = [];
@@ -127,6 +140,7 @@ export class OnlineEventDetails extends LitWrapper {
     this._providerId = DEFAULT_MEETING_PROVIDER;
     this._hosts = [];
     this._capacityWarning = "";
+    this._retrying = false;
     this.disabled = false;
     this._initializedFromProps = false;
     this._manualJoinUrl = "";
@@ -137,6 +151,7 @@ export class OnlineEventDetails extends LitWrapper {
     this._capacityInputHandler = () => this._handleCapacityInput();
     this._ticketTypesChangeHandler = () => this._handleCapacityInput();
     this._hostsInputTimeoutId = 0;
+    this._retryAbortController = null;
   }
 
   connectedCallback() {
@@ -153,6 +168,8 @@ export class OnlineEventDetails extends LitWrapper {
     this._capacityField = null;
     document.removeEventListener("ticket-types-changed", this._ticketTypesChangeHandler);
     this._hostsInputTimeoutId = clearTimeoutId(this._hostsInputTimeoutId);
+    this._retryAbortController?.abort();
+    this._retryAbortController = null;
   }
 
   willUpdate() {
@@ -325,11 +342,19 @@ export class OnlineEventDetails extends LitWrapper {
   }
 
   /**
+   * Checks whether an automatically managed provider meeting already exists.
+   * @returns {boolean} True if synced or a provider join URL is present
+   */
+  _hasExistingMeeting() {
+    return this.meetingInSync || Boolean(resolveUrl(this.meetingJoinUrl));
+  }
+
+  /**
    * Checks if confirmation is needed before disabling automatic meetings.
-   * @returns {boolean} True if meeting is synced or hosts were added
+   * @returns {boolean} True if a provider meeting exists or hosts were added
    */
   _needsDisableConfirmation() {
-    return this._mode === "automatic" && (this.meetingInSync || this._hosts.length > 0);
+    return this._mode === "automatic" && (this._hasExistingMeeting() || this._hosts.length > 0);
   }
 
   /**
@@ -472,8 +497,8 @@ export class OnlineEventDetails extends LitWrapper {
 
     if (newMode === "manual" && this._mode === "automatic") {
       // Switching away from automatic can detach or discard provider-managed data.
-      // Only ask for confirmation if meeting was actually synced (exists in Zoom)
-      if (this.meetingInSync) {
+      // Ask for deletion confirmation whenever a provider meeting already exists.
+      if (this._hasExistingMeeting()) {
         const confirmed = await this._confirmModeSwitch();
         if (!confirmed) {
           this.requestUpdate();
@@ -866,17 +891,89 @@ export class OnlineEventDetails extends LitWrapper {
   }
 
   /**
+   * Requeues a failed automatic meeting sync through the configured retry endpoint.
+   * @private
+   */
+  async _handleRetrySync() {
+    if (this._retrying || this.disabled || !this.retryUrl) {
+      return;
+    }
+
+    this._retrying = true;
+    const controller = new AbortController();
+    this._retryAbortController = controller;
+
+    try {
+      const response = await ocgFetch(this.retryUrl, {
+        credentials: "same-origin",
+        method: "PUT",
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        const serverMessage = (await response.text()).trim();
+        throw new Error(serverMessage || "Could not retry meeting sync. Please try again.");
+      }
+
+      if (!this.isConnected) {
+        return;
+      }
+
+      this.meetingError = "";
+      this.meetingInSync = false;
+      this.dispatchEvent(
+        new CustomEvent("meeting-sync-retried", {
+          bubbles: true,
+          composed: true,
+        }),
+      );
+      showSuccessAlert("Meeting sync requeued.");
+    } catch (error) {
+      if (error?.name === "AbortError" || !this.isConnected) {
+        return;
+      }
+      showErrorAlert(error?.message || "Could not retry meeting sync. Please try again.");
+    } finally {
+      if (this._retryAbortController === controller) {
+        this._retryAbortController = null;
+      }
+      this._retrying = false;
+    }
+  }
+
+  /**
    * Renders meeting status display for update forms.
    * @returns {import('lit').TemplateResult} Status display or empty template
    */
   _renderMeetingStatus() {
+    const target = this._isSession() ? "session" : "event";
     const hasMeetingError = Boolean(this.meetingError);
-    const isMeetingSynced = this.meetingInSync && !hasMeetingError;
     const meetingJoinUrl = resolveUrl(this.meetingJoinUrl);
+    const hasProviderMeeting = Boolean(meetingJoinUrl || this.meetingPassword);
+    const hasStartedOrPassed = this.meetingStarted || this.eventPast;
+    const isMeetingSynced =
+      this.meetingInSync &&
+      !hasMeetingError &&
+      !this.eventUnpublished &&
+      (hasProviderMeeting || !hasStartedOrPassed);
     const shouldShowPending = this._mode === "automatic" && this._createMeeting && !isMeetingSynced;
     const hasMeetingDetails = isMeetingSynced || this.meetingPassword || this.meetingError || meetingJoinUrl;
-    const showPendingMessage =
-      !isMeetingSynced && !meetingJoinUrl && !this.meetingPassword && !this.meetingError;
+    const hasUncreatedMeeting =
+      !hasProviderMeeting &&
+      !hasMeetingError &&
+      (this.eventUnpublished || hasStartedOrPassed || !isMeetingSynced);
+    const missedStartWithoutMeeting = hasUncreatedMeeting && hasStartedOrPassed;
+    const waitingForPublish = hasUncreatedMeeting && !hasStartedOrPassed && this.eventUnpublished;
+    const showPendingMessage = hasUncreatedMeeting && !hasStartedOrPassed && !this.eventUnpublished;
+    const hasTerminalError = hasMeetingError && this.meetingInSync;
+    const canRetry =
+      hasTerminalError &&
+      Boolean(this.retryUrl) &&
+      !this.disabled &&
+      !hasStartedOrPassed &&
+      !this.eventUnpublished &&
+      this._mode === "automatic" &&
+      this._createMeeting;
 
     if (!shouldShowPending && !hasMeetingDetails) {
       return html``;
@@ -886,7 +983,7 @@ export class OnlineEventDetails extends LitWrapper {
       <div class="rounded-lg border border-stone-200 bg-surface p-4 space-y-2 mt-4">
         <div class="flex items-center gap-3">
           ${
-            this.meetingError
+            hasMeetingError || missedStartWithoutMeeting
               ? html`
                   <div class="svg-icon size-4 bg-red-500 icon-ban"></div>
                   <span class="text-sm font-medium text-red-700">Meeting not synced</span>
@@ -907,11 +1004,31 @@ export class OnlineEventDetails extends LitWrapper {
           }
         </div>
         ${
+          missedStartWithoutMeeting
+            ? html`
+                <p class="text-sm text-stone-700">
+                  Automatic meeting creation did not complete before this ${target} started and will no longer
+                  run. Switch to manual mode if you still need to add a meeting link.
+                </p>
+              `
+            : ""
+        }
+        ${
+          waitingForPublish
+            ? html`
+                <p class="text-sm text-stone-700">
+                  We've requested a meeting for this ${target}. It will be created once the event is
+                  published.
+                </p>
+              `
+            : ""
+        }
+        ${
           showPendingMessage
             ? html`
                 <p class="text-sm text-stone-700">
-                  We've requested a meeting for this event. The meeting details (join link and password) will
-                  appear here once synced, which usually takes a few minutes.
+                  We've requested a meeting for this ${target}. The meeting details (join link and password)
+                  will appear here once synced, which usually takes a few minutes.
                 </p>
               `
             : ""
@@ -953,6 +1070,41 @@ export class OnlineEventDetails extends LitWrapper {
                     <span>${this.meetingError}</span>
                   </div>
                 </div>
+                ${
+                  canRetry
+                    ? html`
+                        <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+                          <p class="text-xs text-stone-600">
+                            Automatic retries have stopped. Retry syncing or switch to a manual meeting link.
+                          </p>
+                          <button
+                            type="button"
+                            class="btn-primary-outline btn-mini shrink-0 whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50"
+                            data-retry-meeting-sync
+                            ?disabled=${this._retrying}
+                            @click=${this._handleRetrySync}
+                          >
+                            ${this._retrying ? "Retrying..." : "Retry sync"}
+                          </button>
+                        </div>
+                      `
+                    : !this.meetingInSync && !hasStartedOrPassed && !this.eventUnpublished
+                      ? html` <p class="text-xs text-stone-600">A new sync attempt is already pending.</p> `
+                      : hasStartedOrPassed
+                        ? html`
+                            <p class="text-xs text-stone-600">
+                              Automatic retries have stopped and meetings cannot be synced after the ${target}
+                              has started.
+                            </p>
+                          `
+                        : this.eventUnpublished
+                          ? html`
+                              <p class="text-xs text-stone-600">
+                                Publish the event to sync the meeting automatically.
+                              </p>
+                            `
+                          : ""
+                }
               `
             : ""
         }

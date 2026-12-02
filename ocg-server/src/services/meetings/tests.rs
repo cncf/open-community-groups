@@ -30,6 +30,11 @@ fn test_meeting_provider_error_retry_classification() {
             None,
         ),
         (
+            MeetingProviderError::Credentials("invalid_client".to_string()),
+            false,
+            None,
+        ),
+        (
             MeetingProviderError::Network("connection refused".to_string()),
             true,
             None,
@@ -191,6 +196,39 @@ async fn test_worker_auto_end_meeting_no_pending_meeting() {
 
     // Check result matches expectations
     assert!(!processed);
+}
+
+#[tokio::test]
+async fn test_worker_auto_end_meeting_credentials_error_releases_claim() {
+    // Setup database mock: bad credentials release the auto-end claim instead of abandoning it
+    let candidate = sample_auto_end_candidate("601601601");
+    let mut db = MockDBMeetings::new();
+    expect_auto_end_claim(&mut db, candidate.clone());
+    db.expect_set_meeting_auto_end_check_outcome().never();
+    db.expect_release_meeting_auto_end_check_claim()
+        .times(1)
+        .withf(move |recorded| *recorded == candidate)
+        .returning(|_| Ok(()));
+
+    // Setup meetings provider mock returning a credentials error
+    let mut mp = MockMeetingsProvider::new();
+    mp.expect_end_meeting().times(1).returning(|_| {
+        Box::pin(async {
+            Err(MeetingProviderError::Credentials(
+                "invalid_client".to_string(),
+            ))
+        })
+    });
+
+    // Setup worker and auto-end meeting
+    let worker = sample_auto_end_worker(db, Some(mp));
+    let result = worker.auto_end_meeting().await;
+
+    // Check credentials error propagates so the worker loop pauses before retrying
+    assert!(matches!(
+        result,
+        Err(SyncError::Provider(MeetingProviderError::Credentials(_)))
+    ));
 }
 
 #[tokio::test]
@@ -689,14 +727,18 @@ async fn test_worker_sync_meeting_delete_non_retryable_error_records_error() {
         ..Default::default()
     };
 
-    // Setup database mock: the error is recorded and the meeting kept
+    // Setup database mock: generic error is recorded and the meeting kept
     let mut db = MockDBMeetings::new();
     expect_claimed_meeting(&mut db, meeting);
     db.expect_delete_meeting().never();
     db.expect_release_meeting_sync_claim().never();
     db.expect_set_meeting_error()
         .times(1)
-        .withf(move |m, err| m.meeting_id == Some(meeting_id) && err.contains("meeting locked"))
+        .withf(move |m, err| {
+            m.meeting_id == Some(meeting_id)
+                && err == "Could not synchronize the meeting with the provider. Please try again later or contact an administrator."
+                && !err.contains("meeting locked")
+        })
         .returning(|_, _| Ok(()));
 
     // Setup meetings provider mock
@@ -766,6 +808,100 @@ async fn test_worker_sync_meeting_no_pending_meeting() {
 
     // Check result matches expectations
     assert!(!synced);
+}
+
+#[tokio::test]
+async fn test_worker_sync_meeting_delete_credentials_error_stays_on_backoff() {
+    // Setup an event delete claim receiving invalid OAuth credentials
+    let event_id = Uuid::new_v4();
+    let meeting_id = Uuid::new_v4();
+    let meeting = Meeting {
+        delete: Some(true),
+        event_id: Some(event_id),
+        meeting_id: Some(meeting_id),
+        provider_meeting_id: Some("zoom-delete-creds".to_string()),
+        sync_attempts: 1,
+        ..Default::default()
+    };
+
+    // Setup database mock: delete stays on backoff instead of abandoning the live provider meeting
+    let mut db = MockDBMeetings::new();
+    expect_claimed_meeting(&mut db, meeting);
+    db.expect_delete_meeting().never();
+    db.expect_set_meeting_error().never();
+    db.expect_release_meeting_sync_claim()
+        .times(1)
+        .withf(move |m, retry_after| {
+            m.event_id == Some(event_id)
+                && m.meeting_id == Some(meeting_id)
+                && *retry_after == Some(Duration::from_mins(1))
+        })
+        .returning(|_, _| Ok(()));
+
+    // Setup meetings provider mock returning a credentials error
+    let mut mp = MockMeetingsProvider::new();
+    mp.expect_delete_meeting().times(1).returning(|_| {
+        Box::pin(async {
+            Err(MeetingProviderError::Credentials(
+                "invalid_client".to_string(),
+            ))
+        })
+    });
+
+    // Setup worker and sync meeting
+    let worker = sample_sync_worker(db, Some(mp));
+    let result = worker.sync_meeting().await;
+
+    // Check credentials error propagates for backoff on delete claims
+    assert!(matches!(
+        result,
+        Err(SyncError::Provider(MeetingProviderError::Credentials(_)))
+    ));
+}
+
+#[tokio::test]
+async fn test_worker_sync_meeting_orphan_credentials_error_stays_on_backoff_without_deleting() {
+    // Setup an orphan meeting delete claim receiving invalid OAuth credentials
+    let meeting_id = Uuid::new_v4();
+    let meeting = Meeting {
+        delete: Some(true),
+        meeting_id: Some(meeting_id),
+        provider_meeting_id: Some("zoom-orphan-creds".to_string()),
+        sync_attempts: SYNC_MAX_ATTEMPTS,
+        ..Default::default()
+    };
+
+    // Setup database mock: orphan stays on capped backoff instead of deleting its tracking row
+    let mut db = MockDBMeetings::new();
+    expect_claimed_meeting(&mut db, meeting);
+    db.expect_delete_meeting().never();
+    db.expect_set_meeting_error().never();
+    db.expect_release_meeting_sync_claim()
+        .times(1)
+        .withf(move |m, retry_after| {
+            m.meeting_id == Some(meeting_id) && *retry_after == Some(Duration::from_mins(30))
+        })
+        .returning(|_, _| Ok(()));
+
+    // Setup meetings provider mock returning a credentials error
+    let mut mp = MockMeetingsProvider::new();
+    mp.expect_delete_meeting().times(1).returning(|_| {
+        Box::pin(async {
+            Err(MeetingProviderError::Credentials(
+                "invalid_client".to_string(),
+            ))
+        })
+    });
+
+    // Setup worker and sync meeting
+    let worker = sample_sync_worker(db, Some(mp));
+    let result = worker.sync_meeting().await;
+
+    // Check orphan delete preserves its row and backs off on credentials errors
+    assert!(matches!(
+        result,
+        Err(SyncError::Provider(MeetingProviderError::Credentials(_)))
+    ));
 }
 
 #[tokio::test]
@@ -866,7 +1002,7 @@ async fn test_worker_sync_meeting_retryable_error_exhausted_records_terminal_err
         ..sample_create_meeting(meeting_id, starts_at)
     };
 
-    // Setup database mock: terminal error is recorded instead of releasing for retry
+    // Setup database mock: terminal generic error is recorded instead of releasing for retry
     let mut db = MockDBMeetings::new();
     expect_claimed_meeting(&mut db, meeting);
     db.expect_assign_zoom_host_user()
@@ -875,7 +1011,11 @@ async fn test_worker_sync_meeting_retryable_error_exhausted_records_terminal_err
     db.expect_release_meeting_sync_claim().never();
     db.expect_set_meeting_error()
         .times(1)
-        .withf(move |m, err| m.meeting_id == Some(meeting_id) && err.contains("timeout"))
+        .withf(move |m, err| {
+            m.meeting_id == Some(meeting_id)
+                && err == "The meeting provider could not be reached. Please try again later."
+                && !err.contains("timeout")
+        })
         .returning(|_, _| Ok(()));
 
     // Setup meetings provider mock returning a retryable network error
@@ -993,7 +1133,9 @@ async fn test_worker_sync_meeting_non_retryable_error_records_error() {
     db.expect_set_meeting_error()
         .times(1)
         .withf(move |m, err| {
-            m.meeting_id == Some(meeting_id) && err.contains("invalid meeting data")
+            m.meeting_id == Some(meeting_id)
+                && err == "Could not synchronize the meeting with the provider. Please try again later or contact an administrator."
+                && !err.contains("invalid meeting data")
         })
         .returning(|_, _| Ok(()));
 
@@ -1016,6 +1158,52 @@ async fn test_worker_sync_meeting_non_retryable_error_records_error() {
 }
 
 #[tokio::test]
+async fn test_worker_sync_meeting_credentials_error_fails_fast_with_generic_error() {
+    // Setup identifiers and data structures on attempt 1
+    let meeting_id = Uuid::new_v4();
+    let starts_at = chrono::DateTime::from_timestamp(1_900_025_000, 0).unwrap();
+    let meeting = Meeting {
+        sync_attempts: 1,
+        ..sample_create_meeting(meeting_id, starts_at)
+    };
+
+    // Setup database mock: bad credentials fail fast without retrying and never leak details
+    let mut db = MockDBMeetings::new();
+    expect_claimed_meeting(&mut db, meeting);
+    db.expect_assign_zoom_host_user()
+        .times(1)
+        .returning(|_, _, _, _, _| Ok(Some("host@example.com".to_string())));
+    db.expect_release_meeting_sync_claim().never();
+    db.expect_set_meeting_error()
+        .times(1)
+        .withf(move |m, err| {
+            m.meeting_id == Some(meeting_id)
+                && err == "The meeting provider is currently unavailable. Please try again later or contact an administrator."
+                && !err.contains("client_secret")
+                && !err.contains("invalid_client")
+        })
+        .returning(|_, _| Ok(()));
+
+    // Setup meetings provider mock returning invalid OAuth credentials
+    let mut mp = MockMeetingsProvider::new();
+    mp.expect_create_meeting().times(1).returning(|_| {
+        Box::pin(async {
+            Err(MeetingProviderError::Credentials(
+                "zoom token error (HTTP 400): invalid_client - Invalid client_id or client_secret"
+                    .to_string(),
+            ))
+        })
+    });
+
+    // Setup worker and sync meeting
+    let worker = sample_sync_worker(db, Some(mp));
+    let synced = worker.sync_meeting().await.unwrap();
+
+    // Check invalid credentials failed fast on attempt 1
+    assert!(synced);
+}
+
+#[tokio::test]
 async fn test_worker_sync_meeting_no_slots_available_records_error() {
     // Setup identifiers and data structures
     let meeting_id = Uuid::new_v4();
@@ -1030,7 +1218,8 @@ async fn test_worker_sync_meeting_no_slots_available_records_error() {
     db.expect_set_meeting_error()
         .times(1)
         .withf(move |m, err| {
-            m.meeting_id == Some(meeting_id) && err.contains("no meeting slots available")
+            m.meeting_id == Some(meeting_id)
+                && err == "No meeting slots are available for this time slot. Try a different time or use a manual meeting link."
         })
         .returning(|_, _| Ok(()));
 
@@ -1093,7 +1282,9 @@ async fn test_worker_sync_meeting_provider_not_configured_records_error() {
     db.expect_set_meeting_error()
         .times(1)
         .withf(move |m, err| {
-            m.meeting_id == Some(meeting_id) && err.contains("provider not configured")
+            m.meeting_id == Some(meeting_id)
+                && err == "The meeting provider is currently unavailable. Please try again later or contact an administrator."
+                && !err.contains("provider not configured")
         })
         .returning(|_, _| Ok(()));
 
@@ -1248,7 +1439,11 @@ async fn sync_unscheduled_create_meeting(meeting: Meeting, message: &'static str
     db.expect_assign_zoom_host_user().never();
     db.expect_set_meeting_error()
         .times(1)
-        .withf(move |m, err| m.meeting_id == meeting_id && err.contains(message))
+        .withf(move |m, err| {
+            m.meeting_id == meeting_id
+                && err == "Could not synchronize the meeting with the provider. Please try again later or contact an administrator."
+                && !err.contains(message)
+        })
         .returning(|_, _| Ok(()));
 
     // Setup meetings provider mock
