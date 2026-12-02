@@ -3,14 +3,18 @@
 use askama::Template;
 use axum::{
     extract::State,
-    http::StatusCode,
-    response::{Html, IntoResponse, Response},
+    http::{Method, StatusCode, Uri},
+    response::{Html, IntoResponse, Redirect, Response},
 };
 use tracing::instrument;
 
 use crate::{
+    config::HttpServerConfig,
     db::DynDB,
-    handlers::{error::HandlerError, extend_public_shared_cache_headers},
+    handlers::{
+        auth::FORGOT_PASSWORD_URL, error::HandlerError, extend_public_shared_cache_headers,
+    },
+    router::RESET_PASSWORD_PATH_PREFIX,
     templates::{PageId, auth::UserMenuState, site::not_found::Page},
     types::site::SiteSettings,
 };
@@ -22,7 +26,25 @@ const NOT_FOUND_PATH: &str = "/404";
 
 /// Handler that renders the global site not found page.
 #[instrument(skip_all)]
-pub(crate) async fn page(State(db): State<DynDB>) -> Result<Response, HandlerError> {
+pub(crate) async fn page(
+    method: Method,
+    uri: Uri,
+    State(db): State<DynDB>,
+    State(server_cfg): State<HttpServerConfig>,
+) -> Result<Response, HandlerError> {
+    // Redirect unmatched GET/HEAD requests under `/reset-password/` away from
+    // the token-bearing URL instead of rendering a boosted 404 under reset headers
+    if matches!(method, Method::GET | Method::HEAD)
+        && uri.path().starts_with(RESET_PASSWORD_PATH_PREFIX)
+    {
+        let redirect_url = if server_cfg.login.email {
+            FORGOT_PASSWORD_URL
+        } else {
+            "/"
+        };
+        return Ok(Redirect::to(redirect_url).into_response());
+    }
+
     // Load site settings
     let site_settings = db.get_site_settings().await?;
 

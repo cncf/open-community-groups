@@ -223,10 +223,6 @@ async fn test_browser_same_origin_middleware_enforces_browser_signals() {
                 .post(|| async { StatusCode::NO_CONTENT })
                 .put(|| async { StatusCode::NO_CONTENT }),
         )
-        .route(
-            "/reset-password/{token}",
-            post(|| async { StatusCode::NO_CONTENT }),
-        )
         .route_layer(middleware::from_fn_with_state(
             sample_server_cfg("https://example.test"),
             enforce_browser_same_origin,
@@ -283,11 +279,19 @@ async fn test_browser_same_origin_middleware_enforces_browser_signals() {
             StatusCode::FORBIDDEN,
         ),
         (
-            "null origin rejected on ordinary routes even with same-origin fetch",
+            "null origin with same-origin fetch",
             Method::POST,
             Some("same-origin"),
             Some("null"),
             None,
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            "null origin with matching referer",
+            Method::POST,
+            Some("same-origin"),
+            Some("null"),
+            Some("https://example.test/page"),
             StatusCode::FORBIDDEN,
         ),
         (
@@ -376,31 +380,12 @@ async fn test_browser_same_origin_middleware_enforces_browser_signals() {
         if let Some(referer) = referer {
             request = request.header("Referer", referer);
         }
-        let (parts, _) = send(router.clone(), request.body(Body::empty()).unwrap()).await;
-        assert_eq!(parts.status, expected_status, "{case}");
-    }
-
-    // Null origin with same-origin Fetch Metadata is accepted only on /reset-password/*
-    let reset_null_origin = request("POST", "/reset-password/sample-token")
-        .header("Sec-Fetch-Site", "same-origin")
-        .header(ORIGIN, "null")
-        .body(Body::empty())
-        .unwrap();
-    let (parts, _) = send(router.clone(), reset_null_origin).await;
-    assert_eq!(parts.status, StatusCode::NO_CONTENT);
-
-    // Null origin on /reset-password/* still fails closed without same-origin Fetch Metadata
-    for (case, fetch_site) in [
-        ("missing fetch metadata", None),
-        ("same-site fetch", Some("same-site")),
-        ("cross-site fetch", Some("cross-site")),
-    ] {
-        let mut req = request("POST", "/reset-password/sample-token").header(ORIGIN, "null");
-        if let Some(fetch_site) = fetch_site {
-            req = req.header("Sec-Fetch-Site", fetch_site);
+        let (parts, bytes) = send(router.clone(), request.body(Body::empty()).unwrap()).await;
+        if expected_status == StatusCode::FORBIDDEN {
+            assert_plain_text_response(&parts, &bytes, StatusCode::FORBIDDEN, "Forbidden");
+        } else {
+            assert_eq!(parts.status, expected_status, "{case}");
         }
-        let (parts, _) = send(router.clone(), req.body(Body::empty()).unwrap()).await;
-        assert_eq!(parts.status, StatusCode::FORBIDDEN, "{case}");
     }
 
     // Conflicting duplicate Sec-Fetch-Site headers must also be rejected
@@ -483,7 +468,7 @@ async fn test_reset_password_routes_omit_csp_report_uri() {
         );
         assert_eq!(
             reset_parts.headers.get(REFERRER_POLICY),
-            Some(&HeaderValue::from_static(REFERRER_POLICY_NO_REFERRER)),
+            Some(&HeaderValue::from_static("no-referrer, strict-origin")),
             "{case}"
         );
     }
@@ -2237,6 +2222,57 @@ fn test_tailwind_version_pin_matches_across_build_dockerfile_and_action() {
             .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit())),
         "expected numeric Tailwind CSS version, got {build_version}"
     );
+}
+
+#[tokio::test]
+async fn test_unmatched_reset_password_subpaths_redirect_with_security_headers() {
+    for (case, email_login, expected_location) in [
+        ("email login enabled", true, "/forgot-password"),
+        ("email login disabled", false, "/"),
+    ] {
+        // Setup router with a report-uri CSP and the case email login flag
+        let mut server_cfg = sample_server_cfg("https://example.test");
+        server_cfg.login.email = email_login;
+        server_cfg.security = SecurityConfig {
+            csp_report_only: false,
+            csp_report_uri: Some("https://csp.example.test/reports".to_string()),
+        };
+        let router = TestRouterBuilder::new(MockDB::new())
+            .with_server_cfg(server_cfg)
+            .build()
+            .await;
+
+        // Check unmatched /reset-password/* paths redirect cleanly under strict headers
+        for path in [
+            "/reset-password/",
+            "/reset-password/secret-token/",
+            "/reset-password/secret-token/extra",
+        ] {
+            let (parts, _) = send(
+                router.clone(),
+                request("GET", path).body(Body::empty()).unwrap(),
+            )
+            .await;
+            assert_eq!(parts.status, StatusCode::SEE_OTHER, "{case}: {path}");
+            assert_eq!(
+                parts.headers.get(LOCATION),
+                Some(&HeaderValue::from_static(expected_location)),
+                "{case}: {path}"
+            );
+            assert_eq!(
+                parts.headers.get(CACHE_CONTROL),
+                Some(&HeaderValue::from_static(CACHE_CONTROL_NO_STORE)),
+                "{case}: {path}"
+            );
+            assert_eq!(
+                parts.headers.get(REFERRER_POLICY),
+                Some(&HeaderValue::from_static(REFERRER_POLICY_RESET_PASSWORD)),
+                "{case}: {path}"
+            );
+            let csp = parts.headers.get(CONTENT_SECURITY_POLICY).unwrap().to_str().unwrap();
+            assert!(!csp.contains("report-uri"), "{case}: {path}: {csp}");
+        }
+    }
 }
 
 #[tokio::test]

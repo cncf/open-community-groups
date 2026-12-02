@@ -442,7 +442,7 @@ async fn test_track_view_rejects_cross_origin_request() {
     let (parts, bytes) = send(router, request).await;
 
     // Check response matches expectations
-    assert_empty_response(&parts, &bytes, StatusCode::FORBIDDEN);
+    assert_plain_text_response(&parts, &bytes, StatusCode::FORBIDDEN, "Forbidden");
 }
 
 #[tokio::test]
@@ -451,7 +451,7 @@ async fn test_track_view_rejects_missing_origin_request() {
     let mut activity_tracker = MockActivityTracker::new();
     activity_tracker.expect_track().times(0);
 
-    // Send a request without origin headers, which the middleware lets through
+    // Send a request without origin or Fetch Metadata headers
     let router = TestRouterBuilder::new(MockDB::new())
         .with_activity_tracker(activity_tracker)
         .with_server_cfg(sample_server_cfg("https://example.test"))
@@ -462,8 +462,8 @@ async fn test_track_view_rejects_missing_origin_request() {
         .unwrap();
     let (parts, bytes) = send(router, request).await;
 
-    // Check the handler rejects the request without same-origin evidence
-    assert_empty_response(&parts, &bytes, StatusCode::FORBIDDEN);
+    // Check the request is rejected without same-origin evidence
+    assert_plain_text_response(&parts, &bytes, StatusCode::FORBIDDEN, "Forbidden");
 }
 
 // Helpers.

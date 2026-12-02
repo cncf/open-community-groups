@@ -56,6 +56,9 @@ use crate::{
 
 use super::*;
 
+/// Expected Referrer-Policy header value on password reset routes.
+const RESET_PASSWORD_REFERRER_POLICY: &str = "no-referrer, strict-origin";
+
 // Pages and sections.
 
 #[tokio::test]
@@ -194,7 +197,7 @@ async fn test_reset_password_page_invalid_token_redirects_with_security_headers(
     );
     assert_eq!(
         parts.headers.get(REFERRER_POLICY),
-        Some(&HeaderValue::from_static("no-referrer"))
+        Some(&HeaderValue::from_static(RESET_PASSWORD_REFERRER_POLICY))
     );
 }
 
@@ -238,7 +241,7 @@ async fn test_reset_password_page_invalid_token_redirects_authenticated_user_to_
     );
     assert_eq!(
         parts.headers.get(REFERRER_POLICY),
-        Some(&HeaderValue::from_static("no-referrer"))
+        Some(&HeaderValue::from_static(RESET_PASSWORD_REFERRER_POLICY))
     );
 }
 
@@ -274,7 +277,7 @@ async fn test_reset_password_page_malformed_token_skips_db_and_sets_security_hea
     );
     assert_eq!(
         parts.headers.get(REFERRER_POLICY),
-        Some(&HeaderValue::from_static("no-referrer"))
+        Some(&HeaderValue::from_static(RESET_PASSWORD_REFERRER_POLICY))
     );
 }
 
@@ -308,7 +311,7 @@ async fn test_reset_password_page_valid_token_renders_form_with_security_headers
     );
     assert_eq!(
         parts.headers.get(REFERRER_POLICY),
-        Some(&HeaderValue::from_static("no-referrer"))
+        Some(&HeaderValue::from_static(RESET_PASSWORD_REFERRER_POLICY))
     );
     let body = String::from_utf8(bytes.to_vec()).unwrap();
     assert!(body.contains("Reset Password"));
@@ -3046,7 +3049,7 @@ async fn test_reset_password_invalid_token_redirects_before_hashing() {
     );
     assert_eq!(
         parts.headers.get(REFERRER_POLICY),
-        Some(&HeaderValue::from_static("no-referrer"))
+        Some(&HeaderValue::from_static(RESET_PASSWORD_REFERRER_POLICY))
     );
 }
 
@@ -3132,7 +3135,7 @@ async fn test_reset_password_rejects_mismatched_confirmation() {
     );
     assert_eq!(
         parts.headers.get(REFERRER_POLICY),
-        Some(&HeaderValue::from_static("no-referrer"))
+        Some(&HeaderValue::from_static(RESET_PASSWORD_REFERRER_POLICY))
     );
 }
 
@@ -3226,7 +3229,7 @@ async fn db_contracts_reset_password_remaps_ocg01_to_redirect_with_security_head
     );
     assert_eq!(
         parts.headers.get(REFERRER_POLICY),
-        Some(&HeaderValue::from_static("no-referrer"))
+        Some(&HeaderValue::from_static(RESET_PASSWORD_REFERRER_POLICY))
     );
 
     Ok(())
@@ -3279,7 +3282,7 @@ async fn test_reset_password_success_hashes_password_and_sets_security_headers()
     );
     assert_eq!(
         parts.headers.get(REFERRER_POLICY),
-        Some(&HeaderValue::from_static("no-referrer"))
+        Some(&HeaderValue::from_static(RESET_PASSWORD_REFERRER_POLICY))
     );
 }
 
@@ -3340,7 +3343,7 @@ async fn test_reset_password_logs_out_authenticated_session_before_flashing_succ
     );
     assert_eq!(
         parts.headers.get(REFERRER_POLICY),
-        Some(&HeaderValue::from_static("no-referrer"))
+        Some(&HeaderValue::from_static(RESET_PASSWORD_REFERRER_POLICY))
     );
 }
 
@@ -3372,7 +3375,7 @@ async fn test_reset_password_internal_db_error_returns_500_with_security_headers
         .unwrap();
     let (parts, bytes) = send(router, req).await;
 
-    // Check internal error still carries strict no-store and no-referrer headers
+    // Check internal error still carries strict cache and referrer headers
     assert_empty_response(&parts, &bytes, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(
         parts.headers.get(CACHE_CONTROL),
@@ -3380,7 +3383,7 @@ async fn test_reset_password_internal_db_error_returns_500_with_security_headers
     );
     assert_eq!(
         parts.headers.get(REFERRER_POLICY),
-        Some(&HeaderValue::from_static("no-referrer"))
+        Some(&HeaderValue::from_static(RESET_PASSWORD_REFERRER_POLICY))
     );
 }
 

@@ -77,6 +77,91 @@ fn test_log_in_page_gates_recovery_controls_on_email_login() {
 }
 
 #[test]
+fn test_log_in_page_places_forgot_password_after_password_input() {
+    // Render the log-in page with email login enabled
+    let body = LogInPage {
+        login: LoginOptions {
+            email: true,
+            github: false,
+            linuxfoundation: false,
+        },
+        messages: vec![],
+        page_id: PageId::LogIn,
+        path: "/log-in".to_string(),
+        site_settings: sample_site_settings(),
+        user: UserMenuState::default(),
+
+        next_url: None,
+    }
+    .render()
+    .unwrap();
+
+    // Check DOM order keeps username, password, forgot-password link, and submit button sequential
+    let username_pos = body.find(r#"id="username""#).unwrap();
+    let password_pos = body.find(r#"id="password""#).unwrap();
+    let forgot_pos = body.find(r#"href="/forgot-password""#).unwrap();
+    let submit_pos = body.find(">Sign In</button>").unwrap();
+    assert!(username_pos < password_pos);
+    assert!(password_pos < forgot_pos);
+    assert!(forgot_pos < submit_pos);
+}
+
+#[test]
+fn test_reset_password_page_keeps_navigation_links_unboosted() {
+    // Prepare site settings without a header logo so the mobile title link is also rendered
+    let mut site_settings = sample_site_settings();
+    site_settings.header_logo_url = None;
+
+    // Cover both guest and member (with community and group teams) user menus
+    let cases = [
+        ("guest", UserMenuState::default()),
+        (
+            "member with teams",
+            UserMenuState {
+                belongs_to_any_group_team: Some(true),
+                belongs_to_community_team: Some(true),
+                ..sample_member()
+            },
+        ),
+    ];
+
+    for (label, user) in cases {
+        // Render the reset password page for the case user
+        let body = ResetPasswordPage {
+            messages: vec![],
+            page_id: PageId::ResetPassword,
+            path: "/reset-password".to_string(),
+            site_settings: site_settings.clone(),
+            token: "sample-reset-token".to_string(),
+            user,
+        }
+        .render()
+        .unwrap();
+
+        // Check no link on the page uses HTMX boosting
+        assert!(
+            !body.contains(r#"hx-boost="true""#),
+            "reset password page must not include boosted links, {label}"
+        );
+    }
+
+    // Check ordinary pages still render boosted navigation links
+    let log_in_body = LogInPage {
+        login: LoginOptions::default(),
+        messages: vec![],
+        page_id: PageId::LogIn,
+        path: "/log-in".to_string(),
+        site_settings,
+        user: UserMenuState::default(),
+
+        next_url: None,
+    }
+    .render()
+    .unwrap();
+    assert!(log_in_body.contains(r#"hx-boost="true""#));
+}
+
+#[test]
 fn test_reset_password_page_renders_token_action_and_password_confirmation_hooks() {
     // Check Debug formatting redacts the reset token
     let page = ResetPasswordPage {

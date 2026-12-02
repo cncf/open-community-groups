@@ -663,7 +663,7 @@ async fn test_limit_requests_answers_exhausted_navigations_with_the_page_before_
             if route.path == "/reset-password/{token}" {
                 assert_eq!(
                     parts.headers.get(REFERRER_POLICY).unwrap(),
-                    "no-referrer",
+                    "no-referrer, strict-origin",
                     "{case} {variant}"
                 );
             }
@@ -1156,11 +1156,9 @@ fn test_post_origin_allowed_matches_route_origin_policies() {
             .header(ORIGIN, "null")
             .body(Body::empty())
             .unwrap();
-        let expected_null_origin = route.path == "/reset-password/{token}";
-        assert_eq!(
-            post_origin_allowed(&server_cfg, route.limit, &null_origin_same_origin_req).unwrap(),
-            expected_null_origin,
-            "POST {} null-origin policy mismatch in post_origin_allowed",
+        assert!(
+            !post_origin_allowed(&server_cfg, route.limit, &null_origin_same_origin_req).unwrap(),
+            "POST {} should not allow null-origin requests in post_origin_allowed",
             route.path
         );
     }

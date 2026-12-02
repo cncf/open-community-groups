@@ -150,14 +150,18 @@ pub(crate) const PUBLIC_SHARED_CACHE_HEADERS: [(HeaderName, &str); 2] = [
 /// Vary header value for public shared-cache responses.
 pub(crate) const PUBLIC_SHARED_CACHE_VARY: &str = "x-ocg-commit-sha, hx-request, x-ocg-fetch";
 
-/// Referrer-Policy header value suppressing referrers on sensitive token routes.
-const REFERRER_POLICY_NO_REFERRER: &str = "no-referrer";
+/// Referrer-Policy header value enforced on password reset routes.
+///
+/// `strict-origin` sends only the bare origin (never the reset token path) while preserving
+/// real `Origin` headers on same-origin form POSTs and same-origin `Referer` on protected
+/// `/images/*` assets; `no-referrer` acts as the spec fallback for older parsers.
+const REFERRER_POLICY_RESET_PASSWORD: &str = "no-referrer, strict-origin";
 
 /// Referrer-Policy header value applied to every response.
 const REFERRER_POLICY_VALUE: &str = "strict-origin-when-cross-origin";
 
 /// Path prefix of password reset token routes requiring strict cache/referrer headers and log redaction.
-pub(super) const RESET_PASSWORD_PATH_PREFIX: &str = "/reset-password/";
+pub(crate) const RESET_PASSWORD_PATH_PREFIX: &str = "/reset-password/";
 
 /// Matched path recorded for requests served by the router fallback.
 const ROUTE_FALLBACK_PATH: &str = "fallback";
@@ -192,10 +196,6 @@ pub(super) enum OriginPolicy {
     /// Allow requests lacking `Sec-Fetch-Site`, `Origin`, and `Referer` while
     /// still rejecting explicit cross-site browser signals.
     AllowHeaderless,
-    /// Fail closed unless trustworthy same-origin browser signals are present,
-    /// additionally accepting `Origin: null` (without `Referer`) paired with
-    /// `Sec-Fetch-Site: same-origin` for `Referrer-Policy: no-referrer` form submits.
-    AllowNoReferrerSameOrigin,
     /// Fail closed unless trustworthy same-origin browser signals are present.
     RequireEvidence,
 }
@@ -643,8 +643,8 @@ pub(crate) async fn setup(deps: RouterDeps) -> Result<Router> {
             state.clone(),
             redirect_old_hosts,
         ))
-        // Enforce strict no-store, no-referrer, and report-uri-free CSP on every /reset-password/*
-        // response, including 403/429/500 responses from outer layers
+        // Enforce strict no-store, origin-only referrer, and report-uri-free CSP on every
+        // /reset-password/* response, including 403/429/500 responses from outer layers
         .layer(middleware::from_fn_with_state(
             reset_password_headers_state,
             enforce_reset_password_headers,
@@ -755,14 +755,7 @@ async fn enforce_browser_same_origin(
     request: Request,
     next: Next,
 ) -> axum::response::Response {
-    // Allow `Origin: null` + `Sec-Fetch-Site: same-origin` only on `/reset-password/*`
-    // because those pages emit `Referrer-Policy: no-referrer`
-    let policy = if request.uri().path().starts_with(RESET_PASSWORD_PATH_PREFIX) {
-        OriginPolicy::AllowNoReferrerSameOrigin
-    } else {
-        OriginPolicy::RequireEvidence
-    };
-    enforce_origin_policy(&server_cfg, policy, request, next).await
+    enforce_origin_policy(&server_cfg, OriginPolicy::RequireEvidence, request, next).await
 }
 
 /// Applies the given origin check policy to a request before invoking the next service.
@@ -782,16 +775,17 @@ async fn enforce_origin_policy(
             }
         };
 
-    // Run the handler only for allowed requests
+    // Run the handler only for allowed requests; return plain text on 403 so
+    // browsers render the rejection instead of downloading an empty response
     if allowed {
         next.run(request).await
     } else {
-        StatusCode::FORBIDDEN.into_response()
+        (StatusCode::FORBIDDEN, "Forbidden").into_response()
     }
 }
 
-/// Enforces `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, and a
-/// `report-uri`-free Content-Security-Policy on every response served under
+/// Enforces `Cache-Control: no-store`, `Referrer-Policy: no-referrer, strict-origin`,
+/// and a `report-uri`-free Content-Security-Policy on every response served under
 /// `/reset-password/`, including rate-limit 429s, CSRF 403s, redirects, and errors.
 async fn enforce_reset_password_headers(
     AxumState(headers_state): AxumState<Arc<ResetPasswordHeadersState>>,
@@ -808,7 +802,7 @@ async fn enforce_reset_password_headers(
         );
         response.headers_mut().insert(
             REFERRER_POLICY,
-            HeaderValue::from_static(REFERRER_POLICY_NO_REFERRER),
+            HeaderValue::from_static(REFERRER_POLICY_RESET_PASSWORD),
         );
         response.headers_mut().insert(
             headers_state.csp_header_name.clone(),
@@ -1003,17 +997,6 @@ fn browser_request_allowed(
     let origins: Vec<_> = headers.get_all(ORIGIN).iter().collect();
     if origins.len() > 1 {
         return Ok(false);
-    }
-
-    // Browsers omit Referer and send `Origin: null` when submitting a same-origin
-    // form from a `Referrer-Policy: no-referrer` document (such as password reset).
-    // Accept that combination only on routes opting into AllowNoReferrerSameOrigin
-    // when Fetch Metadata proves `same-origin` and no Referer header is present.
-    let is_null_origin_only = origins.len() == 1
-        && !headers.contains_key(REFERER)
-        && origins[0].to_str().is_ok_and(|value| value == "null");
-    if is_null_origin_only {
-        return Ok(policy == OriginPolicy::AllowNoReferrerSameOrigin && fetch_metadata_same_origin);
     }
 
     // Apply Fetch Metadata policy when origin headers are absent
