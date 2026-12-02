@@ -157,10 +157,55 @@ const runDeploymentRefreshScript = (scriptBody, href) => {
   return replacedUrls;
 };
 
+/**
+ * Runs the inline standalone history reload script against stubbed browser globals,
+ * then returns helpers to simulate popstate navigations and inspect reload calls.
+ * @param {string} scriptBody - History reload script source.
+ * @param {string} initialHref - Initial page URL when the standalone page loads.
+ * @returns {{ navigate: (href: string) => void, reloadedUrls: string[] }} Harness controls.
+ */
+const runStandaloneHistoryReloadScript = (scriptBody, initialHref) => {
+  // Stub the globals the script reads and listens on.
+  const initialUrl = new URL(initialHref);
+  const reloadedUrls = [];
+  const listeners = [];
+  const locationStub = {
+    hash: initialUrl.hash,
+    pathname: initialUrl.pathname,
+    reload: () => reloadedUrls.push(`${locationStub.pathname}${locationStub.search}${locationStub.hash}`),
+    search: initialUrl.search,
+  };
+  const windowStub = {
+    addEventListener: (type, listener) => {
+      if (type === "popstate") {
+        listeners.push(listener);
+      }
+    },
+  };
+
+  // Run the source with the stubs in place of the page globals.
+  new Function("location", "window", scriptBody)(locationStub, windowStub);
+
+  return {
+    navigate: (href) => {
+      const nextUrl = new URL(href);
+      locationStub.hash = nextUrl.hash;
+      locationStub.pathname = nextUrl.pathname;
+      locationStub.search = nextUrl.search;
+      listeners.forEach((listener) => listener());
+    },
+    reloadedUrls,
+  };
+};
+
 describe("common inline head scripts", () => {
   it("contains no Askama delimiters in any included head script", async () => {
     // Verify every file the templates include is free of Askama delimiters.
-    const includedFiles = ["deployment_refresh_cleanup.js", "preferences_init.js"];
+    const includedFiles = [
+      "deployment_refresh_cleanup.js",
+      "preferences_init.js",
+      "standalone_history_reload.js",
+    ];
     for (const fileName of includedFiles) {
       const body = await loadInlineScript(fileName);
       ["{{", "{%", "{#"].forEach((delimiter) => {
@@ -295,5 +340,31 @@ describe("common inline head scripts", () => {
     untouchedUrls.forEach((untouchedUrl) => {
       expect(runDeploymentRefreshScript(body, untouchedUrl), untouchedUrl).to.deep.equal([]);
     });
+  });
+
+  it("reloads standalone pages on non-hash popstate navigations", async () => {
+    // Load the standalone history reload source.
+    const body = await loadInlineScript("standalone_history_reload.js");
+
+    // Verify hash-only popstate navigations (adding and clearing a fragment) do not reload.
+    const hashAndQuery = runStandaloneHistoryReloadScript(body, "https://example.test/explore?entity=events");
+    hashAndQuery.navigate("https://example.test/explore?entity=events#results");
+    hashAndQuery.navigate("https://example.test/explore?entity=events");
+    expect(hashAndQuery.reloadedUrls).to.deep.equal([]);
+
+    // Verify query-only and subsequent pathname navigations trigger reloads and keep listening.
+    hashAndQuery.navigate("https://example.test/explore?entity=groups");
+    hashAndQuery.navigate("https://example.test/");
+    expect(hashAndQuery.reloadedUrls).to.deep.equal(["/explore?entity=groups", "/"]);
+
+    // Verify a pathname-only traversal (empty query on both ends) reloads once.
+    const pathOnly = runStandaloneHistoryReloadScript(body, "https://example.test/explore");
+    pathOnly.navigate("https://example.test/");
+    expect(pathOnly.reloadedUrls).to.deep.equal(["/"]);
+
+    // Verify traversing to another history entry with the exact same URL reloads.
+    const sameUrl = runStandaloneHistoryReloadScript(body, "https://example.test/explore?entity=events");
+    sameUrl.navigate("https://example.test/explore?entity=events");
+    expect(sameUrl.reloadedUrls).to.deep.equal(["/explore?entity=events"]);
   });
 });

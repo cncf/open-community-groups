@@ -542,8 +542,8 @@ fn test_rendered_inline_scripts_match_build_time_csp_hashes() {
     let build_hashes: BTreeSet<&str> = CSP_SCRIPT_HASHES.split_whitespace().collect();
     assert_eq!(
         build_hashes.len(),
-        3,
-        "expected 2 inline scripts + importmap"
+        4,
+        "expected 3 inline scripts + importmap"
     );
 
     // Hash every non-JSON inline <script> emitted by the rendered layouts

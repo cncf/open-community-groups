@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { expect, test } from "../../fixtures.js";
 
 import { TEST_SITE_TITLE } from "../../seed.js";
@@ -21,6 +25,29 @@ const GENERIC_FAILURES = [
 
 // Alert shown when a navigation fails without the server's wait message.
 const NAVIGATION_ERROR_MESSAGE = "Something went wrong loading the page. Please try again later.";
+
+// Standalone history reload script embedded in templates/site/too_many_requests/page.html.
+const STANDALONE_HISTORY_RELOAD_SCRIPT = readFileSync(
+  resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    "../../../../ocg-server/templates/common/scripts/standalone_history_reload.js",
+  ),
+  "utf8",
+);
+
+/**
+ * Answers a document navigation with a standalone 429 page embedding the real history reload
+ * script, matching templates/site/too_many_requests/page.html without HTMX.
+ * @param {import("@playwright/test").Route} route - Intercepted document request.
+ * @returns {Promise<void>} Resolves once the response is fulfilled.
+ */
+const fulfillStandaloneRateLimitPage = (route) =>
+  route.fulfill({
+    body: `<!DOCTYPE html><html lang="en"><head><title>Too many requests</title><script>${STANDALONE_HISTORY_RELOAD_SCRIPT}</script></head><body><main><h1>Please wait a moment</h1><p>${RATE_LIMIT_MESSAGE}</p></main></body></html>`,
+    contentType: "text/html; charset=utf-8",
+    headers: { "cache-control": "no-store", "retry-after": "120" },
+    status: 429,
+  });
 
 /** Selects the Explore link of the desktop header navigation. */
 const getHeaderExploreLink = (page) =>
@@ -146,5 +173,46 @@ test.describe("failed boosted navigation", () => {
     await expect(page).toHaveURL(buildE2eUrl("/"));
     await expect(page).toHaveTitle(TEST_SITE_TITLE);
     expect(await page.evaluate(() => window.__ocgBeforeReload)).toBeUndefined();
+  });
+
+  test("reloads Home when Back leaves a rate-limited standalone reload of a boosted page @smoke", async ({
+    page,
+  }) => {
+    // Reach Explore through the boosted header link so Home and Explore share one history document.
+    await navigateToSiteHome(page);
+    const exploreResponse = await waitForActionResponse(page, () => getHeaderExploreLink(page).click(), {
+      method: "GET",
+      pathname: "/explore",
+      status: 200,
+    });
+    expect(exploreResponse.request().headers()["hx-boosted"]).toBe("true");
+    await expect(page).toHaveURL(/\/explore/);
+
+    // Serve the standalone 429 page on a full reload of Explore, then refresh the page.
+    await page.route(
+      (url) => url.pathname === "/explore",
+      (route) =>
+        route.request().headers()["hx-request"] === "true"
+          ? route.continue()
+          : fulfillStandaloneRateLimitPage(route),
+    );
+    await waitForActionResponse(page, () => page.reload(), {
+      method: "GET",
+      pathname: "/explore",
+      status: 429,
+    });
+    await expect(page.getByRole("heading", { name: "Please wait a moment" })).toBeVisible();
+
+    // Go back to Home and verify the standalone page reloads Home instead of staying stuck on 429.
+    const homeLoaded = waitForResponseMatching(page, { method: "GET", pathname: "/", status: 200 });
+    const reloaded = page.waitForEvent("load");
+    await page.goBack();
+    await homeLoaded;
+    await reloaded;
+
+    await expect(page).toHaveURL(buildE2eUrl("/"));
+    await expect(page).toHaveTitle(TEST_SITE_TITLE);
+    await expect(page.getByRole("heading", { name: "Please wait a moment" })).toBeHidden();
+    await expect(getHeaderExploreLink(page)).toBeVisible();
   });
 });

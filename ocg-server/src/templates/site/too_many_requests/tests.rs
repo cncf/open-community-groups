@@ -22,11 +22,23 @@ fn test_page_renders_message_home_link_and_standalone_assets() {
     assert!(opening_tag_with(&html, r#"href="/""#).starts_with("<a "));
     assert!(!html.contains("hx-"));
 
-    // Check the preferences script runs before the hashed site stylesheet
+    // Check the inline head scripts run before the hashed site stylesheet without external scripts
     let preferences = html.find("data-ocg-preferences").unwrap();
+    let expected_history_reload_source =
+        include_str!("../../../../templates/common/scripts/standalone_history_reload.js")
+            .replace("\r\n", "\n")
+            .replace('\r', "\n");
+    let expected_history_reload_tag = format!(
+        "<script>{}</script>",
+        expected_history_reload_source
+            .strip_suffix('\n')
+            .unwrap_or(&expected_history_reload_source)
+    );
+    let history_reload = html.find(&expected_history_reload_tag).unwrap();
     let stylesheet = opening_tag_with(&html, r#"rel="stylesheet""#);
     assert!(stylesheet.contains(r#"href="/static/css/styles."#));
-    assert!(preferences < html.find(stylesheet).unwrap());
+    assert!(preferences < history_reload);
+    assert!(history_reload < html.find(stylesheet).unwrap());
     assert!(html.contains(r#"href="/static/images/favicon.svg""#));
     assert!(!html.contains("<script src"));
 

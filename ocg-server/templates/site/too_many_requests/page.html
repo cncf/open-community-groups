@@ -9,6 +9,10 @@
     <script data-ocg-preferences>
       {%- include "common/scripts/preferences_init.js" -%}
     </script>
+    {# Reload on Back/Forward across same-document HTMX history entries: this page does not load HTMX. -#}
+    <script>
+      {%- include "common/scripts/standalone_history_reload.js" -%}
+    </script>
     <title>Too many requests</title>
     <link rel="icon"
           href="/static/images/favicon.svg"
