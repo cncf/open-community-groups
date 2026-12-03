@@ -1,4 +1,5 @@
 import { loadScriptOnce } from "/static/js/common/dom.js";
+import { reportScriptLoadError } from "/static/js/common/script-errors.js";
 import {
   getCurrentDocsRoute,
   parseDocsRoute,
@@ -262,13 +263,21 @@ const mountDocs = async (docsRoot, docsApp) => {
     });
 
     await loadScriptOnce(SCRIPT_URLS.docsify, {
+      handlesError: true,
       isLoaded: () => typeof window.Docsify !== "undefined",
     });
     if (!isCurrentMount(runId, docsRoot)) {
       return;
     }
 
-    await loadScriptOnce(SCRIPT_URLS.copyCode);
+    // Isolate the optional copy-code plugin so a failure never replaces rendered docs or alerts after navigation.
+    try {
+      await loadScriptOnce(SCRIPT_URLS.copyCode, { handlesError: true });
+    } catch {
+      if (isCurrentMount(runId, docsRoot)) {
+        reportScriptLoadError();
+      }
+    }
     if (!isCurrentMount(runId, docsRoot)) {
       return;
     }

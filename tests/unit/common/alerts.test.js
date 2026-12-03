@@ -20,6 +20,7 @@ import {
   waitForAlertToClose,
 } from "/static/js/common/alerts.js";
 import { PHONE_MEDIA_QUERY } from "/static/js/common/phone-viewport.js";
+import { handleRefreshBodyBeforeSend, resetRefreshBodyState } from "/static/js/common/refresh-body.js";
 import { THEME_CHANGE_EVENT } from "/static/js/common/theme.js";
 import { VENDOR_BUNDLES } from "/__ocg__/vendor-bundles.js";
 import { waitForMicrotask } from "/tests/unit/test-utils/async.js";
@@ -624,6 +625,95 @@ describe("alerts", () => {
     // The body refresh will fetch and consume the server-rendered flash message.
     expect(refreshBodyEvents).to.equal(1);
     expect(env.current.swal.calls).to.have.length(0);
+  });
+
+  it("keeps backend flash body refreshes working when pagination query params update on the same tab", () => {
+    // Track body refresh events while the tab content refresh pushes pagination params via HX-Push-Url.
+    let refreshBodyEvents = 0;
+    document.body.addEventListener("refresh-body", () => {
+      refreshBodyEvents += 1;
+    });
+    history.replaceState({}, "", "/dashboard/user?tab=submissions");
+
+    expect(
+      handleHtmxResponse({
+        xhr: {
+          status: 204,
+          getResponseHeader: (name) => (name === "HX-Trigger" ? "refresh-user-dashboard-content" : null),
+        },
+        successMessage: "",
+        errorMessage: "Failed",
+      }),
+    ).to.equal(true);
+
+    history.replaceState({}, "", "/dashboard/user?tab=submissions&limit=50&offset=0");
+    document.dispatchEvent(new CustomEvent("htmx:afterSettle", { bubbles: true }));
+
+    // Staying on the same tab still dispatches the flash body refresh.
+    expect(refreshBodyEvents).to.equal(1);
+  });
+
+  it("skips backend flash body refreshes when the page URL changed to another tab before settle", () => {
+    // Track body refresh events while switching to another tab before htmx:afterSettle fires.
+    let refreshBodyEvents = 0;
+    document.body.addEventListener("refresh-body", () => {
+      refreshBodyEvents += 1;
+    });
+    history.replaceState({}, "", "/dashboard/user?tab=submissions");
+
+    expect(
+      handleHtmxResponse({
+        xhr: {
+          status: 204,
+          getResponseHeader: (name) => (name === "HX-Trigger" ? "refresh-user-dashboard-content" : null),
+        },
+        successMessage: "",
+        errorMessage: "Failed",
+      }),
+    ).to.equal(true);
+
+    history.replaceState({}, "", "/dashboard/user?tab=events");
+    document.dispatchEvent(new CustomEvent("htmx:afterSettle", { bubbles: true }));
+
+    // Navigating away before settle suppresses the stale body refresh.
+    expect(refreshBodyEvents).to.equal(0);
+  });
+
+  it("does not attach a settle listener when a backend flash response arrives after navigating away", () => {
+    // Record the request start URL on Submissions, then navigate to Profile before it answers.
+    let refreshBodyEvents = 0;
+    document.body.addEventListener("refresh-body", () => {
+      refreshBodyEvents += 1;
+    });
+    const xhr = {
+      status: 204,
+      getResponseHeader: (name) => (name === "HX-Trigger" ? "refresh-user-dashboard-content" : null),
+    };
+    const button = document.createElement("button");
+    document.body.append(button);
+    history.replaceState({}, "", "/dashboard/user?tab=submissions");
+    handleRefreshBodyBeforeSend({
+      detail: {
+        elt: button,
+        requestConfig: { elt: button, path: "/dashboard/user/submissions/1", verb: "delete" },
+        xhr,
+      },
+    });
+
+    // Navigate to Account before the response arrives, then complete an unrelated swap on Account.
+    history.replaceState({}, "", "/dashboard/user?tab=account");
+    expect(
+      handleHtmxResponse({
+        xhr,
+        successMessage: "",
+        errorMessage: "Failed",
+      }),
+    ).to.equal(true);
+    document.dispatchEvent(new CustomEvent("htmx:afterSettle", { bubbles: true }));
+
+    // No stale body refresh runs on the destination tab.
+    expect(refreshBodyEvents).to.equal(0);
+    resetRefreshBodyState();
   });
 
   it("keeps explicit frontend success messages immediate during content refreshes", () => {

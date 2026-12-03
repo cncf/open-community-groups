@@ -12,6 +12,7 @@ import {
 } from "/static/js/common/modals/modal-lifecycle.js";
 import { bindSheetGestures } from "/static/js/common/modals/sheet-gestures.js";
 import { isEscapeEvent } from "/static/js/common/keyboard.js";
+import { initializeBadgeArtwork } from "/static/js/common/media/badge-artwork.js";
 import { renderTrustedHtml } from "/static/js/common/trusted-lit-html.js";
 import { resolveUrl } from "/static/js/common/url-utils.js";
 import "/static/js/common/media/logo-image.js";
@@ -81,6 +82,9 @@ export class UserInfoModal extends LitWrapper {
       this._removeSheetGestures = bindSheetGestures(panel, { onPageRestore: () => this._closeModal() });
       this._restoreSheetFocus ??= focusBottomSheet(panel, this._sheetOpener);
       this._sheetOpener = null;
+    }
+    if (this._badgesState === "ready") {
+      initializeBadgeArtwork(this.renderRoot, { removePlaceholder: false });
     }
   }
 
@@ -283,13 +287,23 @@ export class UserInfoModal extends LitWrapper {
                   aria-label=${`View ${badge.snapshot.name} badge credential`}
                   aria-describedby=${`profile-badge-details-${badge.user_badge_id}`}
                 >
-                  <img
-                    class="size-full rounded-md object-contain"
-                    src=${`/images/badges/${badge.snapshot.image_file_name}`}
-                    alt=${`${badge.snapshot.name} badge artwork`}
-                    width="96"
-                    height="96"
-                  />
+                  <span class="relative block size-full overflow-hidden rounded-md" data-badge-artwork>
+                    <span
+                      class="absolute inset-0 flex items-center justify-center bg-stone-100"
+                      data-badge-artwork-placeholder
+                      aria-hidden="true"
+                    >
+                      <span class="svg-icon size-6 icon-certificate bg-stone-400 sm:size-8"></span>
+                    </span>
+                    <img
+                      class="invisible relative size-full object-contain"
+                      data-badge-artwork-image
+                      src=${`/images/badges/${badge.snapshot.image_file_name}`}
+                      alt=${`${badge.snapshot.name} badge artwork`}
+                      width="96"
+                      height="96"
+                    />
+                  </span>
                   <span
                     id=${`profile-badge-details-${badge.user_badge_id}`}
                     role="tooltip"

@@ -12,6 +12,9 @@ const mirroredDatasetKeys = new Map();
 // reload the stylesheet even though the global script check now returns true.
 const partialStylesheetFailures = new Set();
 
+// Dataset key marking dynamically loaded scripts whose caller renders its own failure UI.
+export const SCRIPT_HANDLES_ERROR_DATASET_KEY = "ocgHandlesScriptError";
+
 // Tracks elements initialized in the current runtime so HTMX history snapshots
 // (which serialize dataset attributes without event listeners) cannot skip re-binding.
 const readyElements = new WeakMap();
@@ -373,10 +376,11 @@ export const isVendorAssetsReady = ({ isScriptLoaded, stylesheetHref }) => {
  * Loads a script once, or waits for an existing tag with the same src.
  * @param {string} src Script URL.
  * @param {object} [options={}] Loader options.
+ * @param {boolean} [options.handlesError=false] Whether the caller surfaces load errors itself.
  * @param {() => boolean} [options.isLoaded] Existing global/library check.
  * @returns {Promise<void>} Promise resolved when the script is loaded.
  */
-export const loadScriptOnce = (src, { isLoaded = () => false } = {}) => {
+export const loadScriptOnce = (src, { handlesError = false, isLoaded = () => false } = {}) => {
   if (isLoaded()) {
     return Promise.resolve();
   }
@@ -385,6 +389,9 @@ export const loadScriptOnce = (src, { isLoaded = () => false } = {}) => {
   if (existingScript) {
     if (existingScript.dataset.ocgScriptLoaded === "true" || existingScript.dataset.loaded === "1") {
       return Promise.resolve();
+    }
+    if (handlesError) {
+      existingScript.dataset[SCRIPT_HANDLES_ERROR_DATASET_KEY] = "true";
     }
 
     return waitForAssetElement(existingScript, {
@@ -396,6 +403,9 @@ export const loadScriptOnce = (src, { isLoaded = () => false } = {}) => {
 
   const script = document.createElement("script");
   script.src = src;
+  if (handlesError) {
+    script.dataset[SCRIPT_HANDLES_ERROR_DATASET_KEY] = "true";
+  }
   const loadPromise = waitForAssetElement(script, {
     errorMessage: `Failed to load script: ${src}`,
     loadedAttr: "ocgScriptLoaded",

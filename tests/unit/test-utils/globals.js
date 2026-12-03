@@ -22,6 +22,12 @@ export const mockSwal = () => {
   };
 };
 
+/** Marks a mocked SweetAlert dialog as currently visible with its latest message. */
+export const keepAlertsVisible = (swal) => {
+  globalThis.Swal.isVisible = () => swal.calls.length > 0;
+  globalThis.Swal.getHtmlContainer = () => ({ textContent: swal.calls.at(-1)?.text });
+};
+
 /** Mocks HTMX ajax and trigger helpers while preserving recorded calls. */
 export const mockHtmx = ({ ajaxImpl, triggerImpl } = {}) => {
   const originalHtmx = globalThis.htmx;

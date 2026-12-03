@@ -1,3 +1,5 @@
+import { VENDOR_BUNDLES } from "/__ocg__/vendor-bundles.js";
+
 /** Wait message of a plain-text rate limit rejection, as the server words it. */
 export const RATE_LIMIT_MESSAGE = "Too many requests from your network. Please wait 2 minutes and try again.";
 
@@ -153,4 +155,118 @@ export const dispatchHtmxAfterSwap = (target = document, detail = {}) => {
       detail,
     }),
   );
+};
+
+/**
+ * Loads the vendored HTMX script once into the test document.
+ * @returns {Promise<object>} Global HTMX instance.
+ */
+export const loadBundledHtmx = async () => {
+  if (!window.htmx) {
+    await new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.addEventListener("load", resolve, { once: true });
+      script.addEventListener("error", reject, { once: true });
+      script.src = `/ocg-server${VENDOR_BUNDLES.htmx}`;
+      document.head.append(script);
+    });
+  }
+  return window.htmx;
+};
+
+/**
+ * Installs a controllable XMLHttpRequest mock for real-HTMX tests.
+ * @returns {{ instances: Array<object>, restore: () => void }} Captured XHR instances and restore callback.
+ */
+export const installMockXhr = () => {
+  const OriginalXhr = window.XMLHttpRequest;
+  const instances = [];
+
+  class MockXhr {
+    constructor() {
+      this.headers = {};
+      this.listeners = {};
+      this.readyState = 0;
+      this.responseHeaders = new Map([["content-type", "text/html"]]);
+      this.sent = false;
+      this.status = 0;
+      this.response = "";
+      this.responseText = "";
+      this.upload = { addEventListener() {} };
+      instances.push(this);
+    }
+
+    open(method, url) {
+      this.method = method;
+      this.url = url;
+    }
+
+    overrideMimeType() {}
+
+    setRequestHeader(name, value) {
+      this.headers[name] = value;
+    }
+
+    getAllResponseHeaders() {
+      return Array.from(this.responseHeaders.entries())
+        .map(([name, value]) => `${name}: ${value}`)
+        .join("\r\n");
+    }
+
+    getResponseHeader(name) {
+      return this.responseHeaders.get(String(name).toLowerCase()) ?? null;
+    }
+
+    addEventListener(type, listener) {
+      this.listeners[type] ||= [];
+      this.listeners[type].push(listener);
+    }
+
+    send() {
+      this.sent = true;
+    }
+
+    abort() {
+      this.aborted = true;
+      const event = new ProgressEvent("abort");
+      this.onabort?.(event);
+      this.listeners.abort?.forEach((listener) => listener(event));
+      this.listeners.loadend?.forEach((listener) => listener(new ProgressEvent("loadend")));
+    }
+
+    complete(response = "<p>Swapped</p>") {
+      const {
+        headers = {},
+        html = "",
+        status = 200,
+      } = typeof response === "string" ? { html: response } : response;
+      this.responseHeaders = new Map([["content-type", "text/html"]]);
+      for (const [name, value] of Object.entries(headers)) {
+        this.responseHeaders.set(name.toLowerCase(), value);
+      }
+      this.readyState = 4;
+      this.status = status;
+      this.response = html;
+      this.responseText = html;
+      this.onload?.();
+      this.listeners.load?.forEach((listener) => listener());
+      this.listeners.loadend?.forEach((listener) => listener(new ProgressEvent("loadend")));
+    }
+
+    fail() {
+      this.readyState = 4;
+      this.status = 0;
+      this.onerror?.(new ProgressEvent("error"));
+      this.listeners.error?.forEach((listener) => listener(new ProgressEvent("error")));
+      this.listeners.loadend?.forEach((listener) => listener(new ProgressEvent("loadend")));
+    }
+  }
+
+  window.XMLHttpRequest = MockXhr;
+  return {
+    instances,
+    restore() {
+      window.XMLHttpRequest = OriginalXhr;
+    },
+  };
 };

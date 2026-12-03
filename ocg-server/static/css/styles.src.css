@@ -863,8 +863,10 @@
     @apply relative w-full max-h-[90vh];
   }
 
+  /* Clip instead of hide: a clipped card is not a scroll container, so focusing a descendant
+     (such as an sr-only radio) can never scroll the card and push its header out of view. */
   .modal-card {
-    @apply relative flex min-h-0 max-h-[calc(90vh-2rem)] flex-col overflow-hidden bg-raised shadow;
+    @apply relative flex min-h-0 max-h-[calc(90vh-2rem)] flex-col overflow-clip bg-raised shadow;
   }
 
   .modal-body {

@@ -284,7 +284,7 @@ describe("session-form-modal", () => {
     const swal = mockSwal();
 
     try {
-      // Render a session whose automatic meeting is already synced.
+      // Render a session whose automatic meeting is already synced (with join URL and no password).
       const element = await mountLitComponent("session-form-modal", {
         meetingMaxParticipants: { zoom: 100 },
         meetingsEnabled: true,
@@ -297,6 +297,7 @@ describe("session-form-modal", () => {
         ends_at: "2030-05-10T11:00",
         kind: "virtual",
         meeting_in_sync: true,
+        meeting_join_url: "https://zoom.us/j/synced-session",
         meeting_provider_id: "zoom",
         meeting_requested: true,
         name: "Synced session",
@@ -322,6 +323,62 @@ describe("session-form-modal", () => {
     } finally {
       swal.restore();
       capacity.remove();
+    }
+  });
+
+  it("preserves a synced session's provider join URL across modal save and reopen", async () => {
+    // Open a synced passwordless automatic session, save edits, and reopen it before parent event save.
+    const swal = mockSwal();
+
+    try {
+      const element = await mountLitComponent("session-form-modal", {
+        meetingMaxParticipants: { zoom: 100 },
+        meetingsEnabled: true,
+        sessionKinds: [{ session_kind_id: "virtual", display_name: "Virtual" }],
+      });
+      const savedEvents = [];
+      element.addEventListener("session-saved", (event) => savedEvents.push(event.detail));
+      element.open({
+        id: 8,
+        ends_at: "2030-05-10T11:00",
+        kind: "virtual",
+        meeting_in_sync: true,
+        meeting_join_url: "https://zoom.us/j/synced-session",
+        meeting_provider_id: "zoom",
+        meeting_requested: true,
+        name: "Synced session",
+        starts_at: "2030-05-10T10:00",
+      });
+      await element.updateComplete;
+      const sessionItem = element.querySelector("session-item");
+      await sessionItem.updateComplete;
+      await sessionItem.querySelector("online-event-details").updateComplete;
+
+      element._onSave();
+      await element.updateComplete;
+
+      // Reopening the session retains the provider join URL so switching to manual still warns.
+      expect(savedEvents[0].session.meeting_join_url).to.equal("https://zoom.us/j/synced-session");
+      swal.setNextResult({ isConfirmed: false });
+      element.open(savedEvents[0].session);
+      await element.updateComplete;
+      const reopenedItem = element.querySelector("session-item");
+      await reopenedItem.updateComplete;
+      const reopenedDetails = reopenedItem.querySelector("online-event-details");
+      await reopenedDetails.updateComplete;
+      await reopenedDetails._handleModeChange({
+        preventDefault() {},
+        target: { value: "manual" },
+      });
+
+      expect(reopenedDetails._mode).to.equal("automatic");
+      expect(swal.calls).to.have.length(1);
+      expect(swal.calls[0]).to.include({
+        icon: "warning",
+        text: "Switching to manual mode will delete the automatically created meeting. This action cannot be undone. Do you want to continue?",
+      });
+    } finally {
+      swal.restore();
     }
   });
 

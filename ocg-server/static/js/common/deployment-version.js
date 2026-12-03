@@ -38,7 +38,7 @@ let deploymentReloadOfferToken = null;
 let dirtyDeploymentNoticeShown = false;
 // Pending reload and the promise that settles when it is cancelled, or null when idle.
 let pendingReload = null;
-let reloadHandler = (url) => window.location.replace(url);
+let reloadHandler = null;
 let reloadPromptShown = false;
 
 /**
@@ -49,12 +49,16 @@ let reloadPromptShown = false;
  * intercept that cannot reload is blocked, so callers do not treat the empty 204
  * as a successful mutation. Background requests, which started without a user
  * action, never claim that a user request did not complete.
- * @param {XMLHttpRequest|Headers|object|null|undefined} headersSource Response headers source.
- * @param {Document} root Document used to read the loaded commit SHA.
- * @param {{background?: boolean}} options Whether the request started without a user action.
+ * @param {XMLHttpRequest|Headers|object|null|undefined} headersSource - Response headers source.
+ * @param {Document} [root=document] - Document used to read the loaded commit SHA.
+ * @param {{ background?: boolean, targetUrl?: string|null }} [options] - Request classification and optional navigation destination.
  * @returns {"blocked"|"none"|"reloading"} One of the DEPLOYMENT_REFRESH_OUTCOME values.
  */
-export const processDeploymentRefresh = (headersSource, root = document, { background = false } = {}) => {
+export const processDeploymentRefresh = (
+  headersSource,
+  root = document,
+  { background = false, targetUrl = null } = {},
+) => {
   if (pendingReload) {
     return DEPLOYMENT_REFRESH_OUTCOME.RELOADING;
   }
@@ -80,12 +84,15 @@ export const processDeploymentRefresh = (headersSource, root = document, { backg
     const blocked = forcedRefresh && !background;
     if (blocked || !reloadPromptShown) {
       reloadPromptShown = true;
-      offerDeploymentReload(blocked ? { icon: "warning", text: DEPLOYMENT_RELOAD_BLOCKED_MESSAGE } : {});
+      offerDeploymentReload(
+        blocked ? { icon: "warning", text: DEPLOYMENT_RELOAD_BLOCKED_MESSAGE } : {},
+        blocked ? targetUrl : null,
+      );
     }
     return unhandledOutcome;
   }
 
-  requestDeploymentReload(root);
+  requestDeploymentReload(root, targetUrl);
   return DEPLOYMENT_REFRESH_OUTCOME.RELOADING;
 };
 
@@ -172,9 +179,9 @@ export const isForcedDeploymentRefresh = (headersSource) =>
 
 /**
  * Handles deployment refresh signals from response headers.
- * @param {XMLHttpRequest|Headers|object|null|undefined} headersSource Response headers source.
- * @param {Document} root Document used to read the loaded commit SHA.
- * @param {{background?: boolean}} options Whether the request started without a user action.
+ * @param {XMLHttpRequest|Headers|object|null|undefined} headersSource - Response headers source.
+ * @param {Document} [root=document] - Document used to read the loaded commit SHA.
+ * @param {{ background?: boolean, targetUrl?: string|null }} [options] - Request classification and optional navigation destination.
  * @returns {boolean} Whether a refresh signal was handled or a reload is pending.
  */
 export const reloadIfDeploymentChanged = (headersSource, root = document, options = {}) =>
@@ -190,7 +197,7 @@ export const resetDeploymentReloadState = ({ clearReloadMarker = true } = {}) =>
   deploymentReloadOfferToken = null;
   dirtyDeploymentNoticeShown = false;
   pendingReload = null;
-  reloadHandler = (url) => window.location.replace(url);
+  reloadHandler = null;
   reloadPromptShown = false;
   if (clearReloadMarker) {
     sessionStorageRemoveItem(DEPLOYMENT_RELOADED_FROM_COMMIT_SHA_STORAGE_KEY);
@@ -204,7 +211,7 @@ export const resetDeploymentReloadState = ({ clearReloadMarker = true } = {}) =>
  * @returns {void}
  */
 export const setDeploymentReloadHandler = (handler) => {
-  reloadHandler = typeof handler === "function" ? handler : (url) => window.location.replace(url);
+  reloadHandler = typeof handler === "function" ? handler : null;
 };
 
 /**
@@ -281,13 +288,25 @@ const markDeploymentReloadPending = () => {
 };
 
 /**
- * Navigates to a cache-busting copy of the current page.
+ * Navigates to a cache-busting copy of the target page (or the current page by default).
  * Unlike location.reload(), this navigates to a new URL, so the browser does not
  * restore scroll position or form field values.
+ * @param {string|null} [targetUrl=null] - Same-origin navigation target URL when reloading into a clicked link.
  * @returns {void}
  */
-const navigateToDeploymentRefresh = () => {
-  reloadHandler(createDeploymentRefreshUrl(window.location.href));
+const navigateToDeploymentRefresh = (targetUrl = null) => {
+  const destination = resolveReloadTargetUrl(targetUrl);
+  const refreshUrl = createDeploymentRefreshUrl(destination);
+  if (reloadHandler) {
+    reloadHandler(refreshUrl);
+    return;
+  }
+
+  if (destination !== window.location.href) {
+    window.location.assign(refreshUrl);
+  } else {
+    window.location.replace(refreshUrl);
+  }
 };
 
 /**
@@ -317,11 +336,13 @@ const notifyDirtyDeployment = (message) => {
  * it comes back once that alert closes so the Reload action is never lost.
  * Only the latest offer is restored, and a reload confirmed after the form
  * became dirty is refused so unsaved edits are not discarded.
- * @param {{icon?: string, text?: string}} alertOptions Reload prompt options.
+ * @param {{ icon?: string, text?: string }} alertOptions - Reload prompt options.
+ * @param {string|null} [targetUrl=null] - Optional navigation target URL when triggered by a plain navigation.
  * @returns {Promise<void>} Promise resolved once the offer is answered or superseded.
  */
-const offerDeploymentReload = async (alertOptions) => {
+const offerDeploymentReload = async (alertOptions, targetUrl = null) => {
   const offerToken = Symbol("deploymentReloadOffer");
+  const offeredFromHref = window.location.href;
   deploymentReloadOfferToken = offerToken;
   const isCurrentOffer = () => deploymentReloadOfferToken === offerToken && !pendingReload;
 
@@ -343,7 +364,8 @@ const offerDeploymentReload = async (alertOptions) => {
   }
 
   markDeploymentReloadPending();
-  navigateToDeploymentRefresh();
+  // If the user already navigated elsewhere while the prompt was open, reload where they are.
+  navigateToDeploymentRefresh(window.location.href === offeredFromHref ? targetUrl : null);
 };
 
 /**
@@ -370,13 +392,39 @@ const removeDeploymentRefreshParamFromSearch = (search) =>
 
 /**
  * Reloads the page once, remembering the version it navigated away from.
- * @param {Document} root Document used to read the loaded commit SHA.
+ * @param {Document} [root=document] - Document used to read the loaded commit SHA.
+ * @param {string|null} [targetUrl=null] - Optional navigation target URL for plain GET navigations.
  * @returns {void}
  */
-const requestDeploymentReload = (root = document) => {
+const requestDeploymentReload = (root = document, targetUrl = null) => {
   markDeploymentReloadPending();
   sessionStorageSetItem(DEPLOYMENT_RELOADED_FROM_COMMIT_SHA_STORAGE_KEY, getLoadedCommitSha(root));
-  navigateToDeploymentRefresh();
+  navigateToDeploymentRefresh(targetUrl);
+};
+
+/**
+ * Resolves an optional reload destination to a validated same-origin HTTP(S) URL.
+ * @param {string|null|undefined} targetUrl - Candidate navigation URL.
+ * @returns {string} Resolved destination URL, falling back to the current page.
+ */
+const resolveReloadTargetUrl = (targetUrl) => {
+  if (typeof targetUrl !== "string" || !targetUrl.trim()) {
+    return window.location.href;
+  }
+
+  try {
+    const resolved = new URL(targetUrl, window.location.href);
+    if (
+      resolved.origin === window.location.origin &&
+      (resolved.protocol === "http:" || resolved.protocol === "https:")
+    ) {
+      return resolved.href;
+    }
+  } catch {
+    // Fall back to reloading the current page.
+  }
+
+  return window.location.href;
 };
 
 /**

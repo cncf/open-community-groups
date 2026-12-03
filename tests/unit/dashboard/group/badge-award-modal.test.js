@@ -54,10 +54,19 @@ describe("badge-award-modal", () => {
     // Verify the compact option renders only the badge title.
     const badgeTitle = element.querySelector(".line-clamp-2");
     const badgeOptionSurface = element.querySelector('input[name="award-badge"]').nextElementSibling;
+    const badgeImage = badgeOptionSurface.querySelector("[data-badge-artwork-image]");
+    const badgePlaceholder = badgeOptionSurface.querySelector("[data-badge-artwork-placeholder]");
     expect(badgeTitle.textContent.trim()).to.equal(badge.name);
     expect(badgeTitle.classList.contains("break-words")).to.equal(true);
     expect(badgeOptionSurface.classList.contains("items-center")).to.equal(true);
     expect(element.textContent).not.to.include(badge.description);
+    expect(badgeImage.classList.contains("invisible")).to.equal(true);
+
+    // Loading the badge image hides the placeholder and reveals the artwork.
+    Object.defineProperty(badgeImage, "naturalWidth", { configurable: true, value: 56 });
+    badgeImage.dispatchEvent(new Event("load"));
+    expect(badgePlaceholder.classList.contains("hidden")).to.equal(true);
+    expect(badgeImage.classList.contains("invisible")).to.equal(false);
   });
 
   it("shows the all-speakers scope in the badge picker without a separate confirmation", async () => {

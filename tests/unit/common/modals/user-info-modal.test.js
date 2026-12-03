@@ -606,7 +606,14 @@ describe("user-info-modal", () => {
     expect(badgeSection.classList.contains("border-t")).to.equal(true);
     const link = element.querySelector('a[href="/badges/credentials/00000000-0000-0000-0000-000000000003"]');
     expect(link.getAttribute("aria-label")).to.equal("View Participant badge credential");
-    expect(link.querySelector("img").getAttribute("alt")).to.equal("Participant badge artwork");
+    const badgeImage = link.querySelector("img");
+    const badgePlaceholder = link.querySelector("[data-badge-artwork-placeholder]");
+    expect(badgeImage.getAttribute("alt")).to.equal("Participant badge artwork");
+    expect(badgeImage.classList.contains("invisible")).to.equal(true);
+    Object.defineProperty(badgeImage, "naturalWidth", { configurable: true, value: 96 });
+    badgeImage.dispatchEvent(new Event("load"));
+    expect(badgePlaceholder.classList.contains("hidden")).to.equal(true);
+    expect(badgeImage.classList.contains("invisible")).to.equal(false);
     expect(link.classList.contains("size-16")).to.equal(true);
     expect(link.classList.contains("sm:size-24")).to.equal(true);
     const badgeDetails = link.querySelector('[role="tooltip"]');

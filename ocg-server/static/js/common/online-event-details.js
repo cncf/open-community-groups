@@ -143,6 +143,7 @@ export class OnlineEventDetails extends LitWrapper {
     this._retrying = false;
     this.disabled = false;
     this._initializedFromProps = false;
+    this._startedInAutomaticMode = false;
     this._manualJoinUrl = "";
     this._manualRecordingUrl = "";
     this._automaticRecordingUrl = "";
@@ -177,6 +178,7 @@ export class OnlineEventDetails extends LitWrapper {
       return;
     }
     const startsInAutomaticMode = this.meetingRequested || this.meetingInSync;
+    this._startedInAutomaticMode = startsInAutomaticMode;
     this._manualJoinUrl = startsInAutomaticMode ? "" : this.meetingJoinUrl || "";
     this._manualRecordingUrl = startsInAutomaticMode ? "" : this.meetingRecordingUrl || "";
     this._automaticRecordingUrl = startsInAutomaticMode ? this.meetingRecordingUrl || "" : "";
@@ -204,6 +206,9 @@ export class OnlineEventDetails extends LitWrapper {
   }
 
   updated(changedProperties) {
+    // Keep mode radios in sync with _mode because Lit skips .checked when the bound boolean did not change.
+    this._syncModeInputs();
+
     // Reinitialize hosts input when switching to automatic mode or when create meeting is toggled
     if (changedProperties.has("_mode") || changedProperties.has("_createMeeting")) {
       if (this._mode === "automatic" && this._createMeeting) {
@@ -343,10 +348,12 @@ export class OnlineEventDetails extends LitWrapper {
 
   /**
    * Checks whether an automatically managed provider meeting already exists.
-   * @returns {boolean} True if synced or a provider join URL is present
+   * @returns {boolean} True if this meeting started in automatic mode and has a provider join URL or password
    */
   _hasExistingMeeting() {
-    return this.meetingInSync || Boolean(resolveUrl(this.meetingJoinUrl));
+    return (
+      this._startedInAutomaticMode && Boolean(resolveUrl(this.meetingJoinUrl) || this.meetingPassword?.trim())
+    );
   }
 
   /**
@@ -431,8 +438,10 @@ export class OnlineEventDetails extends LitWrapper {
     const descriptionClasses = ["form-legend", isDisabled ? "text-stone-500" : ""].join(" ");
     const reasonClasses = ["form-legend", isDisabled ? "text-stone-600" : ""].join(" ");
 
+    // Positioned label keeps the sr-only (absolute) radio inside the scrolling container, so
+    // focusing it never scrolls an outer overflow-hidden ancestor such as a modal card.
     return html`
-      <label class="block" aria-disabled="${isDisabled ? "true" : "false"}">
+      <label class="relative block" aria-disabled="${isDisabled ? "true" : "false"}">
         <input
           type="radio"
           class="sr-only"
@@ -487,6 +496,7 @@ export class OnlineEventDetails extends LitWrapper {
   async _handleModeChange(event) {
     if (this.disabled) {
       event.preventDefault();
+      this._syncModeInputs();
       return;
     }
     const newMode = event.target.value;
@@ -552,6 +562,16 @@ export class OnlineEventDetails extends LitWrapper {
     }
 
     this.requestUpdate();
+  }
+
+  /**
+   * Synchronizes the mode radio inputs' DOM checked state with `_mode`.
+   * @private
+   */
+  _syncModeInputs() {
+    for (const input of this.renderRoot.querySelectorAll('input[type="radio"]')) {
+      input.checked = input.value === this._mode;
+    }
   }
 
   /**
@@ -948,8 +968,9 @@ export class OnlineEventDetails extends LitWrapper {
   _renderMeetingStatus() {
     const target = this._isSession() ? "session" : "event";
     const hasMeetingError = Boolean(this.meetingError);
-    const meetingJoinUrl = resolveUrl(this.meetingJoinUrl);
-    const hasProviderMeeting = Boolean(meetingJoinUrl || this.meetingPassword);
+    const meetingJoinUrl = this._startedInAutomaticMode ? resolveUrl(this.meetingJoinUrl) : null;
+    const meetingPassword = this._startedInAutomaticMode ? this.meetingPassword?.trim() || "" : "";
+    const hasProviderMeeting = this._hasExistingMeeting();
     const hasStartedOrPassed = this.meetingStarted || this.eventPast;
     const isMeetingSynced =
       this.meetingInSync &&
@@ -957,7 +978,7 @@ export class OnlineEventDetails extends LitWrapper {
       !this.eventUnpublished &&
       (hasProviderMeeting || !hasStartedOrPassed);
     const shouldShowPending = this._mode === "automatic" && this._createMeeting && !isMeetingSynced;
-    const hasMeetingDetails = isMeetingSynced || this.meetingPassword || this.meetingError || meetingJoinUrl;
+    const hasMeetingDetails = isMeetingSynced || meetingPassword || this.meetingError || meetingJoinUrl;
     const hasUncreatedMeeting =
       !hasProviderMeeting &&
       !hasMeetingError &&
@@ -1050,13 +1071,11 @@ export class OnlineEventDetails extends LitWrapper {
             : ""
         }
         ${
-          this.meetingPassword
+          meetingPassword
             ? html`
                 <div class="text-sm text-stone-700">
                   <span class="font-medium">Password:</span>
-                  <code class="ml-2 px-2 py-0.5 bg-stone-100 rounded text-stone-800"
-                    >${this.meetingPassword}</code
-                  >
+                  <code class="ml-2 px-2 py-0.5 bg-stone-100 rounded text-stone-800">${meetingPassword}</code>
                 </div>
               `
             : ""

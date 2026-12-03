@@ -9,17 +9,27 @@ import {
   handleDashboardContextBeforeOnLoad,
   handleDashboardContextBeforeSwap,
   handleDashboardContextConfigRequest,
+  handleDeclarativeBeforeSend,
   handleDeclarativeHtmxResponse,
   handleHtmxExcludeConfigRequest,
   handleLoginRequiredConfirm,
   handleNotFoundBeforeSwap,
   handlePreserveBeforeSwap,
   getDeclarativeHtmxResponseElement,
-  isSuccessfulRefreshBodyResponse,
   registerHtmxNoEmptyValuesExtensions,
   registerHtmxResponseHandlers,
 } from "/static/js/common/htmx-extensions.js";
-import { mockSwal } from "/tests/unit/test-utils/globals.js";
+import {
+  handleRefreshBodyAfterRequest,
+  handleRefreshBodyBeforeOnLoad,
+  handleRefreshBodyBeforeSend,
+  handleRefreshBodyConfirm,
+  handleRefreshBodyHistoryCacheHit,
+  handleRefreshBodyHistoryCacheMiss,
+  handleRefreshBodyHistoryRestore,
+  resetRefreshBodyState,
+} from "/static/js/common/refresh-body.js";
+import { keepAlertsVisible, mockSwal } from "/tests/unit/test-utils/globals.js";
 import {
   resetDashboardContextReloadState,
   SELECTED_COMMUNITY_ID_HEADER,
@@ -64,12 +74,6 @@ const failNavigation = (type, options = {}) => {
   link.removeEventListener(type, handleBoostedNavigationError);
 };
 
-// Let the mocked SweetAlert report its last alert as the one on screen.
-const keepAlertsVisible = (swal) => {
-  globalThis.Swal.isVisible = () => swal.calls.length > 0;
-  globalThis.Swal.getHtmlContainer = () => ({ textContent: swal.calls.at(-1)?.text });
-};
-
 describe("htmx extensions", () => {
   let swal;
 
@@ -83,6 +87,7 @@ describe("htmx extensions", () => {
     document.body.innerHTML = "";
     resetDashboardContextReloadState();
     resetDeploymentReloadState();
+    resetRefreshBodyState();
   });
 
   it('registers both "no-empty-vals" variants', () => {
@@ -710,6 +715,138 @@ describe("htmx extensions", () => {
     expect(swal.calls[1]).to.include({ icon: "warning", text: DEPLOYMENT_RELOAD_BLOCKED_MESSAGE });
   });
 
+  it("reloads into the clicked link target for full-page GET navigations but keeps current page for partial fragments, forms, and mutations", () => {
+    // Capture reload URLs across link clicks, tab switches, partial pagination, forms, and mutations.
+    const reloadUrls = [];
+    const installHandler = () => {
+      resetDeploymentReloadState();
+      setLoadedCommitSha("abc123");
+      setDeploymentReloadHandler((url) => reloadUrls.push(url));
+    };
+
+    const tabLink = document.createElement("a");
+    tabLink.setAttribute("href", "/dashboard/group?tab=events");
+    tabLink.setAttribute("hx-push-url", "true");
+    const boostedLink = document.createElement("a");
+    boostedLink.setAttribute("href", "/explore?entity=events");
+    const paginationFragmentLink = document.createElement("a");
+    paginationFragmentLink.setAttribute("href", "/dashboard/group/events/evt-1/attendees?offset=20");
+    const hashLink = document.createElement("a");
+    hashLink.setAttribute("href", "#section");
+    hashLink.setAttribute("hx-push-url", "true");
+    const externalLink = document.createElement("a");
+    externalLink.setAttribute("href", "https://external.example/page");
+    externalLink.setAttribute("hx-push-url", "true");
+    const downloadLink = document.createElement("a");
+    downloadLink.setAttribute("href", "/dashboard/user/badges/1/export");
+    downloadLink.setAttribute("download", "");
+    downloadLink.setAttribute("hx-push-url", "true");
+    const form = document.createElement("form");
+    const attendeesTarget = document.createElement("div");
+    attendeesTarget.id = "attendees-content";
+    const layoutTarget = document.createElement("div");
+    layoutTarget.id = "dashboard-layout";
+    const xhr = { getResponseHeader: (name) => (name === COMMIT_SHA_HEADER ? "def456" : null) };
+
+    // Dashboard side-menu tab switch (hx-push-url="true") reloads into the clicked tab URL.
+    installHandler();
+    handleCommitShaBeforeOnLoad(
+      new CustomEvent("htmx:beforeOnLoad", {
+        cancelable: true,
+        detail: {
+          requestConfig: { elt: tabLink, triggeringEvent: new MouseEvent("click"), verb: "get" },
+          target: layoutTarget,
+          xhr,
+        },
+      }),
+    );
+    expect(new URL(reloadUrls.at(-1)).pathname).to.equal("/dashboard/group");
+    expect(new URL(reloadUrls.at(-1)).searchParams.get("tab")).to.equal("events");
+
+    // Boosted link click reloads into the link's destination URL.
+    installHandler();
+    handleCommitShaBeforeOnLoad(
+      new CustomEvent("htmx:beforeOnLoad", {
+        cancelable: true,
+        detail: {
+          boosted: true,
+          requestConfig: { elt: boostedLink, triggeringEvent: new MouseEvent("click"), verb: "get" },
+          target: document.body,
+          xhr,
+        },
+      }),
+    );
+    expect(new URL(reloadUrls.at(-1)).pathname).to.equal("/explore");
+    expect(new URL(reloadUrls.at(-1)).searchParams.get("entity")).to.equal("events");
+
+    // Partial-fragment pagination link (no boost, no hx-push-url, inner target) reloads current page.
+    installHandler();
+    handleCommitShaBeforeOnLoad(
+      new CustomEvent("htmx:beforeOnLoad", {
+        cancelable: true,
+        detail: {
+          requestConfig: {
+            elt: paginationFragmentLink,
+            triggeringEvent: new MouseEvent("click"),
+            verb: "get",
+          },
+          target: attendeesTarget,
+          xhr,
+        },
+      }),
+    );
+    expect(new URL(reloadUrls.at(-1)).pathname).to.equal(window.location.pathname);
+
+    // Non-GET mutation on a link reloads the current page instead.
+    installHandler();
+    handleCommitShaBeforeOnLoad(
+      new CustomEvent("htmx:beforeOnLoad", {
+        cancelable: true,
+        detail: {
+          requestConfig: { elt: tabLink, triggeringEvent: new MouseEvent("click"), verb: "post" },
+          target: layoutTarget,
+          xhr,
+        },
+      }),
+    );
+    expect(new URL(reloadUrls.at(-1)).pathname).to.equal(window.location.pathname);
+
+    // Form submission (even GET) reloads the current page.
+    installHandler();
+    handleCommitShaBeforeOnLoad(
+      new CustomEvent("htmx:beforeOnLoad", {
+        cancelable: true,
+        detail: {
+          requestConfig: { elt: form, triggeringEvent: new Event("submit"), verb: "get" },
+          target: document.body,
+          xhr,
+        },
+      }),
+    );
+    expect(new URL(reloadUrls.at(-1)).pathname).to.equal(window.location.pathname);
+
+    // Background requests, download links, hash-only links, and cross-origin links reload the current page.
+    for (const [elt, triggeringEvent] of [
+      [tabLink, undefined],
+      [downloadLink, new MouseEvent("click")],
+      [hashLink, new MouseEvent("click")],
+      [externalLink, new MouseEvent("click")],
+    ]) {
+      installHandler();
+      handleCommitShaBeforeOnLoad(
+        new CustomEvent("htmx:beforeOnLoad", {
+          cancelable: true,
+          detail: {
+            requestConfig: { elt, triggeringEvent, verb: "get" },
+            target: document.body,
+            xhr,
+          },
+        }),
+      );
+      expect(new URL(reloadUrls.at(-1)).pathname).to.equal(window.location.pathname);
+    }
+  });
+
   it("cancels the swap and reloads when an htmx response comes from a newer commit", () => {
     // Store the current page commit SHA before a newer response arrives.
     setLoadedCommitSha("abc123");
@@ -839,28 +976,6 @@ describe("htmx extensions", () => {
       text: "Save failed.",
       icon: "error",
     });
-  });
-
-  it("detects successful refresh-body responses", () => {
-    // Build successful and unsuccessful response fixtures.
-    const successfulRefresh = {
-      status: 204,
-      getResponseHeader: (name) => (name === "HX-Trigger" ? "refresh-body" : null),
-    };
-    const successfulOtherRefresh = {
-      status: 204,
-      getResponseHeader: (name) => (name === "HX-Trigger" ? "refresh-sidebar, refresh-body" : null),
-    };
-    const failedRefresh = {
-      status: 500,
-      getResponseHeader: (name) => (name === "HX-Trigger" ? "refresh-body" : null),
-    };
-
-    // Only successful responses that trigger a body refresh match.
-    expect(isSuccessfulRefreshBodyResponse(successfulRefresh)).to.equal(true);
-    expect(isSuccessfulRefreshBodyResponse(successfulOtherRefresh)).to.equal(true);
-    expect(isSuccessfulRefreshBodyResponse(failedRefresh)).to.equal(false);
-    expect(isSuccessfulRefreshBodyResponse({ status: 204 })).to.equal(false);
   });
 
   it("delays refresh-body success messages until the body refresh settles", async () => {
@@ -1141,18 +1256,26 @@ describe("htmx extensions", () => {
     // All shared response handlers are registered on the event root.
     expect(listeners).to.deep.equal([
       ["htmx:confirm", handleLoginRequiredConfirm],
+      ["htmx:confirm", handleRefreshBodyConfirm],
       ["htmx:configRequest", handleCommitShaConfigRequest],
       ["htmx:configRequest", handleDashboardContextConfigRequest],
       ["htmx:configRequest", handleHtmxExcludeConfigRequest],
+      ["htmx:beforeSend", handleRefreshBodyBeforeSend],
+      ["htmx:beforeSend", handleDeclarativeBeforeSend],
       ["htmx:beforeOnLoad", handleCommitShaBeforeOnLoad],
       ["htmx:beforeOnLoad", handleDashboardContextBeforeOnLoad],
+      ["htmx:beforeOnLoad", handleRefreshBodyBeforeOnLoad],
       ["htmx:beforeOnLoad", handleDeclarativeHtmxResponse],
       ["htmx:beforeSwap", handleCommitShaBeforeSwap],
       ["htmx:beforeSwap", handleDashboardContextBeforeSwap],
       ["htmx:beforeSwap", handleNotFoundBeforeSwap],
       ["htmx:beforeSwap", handlePreserveBeforeSwap],
       ["htmx:beforeSwap", handleDeclarativeHtmxResponse],
+      ["htmx:afterRequest", handleRefreshBodyAfterRequest],
       ["htmx:afterRequest", handleDeclarativeHtmxResponse],
+      ["htmx:historyCacheHit", handleRefreshBodyHistoryCacheHit],
+      ["htmx:historyCacheMiss", handleRefreshBodyHistoryCacheMiss],
+      ["htmx:historyRestore", handleRefreshBodyHistoryRestore],
       ["htmx:responseError", handleBoostedNavigationError],
       ["htmx:sendError", handleBoostedNavigationError],
       ["htmx:timeout", handleBoostedNavigationError],
@@ -1173,22 +1296,78 @@ describe("htmx extensions", () => {
     // The root receives one copy of each shared response handler.
     expect(listeners).to.deep.equal([
       ["htmx:confirm", handleLoginRequiredConfirm],
+      ["htmx:confirm", handleRefreshBodyConfirm],
       ["htmx:configRequest", handleCommitShaConfigRequest],
       ["htmx:configRequest", handleDashboardContextConfigRequest],
       ["htmx:configRequest", handleHtmxExcludeConfigRequest],
+      ["htmx:beforeSend", handleRefreshBodyBeforeSend],
+      ["htmx:beforeSend", handleDeclarativeBeforeSend],
       ["htmx:beforeOnLoad", handleCommitShaBeforeOnLoad],
       ["htmx:beforeOnLoad", handleDashboardContextBeforeOnLoad],
+      ["htmx:beforeOnLoad", handleRefreshBodyBeforeOnLoad],
       ["htmx:beforeOnLoad", handleDeclarativeHtmxResponse],
       ["htmx:beforeSwap", handleCommitShaBeforeSwap],
       ["htmx:beforeSwap", handleDashboardContextBeforeSwap],
       ["htmx:beforeSwap", handleNotFoundBeforeSwap],
       ["htmx:beforeSwap", handlePreserveBeforeSwap],
       ["htmx:beforeSwap", handleDeclarativeHtmxResponse],
+      ["htmx:afterRequest", handleRefreshBodyAfterRequest],
       ["htmx:afterRequest", handleDeclarativeHtmxResponse],
+      ["htmx:historyCacheHit", handleRefreshBodyHistoryCacheHit],
+      ["htmx:historyCacheMiss", handleRefreshBodyHistoryCacheMiss],
+      ["htmx:historyRestore", handleRefreshBodyHistoryRestore],
       ["htmx:responseError", handleBoostedNavigationError],
       ["htmx:sendError", handleBoostedNavigationError],
       ["htmx:timeout", handleBoostedNavigationError],
     ]);
+  });
+
+  it("alerts on detached declarative form errors while staying silent on detached form aborts", async () => {
+    // Start a declarative save, detach the form, and fail it with HTTP 500.
+    const failingForm = document.createElement("form");
+    failingForm.dataset.htmxResponse = "";
+    failingForm.dataset.errorMessage = "Save failed.";
+    document.body.append(failingForm);
+    const failedXhr = { status: 500, responseText: "" };
+    handleDeclarativeBeforeSend({
+      detail: {
+        elt: failingForm,
+        requestConfig: { elt: failingForm, path: "/dashboard/group/settings/update", verb: "put" },
+        xhr: failedXhr,
+      },
+    });
+    failingForm.remove();
+    failingForm.dispatchEvent(
+      new CustomEvent("htmx:afterRequest", { detail: { elt: failingForm, xhr: failedXhr } }),
+    );
+
+    expect(swal.calls).to.have.length(1);
+    expect(swal.calls[0]).to.include({ icon: "error", text: "Save failed." });
+
+    // Start another declarative save, detach the form, and abort it cleanly.
+    swal.calls.length = 0;
+    const abortedForm = document.createElement("form");
+    abortedForm.dataset.htmxResponse = "";
+    abortedForm.dataset.errorMessage = "Save failed.";
+    document.body.append(abortedForm);
+    const abortedXhr = { status: 0, responseText: "" };
+    handleDeclarativeBeforeSend({
+      detail: {
+        elt: abortedForm,
+        requestConfig: { elt: abortedForm, path: "/dashboard/group/settings/update", verb: "put" },
+        xhr: abortedXhr,
+      },
+    });
+    abortedForm.remove();
+    abortedForm.dispatchEvent(
+      new CustomEvent("htmx:afterRequest", { detail: { elt: abortedForm, xhr: abortedXhr } }),
+    );
+    abortedForm.dispatchEvent(
+      new CustomEvent("htmx:sendAbort", { detail: { elt: abortedForm, xhr: abortedXhr } }),
+    );
+    await waitForDelay();
+
+    expect(swal.calls).to.have.length(0);
   });
 
   it("keeps shared htmx response handlers active after body replacement", () => {

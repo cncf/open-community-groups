@@ -1,88 +1,21 @@
 import { expect } from "@open-wc/testing";
 
-import { VENDOR_BUNDLES } from "/__ocg__/vendor-bundles.js";
+import {
+  COMMIT_SHA_HEADER,
+  reloadIfDeploymentChanged,
+  resetDeploymentReloadState,
+  setDeploymentReloadHandler,
+} from "/static/js/common/deployment-version.js";
+import { hasPendingNavigation, resetRefreshBodyState } from "/static/js/common/refresh-body.js";
+import { SCRIPT_LOAD_ERROR_MESSAGE } from "/static/js/common/script-errors.js";
 import {
   initializeGroupDashboardTabModules,
   resolveGroupDashboardModuleGroup,
 } from "/static/js/dashboard/group/tab-modules.js";
 import { createDeferred, waitForMicrotask } from "/tests/unit/test-utils/async.js";
 import { resetDom } from "/tests/unit/test-utils/dom.js";
-
-/** Loads the vendored HTMX script once into the test document. */
-const loadBundledHtmx = async () => {
-  if (!window.htmx) {
-    await new Promise((resolve, reject) => {
-      const script = document.createElement("script");
-      script.addEventListener("load", resolve, { once: true });
-      script.addEventListener("error", reject, { once: true });
-      script.src = `/ocg-server${VENDOR_BUNDLES.htmx}`;
-      document.head.append(script);
-    });
-  }
-  return window.htmx;
-};
-
-/** Creates a controllable XMLHttpRequest mock for real-HTMX tests. */
-const installMockXhr = () => {
-  const OriginalXhr = window.XMLHttpRequest;
-  const instances = [];
-
-  class MockXhr {
-    constructor() {
-      this.headers = {};
-      this.listeners = {};
-      this.readyState = 0;
-      this.status = 0;
-      this.response = "";
-      this.responseText = "";
-      this.upload = { addEventListener() {} };
-      instances.push(this);
-    }
-
-    open(method, url) {
-      this.method = method;
-      this.url = url;
-    }
-
-    overrideMimeType() {}
-
-    setRequestHeader(name, value) {
-      this.headers[name] = value;
-    }
-
-    getAllResponseHeaders() {
-      return "content-type: text/html\r\n";
-    }
-
-    getResponseHeader(name) {
-      return name.toLowerCase() === "content-type" ? "text/html" : null;
-    }
-
-    addEventListener(type, listener) {
-      this.listeners[type] ||= [];
-      this.listeners[type].push(listener);
-    }
-
-    send() {}
-
-    complete(html = "<p>Swapped</p>") {
-      this.readyState = 4;
-      this.status = 200;
-      this.response = html;
-      this.responseText = html;
-      this.onload?.();
-      this.listeners.load?.forEach((listener) => listener());
-    }
-  }
-
-  window.XMLHttpRequest = MockXhr;
-  return {
-    instances,
-    restore() {
-      window.XMLHttpRequest = OriginalXhr;
-    },
-  };
-};
+import { mockSwal } from "/tests/unit/test-utils/globals.js";
+import { installMockXhr, loadBundledHtmx } from "/tests/unit/test-utils/htmx.js";
 
 describe("group dashboard tab modules loader", () => {
   let layout;
@@ -111,6 +44,7 @@ describe("group dashboard tab modules loader", () => {
   afterEach(() => {
     document.removeEventListener("htmx:confirm", stopBubblingToWindow);
     cleanup?.();
+    resetRefreshBodyState();
     resetDom();
   });
 
@@ -452,8 +386,7 @@ describe("group dashboard tab modules loader", () => {
     const outerDeferred = createDeferred();
     cleanup = initializeGroupDashboardTabModules(layout, {
       loaded: new Set(),
-      loadGroup: (groupKey) =>
-        groupKey === "event-add" ? innerDeferred.promise : outerDeferred.promise,
+      loadGroup: (groupKey) => (groupKey === "event-add" ? innerDeferred.promise : outerDeferred.promise),
     });
 
     const issued = [];
@@ -528,9 +461,10 @@ describe("group dashboard tab modules loader", () => {
     expect(issued).to.deep.equal([]);
   });
 
-  it("continues the HTMX request once if preloading fails without looping", async () => {
-    // Suppress expected error logging while simulating a transient preload error.
+  it("continues the HTMX request once if preloading fails and alerts after the request settles", async () => {
+    // Suppress expected error logging while simulating a preload error.
     const originalConsoleError = console.error;
+    const swal = mockSwal();
     console.error = () => {};
 
     try {
@@ -565,8 +499,327 @@ describe("group dashboard tab modules loader", () => {
       expect(issued).to.deep.equal([true]);
       expect(loaded.has("members")).to.equal(false);
       expect(spinner.hasAttribute("data-ocg-preloading")).to.equal(false);
+
+      // Once HTMX completes the request without a deployment reload or abort, the user is alerted.
+      layout.dispatchEvent(new CustomEvent("htmx:afterRequest", { detail: { xhr: { status: 200 } } }));
+      await waitForMicrotask();
+      expect(swal.calls).to.have.length(1);
+      expect(swal.calls[0]).to.include({
+        icon: "error",
+        text: SCRIPT_LOAD_ERROR_MESSAGE,
+      });
     } finally {
       console.error = originalConsoleError;
+      swal.restore();
     }
+  });
+
+  it("stays quiet on preload failure when the request is aborted or triggers a deployment reload", async () => {
+    // Suppress expected error logging while testing abort and deployment-reload cases.
+    const originalConsoleError = console.error;
+    const swal = mockSwal();
+    console.error = () => {};
+
+    try {
+      cleanup = initializeGroupDashboardTabModules(layout, {
+        loaded: new Set(),
+        loadGroup: () => Promise.reject(new Error("404 after deploy")),
+      });
+
+      const dispatchFailedTab = (elt) =>
+        elt.dispatchEvent(
+          new CustomEvent("htmx:confirm", {
+            bubbles: true,
+            cancelable: true,
+            detail: {
+              elt,
+              issueRequest: () => {},
+              path: "/dashboard/group?tab=members",
+              target,
+              verb: "get",
+            },
+          }),
+        );
+
+      // Case 1: The request is aborted by a newer tab click.
+      const abortedButton = document.createElement("button");
+      layout.append(abortedButton);
+      dispatchFailedTab(abortedButton);
+      await waitForMicrotask();
+      await waitForMicrotask();
+      await waitForMicrotask();
+      abortedButton.dispatchEvent(new CustomEvent("htmx:afterRequest", { detail: { xhr: { status: 0 } } }));
+      abortedButton.dispatchEvent(new CustomEvent("htmx:sendAbort"));
+      await waitForMicrotask();
+      expect(swal.calls).to.have.length(0);
+
+      // Case 2: The HTML response triggers a deployment reload.
+      document.head.innerHTML = '<meta name="ocg-commit-sha" content="old">';
+      setDeploymentReloadHandler(() => {});
+      const reloadButton = document.createElement("button");
+      layout.append(reloadButton);
+      dispatchFailedTab(reloadButton);
+      await waitForMicrotask();
+      await waitForMicrotask();
+      await waitForMicrotask();
+      reloadIfDeploymentChanged(new Headers({ [COMMIT_SHA_HEADER]: "new" }));
+      reloadButton.dispatchEvent(new CustomEvent("htmx:afterRequest", { detail: { xhr: { status: 200 } } }));
+      await waitForMicrotask();
+      expect(swal.calls).to.have.length(0);
+      // Case 3: A canceled configRequest cleans up listeners so a later click does not fire a stale alert.
+      resetDeploymentReloadState();
+      const canceledButton = document.createElement("button");
+      layout.append(canceledButton);
+      dispatchFailedTab(canceledButton);
+      await waitForMicrotask();
+      await waitForMicrotask();
+      await waitForMicrotask();
+      const cancelEvent = new CustomEvent("htmx:configRequest", { bubbles: true, cancelable: true });
+      cancelEvent.preventDefault();
+      canceledButton.dispatchEvent(cancelEvent);
+      await waitForMicrotask();
+      canceledButton.dispatchEvent(
+        new CustomEvent("htmx:afterRequest", { detail: { xhr: { status: 200 } } }),
+      );
+      await waitForMicrotask();
+      expect(swal.calls).to.have.length(0);
+
+      // Case 4: Programmatic htmx.ajax (returnPromise) defers preload errors to afterRequest and respects deploy reload.
+      const ajaxButton = document.createElement("button");
+      layout.append(ajaxButton);
+      ajaxButton.dispatchEvent(
+        new CustomEvent("htmx:confirm", {
+          bubbles: true,
+          cancelable: true,
+          detail: {
+            elt: ajaxButton,
+            etc: { returnPromise: true },
+            issueRequest: () => {},
+            path: "/dashboard/group?tab=members",
+            target,
+            verb: "get",
+          },
+        }),
+      );
+      await waitForMicrotask();
+      await waitForMicrotask();
+      // Before afterRequest settles, no alert is shown yet.
+      expect(swal.calls).to.have.length(0);
+
+      // When a deployment reload triggers before settlement, no script error alert appears.
+      document.head.innerHTML = '<meta name="ocg-commit-sha" content="old">';
+      setDeploymentReloadHandler(() => {});
+      reloadIfDeploymentChanged(new Headers({ [COMMIT_SHA_HEADER]: "new" }));
+      ajaxButton.dispatchEvent(new CustomEvent("htmx:afterRequest", { detail: { xhr: { status: 200 } } }));
+      await waitForMicrotask();
+      expect(swal.calls).to.have.length(0);
+
+      // Without a deployment reload, settling afterRequest surfaces the script error alert.
+      resetDeploymentReloadState();
+      const failingAjaxButton = document.createElement("button");
+      layout.append(failingAjaxButton);
+      failingAjaxButton.dispatchEvent(
+        new CustomEvent("htmx:confirm", {
+          bubbles: true,
+          cancelable: true,
+          detail: {
+            elt: failingAjaxButton,
+            etc: { returnPromise: true },
+            issueRequest: () => {},
+            path: "/dashboard/group?tab=members",
+            target,
+            verb: "get",
+          },
+        }),
+      );
+      await waitForMicrotask();
+      await waitForMicrotask();
+      failingAjaxButton.dispatchEvent(
+        new CustomEvent("htmx:afterRequest", { detail: { xhr: { status: 200 } } }),
+      );
+      await waitForMicrotask();
+      expect(swal.calls).to.have.length(1);
+      expect(swal.calls[0]).to.include({
+        icon: "error",
+        text: SCRIPT_LOAD_ERROR_MESSAGE,
+      });
+
+      // Case 5: Bubbled events from a descendant element do not hijack a container's tracker.
+      resetDeploymentReloadState();
+      swal.calls.length = 0;
+      const descendant = document.createElement("button");
+      layout.append(descendant);
+      layout.dispatchEvent(
+        new CustomEvent("htmx:confirm", {
+          bubbles: true,
+          cancelable: true,
+          detail: {
+            elt: layout,
+            etc: { returnPromise: true },
+            issueRequest: () => {},
+            path: "/dashboard/group?tab=members",
+            target,
+            verb: "get",
+          },
+        }),
+      );
+      await waitForMicrotask();
+      await waitForMicrotask();
+
+      // Descendant abort and afterRequest bubble through layout but are ignored.
+      descendant.dispatchEvent(
+        new CustomEvent("htmx:sendAbort", { bubbles: true, detail: { elt: descendant } }),
+      );
+      descendant.dispatchEvent(
+        new CustomEvent("htmx:afterRequest", {
+          bubbles: true,
+          detail: { elt: descendant, xhr: { status: 200 } },
+        }),
+      );
+      await waitForMicrotask();
+      expect(swal.calls).to.have.length(0);
+
+      // Once layout's own request settles, the alert surfaces as expected.
+      layout.dispatchEvent(
+        new CustomEvent("htmx:afterRequest", { detail: { elt: layout, xhr: { status: 200 } } }),
+      );
+      await waitForMicrotask();
+      expect(swal.calls).to.have.length(1);
+    } finally {
+      console.error = originalConsoleError;
+      resetDeploymentReloadState();
+      document.head.innerHTML = "";
+      swal.restore();
+    }
+  });
+
+  it("aborts an in-flight replace-synced tab request immediately when starting a newer tab preload", async () => {
+    // Load real HTMX with two menu links sharing hx-sync="#dashboard-content:replace".
+    const htmxInstance = await loadBundledHtmx();
+    const xhr = installMockXhr();
+    document.removeEventListener("htmx:confirm", stopBubblingToWindow);
+
+    const membersDeferred = createDeferred();
+    cleanup = initializeGroupDashboardTabModules(document, {
+      loaded: new Set(["sponsors-list"]),
+      loadGroup: () => membersDeferred.promise,
+    });
+    document.addEventListener("htmx:confirm", stopBubblingToWindow);
+
+    const sponsorsLink = document.createElement("a");
+    sponsorsLink.setAttribute("href", "/dashboard/group?tab=sponsors");
+    sponsorsLink.setAttribute("hx-get", "/dashboard/group?tab=sponsors");
+    sponsorsLink.setAttribute("hx-target", "#dashboard-layout");
+    sponsorsLink.setAttribute("hx-sync", "#dashboard-content:replace");
+    const membersLink = document.createElement("a");
+    membersLink.setAttribute("href", "/dashboard/group?tab=members");
+    membersLink.setAttribute("hx-get", "/dashboard/group?tab=members");
+    membersLink.setAttribute("hx-target", "#dashboard-layout");
+    membersLink.setAttribute("hx-sync", "#dashboard-content:replace");
+    layout.append(sponsorsLink, membersLink);
+    htmxInstance.process(layout);
+
+    try {
+      // Click Sponsors (already loaded) so its XHR starts immediately.
+      sponsorsLink.click();
+      expect(xhr.instances).to.have.length(1);
+      expect(xhr.instances[0].aborted).to.not.equal(true);
+
+      // Click Members (needs preload) while Sponsors XHR is still in flight.
+      membersLink.click();
+      expect(xhr.instances[0].aborted).to.equal(true);
+
+      // Resolve Members preload and verify its XHR is the one that runs.
+      membersDeferred.resolve();
+      await waitForMicrotask();
+      await waitForMicrotask();
+      await waitForMicrotask();
+      expect(xhr.instances).to.have.length(2);
+      expect(xhr.instances[1].url).to.equal("/dashboard/group?tab=members");
+    } finally {
+      xhr.restore();
+    }
+  });
+
+  it("releases pending navigation tracking across every preload cancellation path", async () => {
+    // Helper to dispatch an outer #dashboard-layout tab confirm event.
+    const dispatchTabConfirm = (elt, path) =>
+      elt.dispatchEvent(
+        new CustomEvent("htmx:confirm", {
+          bubbles: true,
+          cancelable: true,
+          detail: { elt, issueRequest: () => {}, path, target: layout, verb: "get" },
+        }),
+      );
+
+    // 1. Superseded by another tab click targeting #dashboard-layout.
+    const firstDeferred = createDeferred();
+    cleanup = initializeGroupDashboardTabModules(layout, {
+      loaded: new Set(),
+      loadGroup: () => firstDeferred.promise,
+    });
+    const firstLink = document.createElement("a");
+    const secondLink = document.createElement("a");
+    layout.append(firstLink, secondLink);
+    dispatchTabConfirm(firstLink, "/dashboard/group?tab=sponsors");
+    expect(hasPendingNavigation()).to.equal(true);
+    dispatchTabConfirm(secondLink, "/dashboard/group?tab=members");
+    firstDeferred.resolve();
+    await waitForMicrotask();
+    await waitForMicrotask();
+    expect(hasPendingNavigation()).to.equal(false);
+
+    // 2. Denied by a re-confirm guard after preload completes.
+    cleanup();
+    const deniedDeferred = createDeferred();
+    cleanup = initializeGroupDashboardTabModules(layout, {
+      loaded: new Set(),
+      loadGroup: () => deniedDeferred.promise,
+    });
+    let blockReconfirm = false;
+    const guard = (event) => {
+      if (blockReconfirm) {
+        event.preventDefault();
+      }
+    };
+    layout.addEventListener("htmx:confirm", guard);
+    dispatchTabConfirm(firstLink, "/dashboard/group?tab=sponsors");
+    expect(hasPendingNavigation()).to.equal(true);
+    blockReconfirm = true;
+    deniedDeferred.resolve();
+    await waitForMicrotask();
+    await waitForMicrotask();
+    layout.removeEventListener("htmx:confirm", guard);
+    expect(hasPendingNavigation()).to.equal(false);
+
+    // 3. Request element detached before preload finishes.
+    cleanup();
+    const detachedDeferred = createDeferred();
+    cleanup = initializeGroupDashboardTabModules(layout, {
+      loaded: new Set(),
+      loadGroup: () => detachedDeferred.promise,
+    });
+    const transientLink = document.createElement("a");
+    layout.append(transientLink);
+    dispatchTabConfirm(transientLink, "/dashboard/group?tab=sponsors");
+    expect(hasPendingNavigation()).to.equal(true);
+    transientLink.remove();
+    detachedDeferred.resolve();
+    await waitForMicrotask();
+    await waitForMicrotask();
+    expect(hasPendingNavigation()).to.equal(false);
+
+    // 4. Teardown cleanup while a preload is still pending.
+    cleanup();
+    const pendingDeferred = createDeferred();
+    cleanup = initializeGroupDashboardTabModules(layout, {
+      loaded: new Set(),
+      loadGroup: () => pendingDeferred.promise,
+    });
+    dispatchTabConfirm(firstLink, "/dashboard/group?tab=sponsors");
+    expect(hasPendingNavigation()).to.equal(true);
+    cleanup();
+    cleanup = null;
+    expect(hasPendingNavigation()).to.equal(false);
   });
 });

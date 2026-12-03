@@ -168,6 +168,7 @@
          hx-get="{{ href }}"
          hx-indicator="#dashboard-spinner"
          hx-push-url="true"
+         hx-sync="#dashboard-content:replace"
          class="flex items-center justify-between cursor-pointer"
          aria-current="page">
         <div class="flex items-center">
@@ -214,6 +215,7 @@
            hx-get="{{ href }}"
            hx-indicator="#dashboard-spinner"
            hx-push-url="true"
+           hx-sync="#dashboard-content:replace"
            class="flex items-center justify-between cursor-pointer">
           <div class="flex items-center">
             <div class="svg-icon {{ icon_size }} icon-{{ icon }} bg-primary-fg"></div>

@@ -101,6 +101,59 @@ describe("event page validation", () => {
     expect(swal.calls[0].text).to.include("between 5 and 720 minutes");
     expect(document.activeElement).to.equal(document.getElementById("ends_at"));
   });
+
+  it("activates the offending section on whitespace-only required fields and recovers after programmatic updates or disabling", () => {
+    // Render hidden CFS and Details forms covering textareas, text inputs, managed-validity, and non-text inputs.
+    document.body.innerHTML = `
+      <form id="details-form" data-event-form>
+        <input id="event-name" name="name" value="KubeCon" required />
+        <input id="managed-field" name="managed" value="   " required data-managed-validity />
+        <input id="agree-box" type="checkbox" value="   " checked required />
+      </form>
+      <form id="cfs-form" data-event-form>
+        <textarea id="cfs_description" name="cfs_description" required>   </textarea>
+      </form>
+      <form id="sessions-form" data-event-form></form>
+    `;
+    const eventName = document.getElementById("event-name");
+    const cfsDescription = document.getElementById("cfs_description");
+    const sections = [];
+    const { validateEventForms } = createEventPageValidationCallbacks({
+      pageRoot: document,
+      queryOne: (selector) => document.querySelector(selector),
+      displayActiveSection: (section) => sections.push(section),
+      cfsStartsAtInput: null,
+      cfsEndsAtInput: null,
+      syncEventEnrollmentState: () => {},
+    });
+
+    // Whitespace-only CFS textarea fails validation and switches to the CFS tab; managed-validity and checkboxes are skipped.
+    expect(validateEventForms()).to.equal(false);
+    expect(sections).to.deep.equal(["cfs"]);
+    expect(cfsDescription.validationMessage).to.equal("Value cannot be empty");
+
+    // Updating the value programmatically without firing input/change (as EasyMDE does) recovers on the next pass.
+    cfsDescription.value = "Submit your proposals.";
+    expect(validateEventForms()).to.equal(true);
+    expect(cfsDescription.validationMessage).to.equal("");
+
+    // Re-trigger the whitespace error, then disable the field (as toggling CFS off does) without editing its value.
+    cfsDescription.value = "   ";
+    expect(validateEventForms()).to.equal(false);
+    cfsDescription.disabled = true;
+    cfsDescription.required = false;
+    expect(validateEventForms()).to.equal(true);
+
+    // Required text inputs follow the same rule and recover on user input.
+    eventName.value = "   ";
+    expect(validateEventForms()).to.equal(false);
+    expect(sections.at(-1)).to.equal("details");
+    expect(eventName.validationMessage).to.equal("Value cannot be empty");
+    eventName.value = "KubeCon Europe";
+    eventName.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(eventName.validationMessage).to.equal("");
+    expect(validateEventForms()).to.equal(true);
+  });
 });
 
 /**

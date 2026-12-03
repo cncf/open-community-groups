@@ -42,7 +42,7 @@
           <div class="h-px grow bg-stone-200"></div>
         </div>
         <div>
-          <image-field class="block" label="Exported PNG" name="png" image-kind="logo" accepted-formats=".png,image/png" help-text="Upload the PNG downloaded from your badge — not a photo." direct-upload hide-remove-button>
+          <image-field class="block" label="Exported PNG" name="png" image-kind="logo" accepted-formats=".png,image/png" help-text="Upload the PNG downloaded from your badge — not a photo." direct-upload hide-remove-button data-optional-form-component>
           </image-field>
         </div>
         <button class="btn-primary mx-auto block phone:h-11 phone:w-full"
@@ -85,11 +85,13 @@
               {% endif -%}
             </div>
             <div class="grid gap-6 p-6 sm:grid-cols-[8rem_1fr] phone:grid-cols-[5rem_1fr] phone:gap-4 phone:p-4">
-              <img class="mx-auto aspect-square w-full max-w-32 rounded-lg object-cover sm:mx-0 phone:mx-0 phone:w-20"
-                   src="{{ result.image_url }}"
-                   alt="{{ result.name }} badge artwork"
-                   width="512"
-                   height="512">
+              <span class="relative mx-auto block aspect-square w-full max-w-32 overflow-hidden rounded-lg sm:mx-0 phone:mx-0 phone:w-20">
+                <img class="size-full object-cover text-transparent"
+                     src="{{ result.image_url }}"
+                     alt="{{ result.name }} badge artwork"
+                     width="512"
+                     height="512">
+              </span>
               <div class="min-w-0 phone:contents">
                 <div class="phone:min-w-0">
                   <h2 class="text-xl font-medium text-stone-900 phone:text-[17px]/6 phone:wrap-anywhere">{{ result.name }}</h2>

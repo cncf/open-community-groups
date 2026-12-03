@@ -1,9 +1,9 @@
 import { getCommonAlertOptions, showErrorAlert, showSuccessAlert } from "/static/js/common/alerts.js";
 import { initializeOnReadyAndHtmxLoad, markDatasetReady } from "/static/js/common/dom.js";
 import { ocgFetch } from "/static/js/common/fetch.js";
+import { initializeBadgeArtwork } from "/static/js/common/media/badge-artwork.js";
 import "/static/js/common/modals/share-modal.js";
 
-const ARTWORK_IMAGE_SELECTOR = "[data-badge-artwork-image]";
 const CARD_SELECTOR = "[data-badge-card]";
 const DRAG_HANDLE_SELECTOR = "[data-badge-drag-handle]";
 const LIST_SELECTOR = "[data-badge-order-list]";
@@ -339,20 +339,6 @@ const emptyState = () => {
   return state;
 };
 
-/**
- * Keeps badge placeholders visible until their artwork loads.
- * @param {HTMLOListElement} list Badge order list.
- * @returns {void}
- */
-const initializeBadgeArtwork = (list) => {
-  list.querySelectorAll(ARTWORK_IMAGE_SELECTOR).forEach((image) => {
-    image.addEventListener("load", () => showBadgeArtwork(image), { once: true });
-    if (image.complete && image.naturalWidth > 0) {
-      showBadgeArtwork(image);
-    }
-  });
-};
-
 const restoreOrder = (list, order) => {
   order.forEach((id) => {
     const item = list.querySelector(`[data-user-badge-id="${CSS.escape(id)}"]`);
@@ -360,19 +346,6 @@ const restoreOrder = (list, order) => {
       list.append(item);
     }
   });
-};
-
-/**
- * Replaces a badge placeholder after the artwork loads successfully.
- * @param {HTMLImageElement} image Loaded badge artwork.
- * @returns {void}
- */
-const showBadgeArtwork = (image) => {
-  if (image.dataset.ocgBrokenImagePlaceholder === "true" || image.naturalWidth === 0) {
-    return;
-  }
-  image.closest("[data-badge-artwork]")?.querySelector("[data-badge-artwork-placeholder]")?.remove();
-  image.classList.remove("invisible");
 };
 
 const syncReorderControls = (list) => {
