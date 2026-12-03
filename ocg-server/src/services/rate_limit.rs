@@ -106,12 +106,8 @@ impl RateLimiter {
     /// over the limit; observe mode lets it through and reports that enforce
     /// mode would have rejected it.
     pub(crate) fn check(&self, limit: IpLimit, client: ClientKey, now: Instant) -> Verdict {
-        // Apply the request to the limit's store and record the outcome
         let decision = self.ip_stores[limit as usize].acquire(client, nanos_since(self.epoch, now));
-        self.stats
-            .record_decision(Limit::from(limit), LimitKey::Client(client), decision);
-
-        self.verdict(decision)
+        self.apply_decision(Limit::from(limit), LimitKey::Client(client), decision)
     }
 
     /// Applies one request from `user_id` to an authenticated per-user limit.
@@ -120,13 +116,9 @@ impl RateLimiter {
     /// over the limit; observe mode lets it through and reports that enforce
     /// mode would have rejected it.
     pub(crate) fn check_user(&self, limit: UserLimit, user_id: Uuid, now: Instant) -> Verdict {
-        // Apply the request to the limit's store and record the outcome
         let decision =
             self.user_stores[limit as usize].acquire(user_id, nanos_since(self.epoch, now));
-        self.stats
-            .record_decision(Limit::from(limit), LimitKey::User(user_id), decision);
-
-        self.verdict(decision)
+        self.apply_decision(Limit::from(limit), LimitKey::User(user_id), decision)
     }
 
     /// Returns the failed log-in limit of one client.
@@ -191,20 +183,31 @@ impl RateLimiter {
         self.resolver.trusted_proxy_count()
     }
 
+    /// Records a store decision in stats and metrics and returns its middleware verdict.
+    fn apply_decision(&self, limit: Limit, key: LimitKey, decision: Decision) -> Verdict {
+        // Record the window statistics for the periodic summary log
+        self.stats.record_decision(limit, key, decision);
+
+        // Derive the verdict and bounded Prometheus label, keeping full-store untracked
+        // outcomes distinct from normal allowed traffic
+        let (verdict, metric_label) = match (decision, self.mode) {
+            (Decision::Allowed { .. }, _) => (Verdict::Allow, "allow"),
+            (Decision::Denied { retry_after }, RateLimitMode::Enforce) => {
+                (Verdict::Reject { retry_after }, "reject")
+            }
+            (Decision::Denied { .. }, RateLimitMode::Observe) => {
+                (Verdict::AllowOverLimit, "allow_over_limit")
+            }
+            (Decision::Untracked, _) => (Verdict::Allow, "untracked"),
+        };
+        crate::metrics::record_rate_limit_verdict(limit.name(), metric_label);
+
+        verdict
+    }
+
     /// Returns the process-random hash of a folded username.
     fn username_hash(&self, username: &str) -> u64 {
         self.username_hasher.hash_one(fold_username(username))
-    }
-
-    /// Translates a store decision into a middleware verdict under the active mode.
-    fn verdict(&self, decision: Decision) -> Verdict {
-        match (decision, self.mode) {
-            (Decision::Denied { retry_after }, RateLimitMode::Enforce) => {
-                Verdict::Reject { retry_after }
-            }
-            (Decision::Denied { .. }, RateLimitMode::Observe) => Verdict::AllowOverLimit,
-            _ => Verdict::Allow,
-        }
     }
 }
 
@@ -458,20 +461,17 @@ impl LogInFailureLimit {
         let decision = rate_limiter
             .log_in_failures_store
             .acquire(key, nanos_since(rate_limiter.epoch, now));
-        rate_limiter.stats.record_decision(
+        let verdict = rate_limiter.apply_decision(
             Limit::LogInFailures,
             LimitKey::Client(self.client),
             decision,
         );
 
         // Refuse a denied reservation only in enforce mode
-        let holds_token = match (decision, rate_limiter.mode) {
-            (Decision::Allowed { .. }, _) => true,
-            (Decision::Denied { retry_after }, RateLimitMode::Enforce) => {
-                return Err(RateLimited { retry_after });
-            }
-            (Decision::Denied { .. } | Decision::Untracked, _) => false,
-        };
+        if let Verdict::Reject { retry_after } = verdict {
+            return Err(RateLimited { retry_after });
+        }
+        let holds_token = matches!(decision, Decision::Allowed { .. });
 
         Ok(LogInFailureReservation {
             holds_token,

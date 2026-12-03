@@ -24,6 +24,7 @@ use tracing::{error, info, warn};
 use crate::{
     config::{Config, HttpServerConfig, ImageStorageConfig, MeetingsConfig, PaymentsConfig},
     db::{DynDB, PgDB, payments::DBPayments},
+    metrics::MetricsServer,
     router::RouterDeps,
     services::{
         badges::start_badge_award_workers,
@@ -59,6 +60,8 @@ mod handlers;
 /// Layer dependency rules enforced at test time.
 #[cfg(test)]
 mod layers;
+/// Prometheus metrics instrumentation and dedicated internal listener.
+mod metrics;
 /// HTTP router configuration and setup.
 mod router;
 /// Background services and workers.
@@ -102,6 +105,21 @@ async fn main() -> Result<()> {
     let blocking_executor = BlockingExecutor::new(cfg.server.max_blocking_concurrency());
     let db = setup_db(&cfg)?;
     let image_storage = setup_image_storage(&cfg, db.clone());
+
+    // Start the dedicated internal Prometheus metrics listener before workers so startup
+    // registrations and initial operations are recorded
+    let metrics_server = if let Some(metrics_cfg) = &cfg.metrics {
+        let db_for_metrics = db.clone();
+        Some(
+            MetricsServer::start(
+                metrics_cfg.addr,
+                Arc::new(move || db_for_metrics.pool_status()),
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
 
     // Sync operator-managed external payments configuration before serving
     db.sync_external_payments_config(cfg.external_payments.clone())
@@ -185,6 +203,11 @@ async fn main() -> Result<()> {
 
     // Stop background workers gracefully before exiting
     background_tasks.shutdown().await;
+
+    // Stop the internal metrics listener after workers finish shutting down
+    if let Some(metrics_server) = metrics_server {
+        metrics_server.shutdown().await;
+    }
 
     Ok(())
 }

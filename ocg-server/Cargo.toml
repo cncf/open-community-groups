@@ -37,6 +37,8 @@ ipnet = { workspace = true }
 iref = { workspace = true }
 lettre = { workspace = true }
 markdown = { workspace = true }
+metrics = { workspace = true }
+metrics-exporter-prometheus = { workspace = true }
 mime_guess = { workspace = true }
 minify-html = { workspace = true }
 num-format = { workspace = true }

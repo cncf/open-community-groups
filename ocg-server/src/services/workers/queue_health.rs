@@ -1,10 +1,9 @@
 //! Periodic reporter of worker health signals.
 //!
-//! The reporter reads the pending and processing counts and the oldest
-//! pending job age of the badge award, notification, and payment job queues
-//! and the running instances and unexpected exits of every worker, and emits
-//! them through tracing so a stalled, starved, or dead worker is visible
-//! without a dashboard.
+//! The reporter reads the backlog and dead-letter counts of durable job
+//! queues, meeting synchronization and auto-end backlogs, overdue enrollment
+//! holds, and the running instances and unexpected exits of every worker,
+//! emitting them through tracing and Prometheus gauges.
 
 use std::time::Duration;
 
@@ -14,6 +13,7 @@ use tracing::{error, info};
 
 use crate::{
     db::DynDB,
+    metrics,
     services::workers::{BackgroundTasks, WorkerIteration, WorkerRegistry, run_worker},
     types::workers::{QueueHealth, WorkerQueueHealth},
 };
@@ -75,11 +75,51 @@ impl Reporter {
         .await;
     }
 
-    /// Logs one line per queue and one per worker.
+    /// Logs the backlog signals of every queue and reconciliation loop.
+    fn log_health(health: &WorkerQueueHealth) {
+        // Log durable job queues
+        Self::log_queue("badge_award_jobs", &health.badge_award_jobs);
+        Self::log_queue("notifications", &health.notifications);
+        Self::log_queue("payment_jobs", &health.payment_jobs);
+
+        // Log meeting synchronization and auto-end backlogs
+        info!(
+            auto_end_pending = health.meetings.auto_end_pending,
+            auto_end_processing = health.meetings.auto_end_processing,
+            out_of_sync_pending = health.meetings.out_of_sync_pending,
+            out_of_sync_processing = health.meetings.out_of_sync_processing,
+            "worker meeting health"
+        );
+
+        // Log overdue enrollment hold backlogs
+        info!(
+            overdue_admission_offers = health.enrollment.overdue_admission_offers,
+            overdue_checkout_holds = health.enrollment.overdue_checkout_holds,
+            "worker enrollment health"
+        );
+    }
+
+    /// Logs the backlog and dead-letter signals of one durable queue.
+    fn log_queue(queue: &str, health: &QueueHealth) {
+        info!(
+            queue,
+            failed = health.failed,
+            pending = health.pending,
+            processing = health.processing,
+            unknown = health.unknown,
+            oldest_pending_age_secs = health.oldest_pending_age_secs,
+            "worker queue health"
+        );
+    }
+
+    /// Logs queue and worker health and updates Prometheus backlog gauges.
     async fn report(&self) {
-        // Log the durable queues
+        // Log the durable queues and export backlog gauges
         match self.db.get_worker_queue_health().await {
-            Ok(health) => Self::log_health(&health),
+            Ok(health) => {
+                metrics::record_worker_queue_health(&health);
+                Self::log_health(&health);
+            }
             Err(err) => {
                 error!(error = %format_args!("{err:#}"), "error reading worker queue health");
             }
@@ -94,23 +134,5 @@ impl Reporter {
                 "worker health"
             );
         }
-    }
-
-    /// Logs the backlog signals of every queue.
-    fn log_health(health: &WorkerQueueHealth) {
-        Self::log_queue("badge_award_jobs", &health.badge_award_jobs);
-        Self::log_queue("notifications", &health.notifications);
-        Self::log_queue("payment_jobs", &health.payment_jobs);
-    }
-
-    /// Logs the backlog signals of one queue.
-    fn log_queue(queue: &str, health: &QueueHealth) {
-        info!(
-            queue,
-            pending = health.pending,
-            processing = health.processing,
-            oldest_pending_age_secs = health.oldest_pending_age_secs,
-            "worker queue health"
-        );
     }
 }

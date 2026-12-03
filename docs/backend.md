@@ -23,19 +23,24 @@ ocg-server/src/
   auth              Session store, password/OAuth2/OIDC authentication backend
   services/         Workflows, managers, providers, workers, notifications
   db/               Database traits, PostgreSQL wrappers, operation types, mock
+  metrics           Prometheus metrics instrumentation and internal `/metrics`
   types/            Domain shapes, read models, request forms
   templates/        Askama Template structs, view-only enums, filters, emails
 ```
 
 Dependencies point in one direction: `router -> handlers -> services -> db`,
 with one explicit exception for `auth`'s session and user types
-(`auth <-> db`, `auth <-> types`, and `templates -> auth`). `types/` and
-`templates/` are otherwise leaves. `auth` and `activity_tracker` sit beside
-`services` and may depend on `services`, `db`, and `types`.
+(`auth <-> db`, `auth <-> types`, and `templates -> auth`). `metrics`,
+`types/`, and `templates/` are otherwise leaves (`metrics` depends only on
+`types/` and may be called by `router`, `handlers`, `activity_tracker`,
+`auth`, `services`, and `db`). `auth` and `activity_tracker` sit beside
+`services` and may depend on `services`, `db`, `metrics`, and `types`.
 
 Allowed edges:
 
-- `templates -> types`, `db -> types`, `services -> types`.
+- `metrics -> types`, `templates -> types`, `db -> types`, `services -> types`.
+- `db -> metrics`, `services -> metrics`, `activity_tracker -> metrics`,
+  `auth -> metrics`, `handlers -> metrics`, `router -> metrics`.
 - `db -> auth`, `templates -> auth`, `types -> auth` for the session and user
   types owned by `auth` (forming the allowed `auth <-> db` and `auth <-> types`
   cycles).
@@ -47,8 +52,9 @@ Allowed edges:
 
 Forbidden edges:
 
-- `types -> {templates, services, db, handlers, activity_tracker}`.
-- `templates -> {services, db, handlers, activity_tracker}`.
+- `types -> {templates, metrics, services, db, handlers, activity_tracker}`.
+- `templates -> {metrics, services, db, handlers, activity_tracker}`.
+- `metrics -> {templates, services, db, handlers, auth, activity_tracker}`.
 - `db -> {templates, services, handlers, activity_tracker}`.
 - `services -> {handlers, auth, activity_tracker}`.
 - `auth -> {handlers, templates, activity_tracker}`.
@@ -62,9 +68,9 @@ Forbidden edges:
 `layers::layer_dependencies_follow_backend_rules` (`ocg-server/src/layers.rs`,
 run by `just server-tests`) enforces these rules over every Rust file under
 each layer's root module and directory (`handlers`, `activity_tracker`, `auth`,
-`services`, `db`, `templates`, `types`), tests included. Its allowance lists
-are empty and an allowance that matches nothing fails the test, so new code
-never adds one.
+`services`, `db`, `metrics`, `templates`, `types`), tests included. Its
+allowance lists are empty and an allowance that matches nothing fails the
+test, so new code never adds one.
 
 A type that two layers need lives in `types/`. A `db` operation type that
 carries notification content stores it as an already serialized
@@ -464,11 +470,18 @@ cancellation-aware iterations, `claim_loop` claims and releases jobs, and
   is an expected stop, anything else is an unexpected exit logged with the
   worker name. Workers are not restarted automatically; a dead worker stays
   dead until the process restarts, and the error log line is the alert.
-- Worker state is deliberately kept out of the health probe. `/health-check`
-  answers whether the process can serve requests, which background workers do
-  not affect; tying a probe to worker exits would remove serving capacity
-  without healing anything. Worker state is reported through the periodic
-  health log instead.
+- Worker and database state are deliberately kept out of the HTTP probes,
+  and both probes sit outside session loading so a request carrying a session
+  cookie never touches PostgreSQL. `/health-check` is strictly the readiness
+  and shutdown-drain probe: it returns 200 while serving and 503 during drain
+  without checking PostgreSQL or background workers, because tying readiness
+  to non-critical workers would remove serving capacity without healing
+  anything. `/livez` is strictly the process and runtime liveness probe: it
+  always returns 200 while the HTTP runtime is responsive, including during
+  shutdown drain and regardless of PostgreSQL or background worker health, so
+  transient database outages or dead non-critical workers never trigger
+  cluster-wide restart loops (`CrashLoopBackOff`). Worker and queue state are
+  surfaced through tracing and `/metrics` instead.
 - A terminate signal starts a drain: `/health-check` returns 503 while the
   server keeps serving requests for a fixed delay, so load balancers stop
   routing new requests before the HTTP server stops. An interactive interrupt
@@ -483,12 +496,21 @@ cancellation-aware iterations, `claim_loop` claims and releases jobs, and
 
 ### Signals and identifiers
 
-Operational signals go through tracing, the only telemetry path the server
-has. The `queue-health` worker (`services/workers/queue_health.rs`)
-periodically logs, per durable job queue, the pending and processing counts
-and the age of the oldest pending job, and, per worker name, the running
-instances and unexpected exits. Workers that scan domain rows for due work
-rather than a job table have no backlog signal.
+Operational signals use two telemetry paths: structured tracing logs and an
+optional dedicated internal Prometheus `/metrics` listener (bound separately
+from the public router and never publicly routed). All metric labels stay
+strictly bounded in cardinality: HTTP metrics key paths by Axum `MatchedPath`
+with unmatched requests bucketed as `"fallback"`, and unknown HTTP methods
+collapse to a single catch-all label. Live connection pool gauges refresh on
+scrape, while request, checkout-wait, worker-lifecycle, rate-limit, and
+activity-tracker signals record at their owning boundaries.
+
+The `queue-health` worker (`services/workers/queue_health.rs`) periodically
+logs and exports Prometheus gauges for durable job queue backlogs and dead
+letters, meeting synchronization and auto-end backlogs, overdue enrollment
+holds, snapshot freshness, and per-worker running instances and unexpected
+exits. Other workers that scan domain rows without a dedicated backlog query
+have no backlog signal.
 
 Stable identifiers make a failure reconstructible across spans: every request
 gets an `x-request-id` (generated when the client sends none, echoed in the
