@@ -54,9 +54,10 @@ const IMPORT_MAP_OPEN_TAG: &str = r#"<script type="importmap">"#;
 const INCLUDE_E2E_ASSETS_ENV_VAR: &str = "OCG_INCLUDE_E2E_ASSETS";
 
 /// Relative paths of static inline scripts included in rendered templates.
-const INLINE_SCRIPT_PATHS: [&str; 2] = [
+const INLINE_SCRIPT_PATHS: [&str; 3] = [
     "common/scripts/deployment_refresh_cleanup.js",
     "common/scripts/preferences_init.js",
+    "common/scripts/standalone_history_reload.js",
 ];
 
 /// Path to the dedicated dev-static distribution directory used when
