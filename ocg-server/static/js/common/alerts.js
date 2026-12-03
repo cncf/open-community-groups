@@ -1,9 +1,5 @@
 import { scrollToDashboardTop } from "/static/js/common/dashboard-path.js";
-import {
-  initializeMatchingRoots,
-  initializeOnReadyAndHtmxLoad,
-  markDatasetReady,
-} from "/static/js/common/dom.js";
+import { initializeMatchingRoots, initializeOnReadyAndHtmxLoad } from "/static/js/common/dom.js";
 import { getHtmxTriggerNames } from "/static/js/common/htmx-triggers.js";
 import { loadPage } from "/static/js/common/page-loading.js";
 import { isPhoneViewport } from "/static/js/common/phone-viewport.js";
@@ -12,7 +8,6 @@ import { escapeHtml } from "/static/js/common/trusted-html.js";
 import { isInterceptedXHR } from "/static/js/common/utils.js";
 
 const PAGE_ALERT_SELECTOR = "[data-page-alert]";
-const PAGE_ALERT_READY_KEY = "pageAlertReady";
 const BACKEND_FLASH_REFRESH_TRIGGERS = new Set(["refresh-user-dashboard-content"]);
 const REFRESH_BODY_EVENT = "refresh-body";
 // Header marking a plain-text rate limit rejection whose body is safe to show.
@@ -104,14 +99,17 @@ export const showSuccessAlert = (message) => {
  */
 export const initializePageAlerts = (root = document) => {
   initializeMatchingRoots(root, PAGE_ALERT_SELECTOR, (alertMarker) => {
-    if (!markDatasetReady(alertMarker, PAGE_ALERT_READY_KEY)) {
+    const alreadyShown = alertMarker.dataset.pageAlertReady === "true";
+    const level = alertMarker.dataset.alertLevel;
+    const message = alertMarker.dataset.alertMessage || "";
+    // Remove the marker so HTMX history snapshots do not replay consumed flashes.
+    alertMarker.remove();
+    if (alreadyShown) {
       return;
     }
-
-    const message = alertMarker.dataset.alertMessage || "";
-    if (alertMarker.dataset.alertLevel === "success") {
+    if (level === "success") {
       showSuccessAlert(message);
-    } else if (alertMarker.dataset.alertLevel === "error") {
+    } else if (level === "error") {
       showErrorAlert(message);
     }
   });

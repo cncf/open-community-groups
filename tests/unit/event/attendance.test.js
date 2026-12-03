@@ -1,5 +1,6 @@
 import { expect } from "@open-wc/testing";
 
+import { stripMirroredDatasetAttributesForSnapshot } from "/static/js/common/dom.js";
 import "/static/js/event/attendance.js";
 import { getAttendanceMeta } from "/static/js/event/attendance-dom.js";
 import { showSignedOutAttendanceState } from "/static/js/event/attendance-view.js";
@@ -14,7 +15,6 @@ import { mockFetch } from "/tests/unit/test-utils/network.js";
 
 // Initialize attendance dom for the test.
 const initializeAttendanceDom = async () => {
-  document.body.dataset.attendanceListenersReady = "true";
   await import(`/static/js/event/attendance.js?test=${Date.now()}`);
 };
 
@@ -247,7 +247,6 @@ describe("event attendance", () => {
     withHtmx: true,
     withScroll: true,
     withSwal: true,
-    bodyDatasetKeysToClear: ["attendanceListenersReady"],
   });
 
   it("shows attendee controls and meeting details after a successful attendance check", () => {
@@ -761,6 +760,22 @@ describe("event attendance", () => {
     expect(container.dataset.questionsContinueAction).to.equal(undefined);
     expect(attendButton.classList.contains("hidden")).to.equal(true);
     expect(loadingButton.classList.contains("hidden")).to.equal(false);
+
+    // Snapshot stripping and HTML serialization keep submitted answers ready.
+    stripMirroredDatasetAttributesForSnapshot(document.body);
+    const snapshotHtml = document.body.innerHTML;
+    document.body.innerHTML = snapshotHtml;
+    const restoredContainer = document.querySelector("[data-attendance-container]");
+    const restoredAttendButton = restoredContainer.querySelector(
+      '[data-attendance-role="attend-btn"]',
+    );
+    restoredAttendButton.classList.remove("hidden");
+    const restoredEvent = dispatchHtmxBeforeRequest(
+      restoredAttendButton,
+      {},
+      { cancelable: true },
+    );
+    expect(restoredEvent.defaultPrevented).to.equal(false);
   });
 
   it("combines attendance success with the profile completion prompt", () => {

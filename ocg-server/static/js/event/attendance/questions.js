@@ -1,4 +1,3 @@
-import { isDatasetReady, markDatasetReady } from "/static/js/common/dom.js";
 import { collectQuestionAnswers as collectQuestionAnswersFromForm } from "/static/js/common/question-answers.js";
 import {
   getAttendanceContainer,
@@ -144,7 +143,7 @@ export const isWaitlistJoinAction = (meta) =>
  */
 export const shouldCollectQuestionAnswers = (container) =>
   getAttendanceControl(container, "registration-modal") instanceof HTMLElement &&
-  !isDatasetReady(container, "questionAnswersReady");
+  container.dataset.questionAnswersReady !== "true";
 
 /**
  * Collects and validates event question answers.
@@ -175,5 +174,6 @@ const setQuestionAnswersPayload = (container, answersPayload) => {
       input.value = value;
     }
   });
-  markDatasetReady(container, "questionAnswersReady");
+  // Persist on the DOM dataset so restored snapshots keep submitted answers ready.
+  container.dataset.questionAnswersReady = "true";
 };

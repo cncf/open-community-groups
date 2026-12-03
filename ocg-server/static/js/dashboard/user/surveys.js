@@ -45,7 +45,10 @@ let surveyCloseConfirmationOpen = false;
  */
 export const initializeUserSurveyModal = (root = document) => {
   initializeMatchingRoots(root, SURVEY_OPEN_ON_LOAD_SELECTOR, (modal) => {
-    if (markDatasetReady(modal, "openOnLoadReady") && isElementHidden(modal)) {
+    const alreadyOpened = modal.dataset.openOnLoadReady === "true";
+    // Consume the one-shot attribute so HTMX history restores do not reopen it.
+    modal.removeAttribute("data-open-on-load");
+    if (!alreadyOpened && isElementHidden(modal)) {
       toggleModalVisibility(modal);
     }
   });

@@ -140,21 +140,11 @@ const readExplorePayload = (marker) => {
  * @param {Document|Element} root - Root element containing the calendar controls
  * @param {string} id - Button id
  * @param {Function} callback - Calendar action called on click
- * @param {Object} options - Binding options
- * @param {boolean} options.force - Whether to bind even when the DOM was marked ready
  */
-const bindCalendarButton = (root, id, callback, { force = false } = {}) => {
+const bindCalendarButton = (root, id, callback) => {
   const button = getElementById(root, id);
-  if (!button) {
+  if (!button || !markDatasetReady(button, EXPLORE_WIDGET_READY_KEY)) {
     return;
-  }
-
-  if (!force && !markDatasetReady(button, EXPLORE_WIDGET_READY_KEY)) {
-    return;
-  }
-
-  if (force) {
-    markDatasetReady(button, EXPLORE_WIDGET_READY_KEY);
   }
 
   button.addEventListener("click", () => {
@@ -167,13 +157,11 @@ const bindCalendarButton = (root, id, callback, { force = false } = {}) => {
  * Binds calendar navigation controls for a calendar instance.
  * @param {Document|Element} root - Root element containing the calendar controls
  * @param {object} calendar - Calendar instance
- * @param {Object} options - Binding options
- * @param {boolean} options.force - Whether to bind even when the DOM was marked ready
  */
-const bindCalendarControls = (root, calendar, options = {}) => {
-  bindCalendarButton(root, CURRENT_MONTH_BUTTON_ID, () => calendar.currentMonth(), options);
-  bindCalendarButton(root, PREV_MONTH_BUTTON_ID, () => calendar.previousMonth(), options);
-  bindCalendarButton(root, NEXT_MONTH_BUTTON_ID, () => calendar.nextMonth(), options);
+const bindCalendarControls = (root, calendar) => {
+  bindCalendarButton(root, CURRENT_MONTH_BUTTON_ID, () => calendar.currentMonth());
+  bindCalendarButton(root, PREV_MONTH_BUTTON_ID, () => calendar.previousMonth());
+  bindCalendarButton(root, NEXT_MONTH_BUTTON_ID, () => calendar.nextMonth());
 };
 
 /**
@@ -331,7 +319,7 @@ const handleExploreHistoryRestore = async () => {
   } else {
     removePhoneAttributes();
   }
-  await initializeExploreWidgets(document, { force: true });
+  await initializeExploreWidgets(document);
 };
 
 /**
@@ -408,23 +396,21 @@ export const syncNoResultsPlaceholders = (root = document) => {
 /**
  * Initializes explore calendar and map widgets from declarative payload markers.
  * @param {Document|Element} root - Root element containing widget markers
- * @param {Object} options - Initialization options
- * @param {boolean} options.force - Whether to initialize widgets marked ready
  */
-export const initializeExploreWidgets = async (root = document, { force = false } = {}) => {
+export const initializeExploreWidgets = async (root = document) => {
   const calendarMarker = root.querySelector(CALENDAR_DATA_SELECTOR);
-  if (calendarMarker && (force || !isDatasetReady(calendarMarker, EXPLORE_WIDGET_READY_KEY))) {
+  if (calendarMarker && !isDatasetReady(calendarMarker, EXPLORE_WIDGET_READY_KEY)) {
     const data = readExplorePayload(calendarMarker);
     if (data) {
       markDatasetReady(calendarMarker, EXPLORE_WIDGET_READY_KEY);
       calendarModule = await import(CALENDAR_MODULE_PATH);
       const calendar = new calendarModule.Calendar(data);
-      bindCalendarControls(root, calendar, { force });
+      bindCalendarControls(root, calendar);
     }
   }
 
   const mapMarker = root.querySelector(MAP_DATA_SELECTOR);
-  if (mapMarker && (force || !isDatasetReady(mapMarker, EXPLORE_WIDGET_READY_KEY))) {
+  if (mapMarker && !isDatasetReady(mapMarker, EXPLORE_WIDGET_READY_KEY)) {
     const data = readExplorePayload(mapMarker);
     const entity = mapMarker.dataset.entity;
     if (data && entity) {

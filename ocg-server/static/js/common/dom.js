@@ -4,9 +4,17 @@ let generatedElementIdPrefixCount = 0;
 // Maps dynamically created or awaited <script>/<link> elements to their active load promise.
 const pendingAssetLoads = new WeakMap();
 
+// Maps registered camelCase dataset keys to their kebab-case `data-*` attribute names
+// so mirrored readiness attributes can be stripped from HTMX history snapshots.
+const mirroredDatasetKeys = new Map();
+
 // Tracks vendor stylesheets that failed after their companion script already loaded, so retries
 // reload the stylesheet even though the global script check now returns true.
 const partialStylesheetFailures = new Set();
+
+// Tracks elements initialized in the current runtime so HTMX history snapshots
+// (which serialize dataset attributes without event listeners) cannot skip re-binding.
+const readyElements = new WeakMap();
 
 /**
  * Builds a stable element id from a prefix and suffix.
@@ -36,26 +44,100 @@ export const getElementById = (root, id) => {
 };
 
 /**
- * Checks whether this element was already initialized.
+ * Clears an element's runtime readiness entry and mirrored dataset flag.
  * @param {Element|null|undefined} element Element with a dataset.
  * @param {string} key Dataset key.
- * @returns {boolean} True when the ready flag is set.
+ * @returns {void}
  */
-export const isDatasetReady = (element, key) => element?.dataset?.[key] === "true";
+export const clearDatasetReady = (element, key) => {
+  if (!element || typeof element !== "object") {
+    return;
+  }
+
+  const keys = readyElements.get(element);
+  if (keys) {
+    keys.delete(key);
+    if (keys.size === 0) {
+      readyElements.delete(element);
+    }
+  }
+  if (element.dataset) {
+    delete element.dataset[key];
+  }
+};
 
 /**
- * Marks an element once so repeated HTMX loads do not double-bind behavior.
+ * Checks whether this element was already initialized in the current runtime.
+ * @param {Element|null|undefined} element Element with a dataset.
+ * @param {string} key Dataset key.
+ * @returns {boolean} True when the ready flag is set for this element instance.
+ */
+export const isDatasetReady = (element, key) => Boolean(element && readyElements.get(element)?.has(key));
+
+/**
+ * Marks an element once in the current runtime so repeated HTMX loads do not
+ * double-bind behavior, while mirroring the dataset attribute for DOM observers.
  * @param {Element|null|undefined} element Element with a dataset.
  * @param {string} key Dataset key.
  * @returns {boolean} True when the element was newly marked.
  */
 export const markDatasetReady = (element, key) => {
-  if (!element || isDatasetReady(element, key)) {
+  if (!element || typeof element !== "object" || isDatasetReady(element, key)) {
     return false;
   }
 
-  element.dataset[key] = "true";
+  let keys = readyElements.get(element);
+  if (!keys) {
+    keys = new Set();
+    readyElements.set(element, keys);
+  }
+  keys.add(key);
+  if (element.dataset) {
+    element.dataset[key] = "true";
+    if (!mirroredDatasetKeys.has(key)) {
+      mirroredDatasetKeys.set(key, datasetKeyToAttribute(key));
+    }
+  }
   return true;
+};
+
+/**
+ * Temporarily removes mirrored readiness attributes from the snapshot root right
+ * before HTMX clones it, then restores them on surviving connected elements.
+ * @param {Element|null|undefined} [root=document.body] Snapshot root element.
+ * @returns {void}
+ */
+export const stripMirroredDatasetAttributesForSnapshot = (root = document.body) => {
+  const historyElt = root instanceof Element ? root : document.body;
+  if (!historyElt || mirroredDatasetKeys.size === 0) {
+    return;
+  }
+
+  const stripped = [];
+  for (const [key, attribute] of mirroredDatasetKeys) {
+    const selector = `[${globalThis.CSS?.escape ? globalThis.CSS.escape(attribute) : attribute}]`;
+    const candidates = historyElt.matches(selector)
+      ? [historyElt, ...historyElt.querySelectorAll(selector)]
+      : historyElt.querySelectorAll(selector);
+    candidates.forEach((element) => {
+      if (element instanceof HTMLElement || element instanceof SVGElement) {
+        if (readyElements.get(element)?.has(key)) {
+          stripped.push({ element, key });
+        }
+        delete element.dataset[key];
+      }
+    });
+  }
+
+  if (stripped.length > 0) {
+    queueMicrotask(() => {
+      stripped.forEach(({ element, key }) => {
+        if (element.isConnected && readyElements.get(element)?.has(key)) {
+          element.dataset[key] = "true";
+        }
+      });
+    });
+  }
 };
 
 /**
@@ -399,6 +481,14 @@ export const loadVendorAssetsOnce = async ({ isScriptLoaded, scriptSrc, styleshe
     throw scriptResult.reason;
   }
 };
+
+/**
+ * Converts a camelCase dataset key to its kebab-case `data-*` attribute name.
+ * @param {string} key Dataset key.
+ * @returns {string} HTML attribute name.
+ */
+const datasetKeyToAttribute = (key) =>
+  `data-${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`;
 
 /**
  * Returns whether a stylesheet link element has already finished loading.

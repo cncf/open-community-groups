@@ -12,24 +12,20 @@ const AGENDA_STATUS_SELECTOR = "[data-agenda-filter-status]";
 /**
  * Initializes the agenda labels filter on event pages.
  * @param {Document|Element} root Root element containing the agenda
- * @param {object} [context] Initialization context
- * @param {boolean} [context.historyRestore] Whether the root came from the HTMX history cache
  */
-export const initializeAgendaFilter = (root = document, { historyRestore = false } = {}) => {
+export const initializeAgendaFilter = (root = document) => {
   const agenda = root.matches?.(AGENDA_SELECTOR) ? root : root.querySelector?.(AGENDA_SELECTOR);
   const filter = agenda?.querySelector(AGENDA_FILTER_SELECTOR);
   if (!(agenda instanceof HTMLElement) || !filter) {
     return;
   }
 
-  // Rebind restored snapshots and reset any stale filtered state.
-  if (historyRestore) {
-    delete agenda.dataset[AGENDA_FILTER_READY_KEY];
-    applyAgendaFilter(agenda, filter.selected);
-  }
   if (!markDatasetReady(agenda, AGENDA_FILTER_READY_KEY)) {
     return;
   }
+
+  // Reconcile any stale filtered state restored from history even when the module loads late.
+  applyAgendaFilter(agenda, filter.selected);
 
   agenda.addEventListener("change", (event) => {
     if (event.target === filter) {

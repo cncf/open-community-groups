@@ -5,6 +5,7 @@ import {
   resetPageViewTracker,
   trackPageView,
 } from "/static/js/common/charts/page-views.js";
+import { stripMirroredDatasetAttributesForSnapshot } from "/static/js/common/dom.js";
 import { VENDOR_BUNDLES } from "/__ocg__/vendor-bundles.js";
 import { waitForMicrotask } from "/tests/unit/test-utils/async.js";
 import { resetDom, setLocationPath, trackAddedEventListeners } from "/tests/unit/test-utils/dom.js";
@@ -192,10 +193,18 @@ describe("page views", () => {
     initializePageViewTracking();
     initializePageViewTracking();
 
-    // The marker sends one page view to the expected endpoint.
+    // The marker sends one page view and keeps its DOM element for observers.
     expect(sendBeaconMock.calls).to.have.length(1);
     expect(sendBeaconMock.calls[0].endpoint).to.equal("/events/event-123/views");
     expect(fetchMock.calls).to.have.length(0);
+    expect(document.querySelectorAll("[data-page-view]")).to.have.length(1);
+
+    // Snapshot stripping leaves the consumed flag intact so restores do not replay views.
+    stripMirroredDatasetAttributesForSnapshot(document.body);
+    const snapshotHtml = document.body.innerHTML;
+    document.body.innerHTML = snapshotHtml;
+    document.body.dispatchEvent(new CustomEvent("htmx:historyRestore", { bubbles: true }));
+    expect(sendBeaconMock.calls).to.have.length(1);
   });
 
   it("tracks a declarative page view marker when the marker is the root", () => {

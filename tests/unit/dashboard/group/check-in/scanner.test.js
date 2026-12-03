@@ -958,6 +958,45 @@ describe("group check-in scanner controls", () => {
     expect(FakeScanner.startCount).to.equal(1);
   });
 
+  it("binds a cached snapshot when the module initializes after history restore", async () => {
+    // Provide a scanner that records successful startup.
+    class FakeScanner {
+      static startCount = 0;
+
+      static async hasCamera() {
+        return true;
+      }
+      static async listCameras() {
+        return [];
+      }
+
+      destroy() {}
+      async hasFlash() {
+        return false;
+      }
+      async start() {
+        FakeScanner.startCount += 1;
+      }
+    }
+
+    // Render a restored snapshot that already carries the serialized ready attribute.
+    renderFixture();
+    const restoredRoot = document.querySelector("[data-group-check-in-root]");
+    restoredRoot.dataset.groupCheckInReady = "true";
+    window.__OCG_E2E_QR_SCANNER__ = FakeScanner;
+
+    // Initialize as an async module evaluating after htmx:historyRestore already fired.
+    initializeGroupCheckInScanner();
+    restoredRoot.querySelector("[data-group-check-in-open]").click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // Verify the scan button opens and starts the scanner.
+    expect(
+      restoredRoot.querySelector("#group-check-in-scanner-modal").classList.contains("hidden"),
+    ).to.equal(false);
+    expect(FakeScanner.startCount).to.equal(1);
+  });
+
   it("uses checked state for the torch toggle", async () => {
     // Provide a scanner with controllable flash state.
     class FakeScanner {

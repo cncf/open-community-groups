@@ -1,5 +1,6 @@
 import { expect } from "@open-wc/testing";
 
+import { clearDatasetReady } from "/static/js/common/dom.js";
 import "/static/js/dashboard/group/attendees.js";
 import { resolveAttendeesRoot } from "/static/js/dashboard/group/attendees/shared.js";
 import { waitForMicrotask } from "/tests/unit/test-utils/async.js";
@@ -296,7 +297,7 @@ describe("dashboard group attendees", () => {
 
       return originalAddEventListener.call(this, type, listener, options);
     };
-    delete document.documentElement.dataset.attendeeOutsideClickReady;
+    clearDatasetReady(document.documentElement, "attendeeOutsideClickReady");
 
     try {
       // Initialize the first attendee root.

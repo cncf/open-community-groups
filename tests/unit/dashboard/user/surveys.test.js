@@ -126,6 +126,13 @@ describe("dashboard user surveys", () => {
     // Verify the modal closes.
     expect(env.current.swal.calls.length).to.equal(2);
     expect(modal.classList.contains("hidden")).to.equal(true);
+    expect(modal.hasAttribute("data-open-on-load")).to.equal(false);
+
+    // Restoring a snapshot captured after dismissal does not reopen the survey modal.
+    const snapshotHtml = document.body.innerHTML;
+    document.body.innerHTML = snapshotHtml;
+    document.body.dispatchEvent(new CustomEvent("htmx:historyRestore", { bubbles: true }));
+    expect(document.getElementById("user-event-survey-modal").classList.contains("hidden")).to.equal(true);
   });
 
   it("asks before Escape discards changed survey answers", async () => {

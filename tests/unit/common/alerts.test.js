@@ -121,6 +121,13 @@ describe("alerts", () => {
       text: "Failed",
       icon: "error",
     });
+    expect(document.querySelectorAll("[data-page-alert]")).to.have.length(0);
+
+    // Restoring a snapshot captured after initialization does not replay alerts.
+    const snapshotHtml = document.body.innerHTML;
+    document.body.innerHTML = snapshotHtml;
+    document.body.dispatchEvent(new CustomEvent("htmx:historyRestore", { bubbles: true }));
+    expect(env.current.swal.calls).to.have.length(2);
   });
 
   it("renders declarative page alerts after HTMX loads", () => {

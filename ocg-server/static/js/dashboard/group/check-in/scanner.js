@@ -22,7 +22,6 @@ export const initializeGroupCheckInScanner = (container = document, { historyRes
   if (!(root instanceof HTMLElement)) return;
   if (historyRestore) {
     activeSession?.teardown();
-    delete root.dataset.groupCheckInReady;
   }
   if (!root.querySelector("[data-group-check-in-open]") || !root.querySelector(`#${MODAL_ID}`)) return;
   if (!markDatasetReady(root, "groupCheckInReady")) return;
