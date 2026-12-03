@@ -153,8 +153,9 @@
   },
   {
     "function": "set_meeting_error",
-    "reason": "Records a Zoom sync error returned by the Zoom API; e2e never reaches the Zoom API.",
-    "coveredBy": "pgtap:database/tests/functions/meetings/set_meeting_error.sql"
+    "reason": "Records a terminal Zoom sync error; the meetings worker may reach it intermittently when claiming pending automatic meetings against the fake Zoom credentials.",
+    "coveredBy": "pgtap:database/tests/functions/meetings/set_meeting_error.sql",
+    "intermittent": true
   },
   {
     "function": "update_meeting",

@@ -48,7 +48,9 @@ class SessionItem extends LitWrapper {
    * @property {boolean} disabled - Whether editing controls are disabled.
    * @property {string} inputMode - Entry mode, manual or cfs.
    * @property {string} prefilledDate - Date used to pre-fill time fields.
+   * @property {string} eventId - Parent event identifier when editing an existing event.
    * @property {boolean} eventPast - Whether the parent event is in the past.
+   * @property {boolean} eventUnpublished - Whether the parent event is unpublished.
    */
   static properties = {
     data: { type: Object },
@@ -68,7 +70,9 @@ class SessionItem extends LitWrapper {
     disabled: { type: Boolean },
     inputMode: { type: String },
     prefilledDate: { type: String },
+    eventId: { type: String },
     eventPast: { type: Boolean },
+    eventUnpublished: { type: Boolean },
   };
 
   constructor() {
@@ -107,8 +111,11 @@ class SessionItem extends LitWrapper {
     this.disabled = false;
     this.inputMode = "manual";
     this.prefilledDate = "";
+    this.eventId = "";
     this.eventPast = false;
+    this.eventUnpublished = false;
     this._namedLabelsCache = { source: null, value: [] };
+    this._handleMeetingSyncRetried = this._handleMeetingSyncRetried.bind(this);
     this._onModeChange = this._onModeChange.bind(this);
     this._handleSpeakersChanged = this._handleSpeakersChanged.bind(this);
   }
@@ -209,6 +216,15 @@ class SessionItem extends LitWrapper {
     this.data = { ...this.data, description: value };
     this.isObjectEmpty = isObjectEmpty(this.data);
     this.onDataChange(this.data, this.index);
+    this.requestUpdate();
+  }
+
+  _handleMeetingSyncRetried() {
+    this.data = {
+      ...this.data,
+      meeting_error: "",
+      meeting_in_sync: false,
+    };
     this.requestUpdate();
   }
 
@@ -683,8 +699,20 @@ class SessionItem extends LitWrapper {
                             .meetingJoinInstructions=${this.data.meeting_join_instructions || ""}
                             .meetingMaxParticipants=${this.meetingMaxParticipants || {}}
                             .eventPast=${this.eventPast}
+                            ?event-unpublished=${this.eventUnpublished}
+                            ?meeting-started=${
+                              typeof this.data.persisted_starts_at_ts === "number" &&
+                              Number.isFinite(this.data.persisted_starts_at_ts) &&
+                              this.data.persisted_starts_at_ts * 1000 <= Date.now()
+                            }
+                            retry-url=${
+                              this.eventId && this.data.session_id
+                                ? `/dashboard/group/events/${this.eventId}/sessions/${this.data.session_id}/meeting/retry`
+                                : ""
+                            }
                             field-name-prefix="sessions[${this.index}]"
                             ?disabled=${this.disabled}
+                            @meeting-sync-retried=${this._handleMeetingSyncRetried}
                           ></online-event-details>
                         `
                       : html`

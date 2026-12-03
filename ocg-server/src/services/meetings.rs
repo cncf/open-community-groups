@@ -122,6 +122,8 @@ pub(crate) struct MeetingProviderMeeting {
 pub(crate) enum MeetingProviderError {
     /// Non-retryable client/validation errors.
     Client(String),
+    /// Non-retryable provider credential or configuration errors.
+    Credentials(String),
     /// Network or connection errors (retryable).
     Network(String),
     /// Meeting not found (for delete - treat as success).
@@ -140,6 +142,7 @@ impl std::fmt::Display for MeetingProviderError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Client(msg) => write!(f, "provider client error: {msg}"),
+            Self::Credentials(msg) => write!(f, "provider credentials error: {msg}"),
             Self::Network(msg) => write!(f, "provider network error: {msg}"),
             Self::NotFound => write!(f, "meeting not found"),
             Self::NoSlotsAvailable => {
@@ -174,6 +177,27 @@ impl MeetingProviderError {
         match self {
             Self::RateLimit { retry_after } => Some(*retry_after),
             _ => None,
+        }
+    }
+
+    /// Returns a safe, generic error message suitable for organizer dashboards.
+    pub(crate) fn user_facing_message(&self) -> &'static str {
+        match self {
+            Self::NoSlotsAvailable => {
+                "No meeting slots are available for this time slot. Try a different time or use a manual meeting link."
+            }
+            Self::RateLimit { .. } => {
+                "The meeting provider is temporarily busy. Please try again in a few minutes."
+            }
+            Self::Network(_) | Self::Server(_) => {
+                "The meeting provider could not be reached. Please try again later."
+            }
+            Self::Credentials(_) | Self::Token(_) => {
+                "The meeting provider is currently unavailable. Please try again later or contact an administrator."
+            }
+            Self::Client(_) | Self::NotFound => {
+                "Could not synchronize the meeting with the provider. Please try again later or contact an administrator."
+            }
         }
     }
 }
@@ -290,7 +314,9 @@ impl MeetingsAutoEndWorker {
             }
             Ok(MeetingEndResult::Ended) => MeetingAutoEndCheckOutcome::AutoEnded,
             Err(MeetingProviderError::NotFound) => MeetingAutoEndCheckOutcome::NotFound,
-            Err(err) if err.is_retryable() => {
+            Err(err)
+                if err.is_retryable() || matches!(err, MeetingProviderError::Credentials(_)) =>
+            {
                 self.db
                     .release_meeting_auto_end_check_claim(&candidate)
                     .await
@@ -414,26 +440,30 @@ impl MeetingsSyncWorker {
         // Handle errors based on type and remaining retry budget
         if let Err(err) = result {
             // Delete claims (event, session, and orphan) stay on capped backoff on
-            // retryable errors so multi-hour provider outages do not leave canceled
-            // provider meetings live
+            // retryable and credentials errors so provider outages or misconfigurations
+            // do not leave canceled or orphan provider meetings live
             let is_delete = meeting.delete == Some(true);
+            let is_non_retryable = err.is_non_retryable_for(is_delete);
             let retries_exhausted = !is_delete && meeting.sync_attempts >= SYNC_MAX_ATTEMPTS;
 
-            // Non-retryable or exhausted retry budget: record error and mark as synced
-            if err.is_non_retryable() || retries_exhausted {
-                // Log retry exhaustion so operators can spot failing provider syncs
-                if !err.is_non_retryable() {
-                    error!(
-                        error = %format_args!("{err:#}"),
-                        event_id = meeting.event_id.as_ref().map(tracing::field::display),
-                        meeting_id = meeting.meeting_id.as_ref().map(tracing::field::display),
-                        session_id = meeting.session_id.as_ref().map(tracing::field::display),
-                        sync_attempts = meeting.sync_attempts,
-                        "meeting sync exhausted retry budget, recording terminal error",
-                    );
-                }
+            // Non-retryable or exhausted retry budget: log full detail and record generic error
+            if is_non_retryable || retries_exhausted {
+                let reason = if is_non_retryable {
+                    "meeting sync failed with non-retryable error, recording terminal error"
+                } else {
+                    "meeting sync exhausted retry budget, recording terminal error"
+                };
+                error!(
+                    error = %format_args!("{err:#}"),
+                    event_id = meeting.event_id.as_ref().map(tracing::field::display),
+                    meeting_id = meeting.meeting_id.as_ref().map(tracing::field::display),
+                    provider = %meeting.provider,
+                    session_id = meeting.session_id.as_ref().map(tracing::field::display),
+                    sync_attempts = meeting.sync_attempts,
+                    "{reason}",
+                );
                 self.db
-                    .set_meeting_error(&meeting, &format!("{err:#}"))
+                    .set_meeting_error(&meeting, err.user_facing_message())
                     .await
                     .map_err(SyncError::Other)?;
                 return Ok(true);
@@ -695,9 +725,14 @@ impl From<anyhow::Error> for SyncError {
 }
 
 impl SyncError {
-    /// Returns true if this error should not be retried.
-    fn is_non_retryable(&self) -> bool {
+    /// Returns true if this error should not be retried for the given action kind.
+    ///
+    /// Credential failures fail fast for create/update claims so organizers and
+    /// operators notice immediately, while delete claims keep retrying on capped
+    /// backoff so canceled or orphan provider meetings are not abandoned.
+    fn is_non_retryable_for(&self, is_delete: bool) -> bool {
         match self {
+            Self::Provider(MeetingProviderError::Credentials(_)) => !is_delete,
             Self::Provider(provider_err) => !provider_err.is_retryable(),
             Self::ProviderNotConfigured(_) => true,
             Self::Other(_) => false,
@@ -709,6 +744,19 @@ impl SyncError {
         match self {
             Self::Provider(provider_err) => provider_err.retry_after(),
             Self::ProviderNotConfigured(_) | Self::Other(_) => None,
+        }
+    }
+
+    /// Returns a safe, generic error message suitable for organizer dashboards.
+    fn user_facing_message(&self) -> &'static str {
+        match self {
+            Self::Provider(provider_err) => provider_err.user_facing_message(),
+            Self::ProviderNotConfigured(_) => {
+                "The meeting provider is currently unavailable. Please try again later or contact an administrator."
+            }
+            Self::Other(_) => {
+                "Could not synchronize the meeting with the provider. Please try again later or contact an administrator."
+            }
         }
     }
 }

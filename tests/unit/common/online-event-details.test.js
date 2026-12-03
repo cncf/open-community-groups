@@ -451,6 +451,223 @@ describe("online-event-details", () => {
     }
   });
 
+  it("retries a failed automatic meeting sync and transitions to pending", async () => {
+    const originalFetch = window.fetch;
+    const swal = mockSwal();
+    const fetchCalls = [];
+    let retriedEvents = 0;
+
+    window.fetch = async (input, init) => {
+      fetchCalls.push({ input, method: init?.method });
+      return new Response(null, { status: 204 });
+    };
+
+    try {
+      const element = await mountLitComponentWithAttributes("online-event-details", {
+        attributes: {
+          "meeting-error": "The meeting provider is currently unavailable.",
+          "meeting-in-sync": "true",
+          "meeting-requested": "true",
+          "retry-url": "/dashboard/group/events/event-1/meeting/retry",
+        },
+      });
+      element.addEventListener("meeting-sync-retried", () => {
+        retriedEvents += 1;
+      });
+
+      expect(element.textContent).to.include("Meeting not synced");
+      expect(element.textContent).to.include("Automatic retries have stopped.");
+      const retryButton = element.renderRoot.querySelector("[data-retry-meeting-sync]");
+      expect(retryButton).to.exist;
+
+      retryButton.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await element.updateComplete;
+
+      expect(fetchCalls).to.deep.equal([
+        {
+          input: "/dashboard/group/events/event-1/meeting/retry",
+          method: "PUT",
+        },
+      ]);
+      expect(retriedEvents).to.equal(1);
+      expect(element.meetingError).to.equal("");
+      expect(element.meetingInSync).to.equal(false);
+      expect(element.textContent).to.include("Meeting not synced yet");
+      expect(element.textContent).to.include("usually takes a few minutes");
+      expect(element.renderRoot.querySelector("[data-retry-meeting-sync]")).to.equal(null);
+      expect(swal.calls[0]).to.include({
+        text: "Meeting sync requeued.",
+        icon: "success",
+      });
+    } finally {
+      window.fetch = originalFetch;
+      swal.restore();
+    }
+  });
+
+  it("surfaces retry rejection messages and keeps the error state", async () => {
+    const originalFetch = window.fetch;
+    const swal = mockSwal();
+
+    window.fetch = async () => new Response("meeting sync is already pending", { status: 422 });
+
+    try {
+      const element = await mountLitComponentWithAttributes("online-event-details", {
+        attributes: {
+          "meeting-error": "The meeting provider is currently unavailable.",
+          "meeting-in-sync": "true",
+          "meeting-requested": "true",
+          "retry-url": "/dashboard/group/events/event-1/meeting/retry",
+        },
+      });
+
+      const retryButton = element.renderRoot.querySelector("[data-retry-meeting-sync]");
+      retryButton.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await element.updateComplete;
+
+      expect(element.meetingError).to.equal("The meeting provider is currently unavailable.");
+      expect(element.renderRoot.querySelector("[data-retry-meeting-sync]")?.disabled).to.equal(false);
+      expect(swal.calls[0]).to.include({
+        text: "meeting sync is already pending",
+        icon: "error",
+      });
+    } finally {
+      window.fetch = originalFetch;
+      swal.restore();
+    }
+  });
+
+  it("explains when an uncreated automatic meeting missed start instead of staying pending", async () => {
+    const element = await mountLitComponentWithAttributes("online-event-details", {
+      attributes: {
+        "meeting-requested": "true",
+        "meeting-started": "",
+      },
+    });
+    const text = element.textContent.replace(/\s+/g, " ");
+
+    expect(text).to.include("Meeting not synced");
+    expect(text).to.include(
+      "Automatic meeting creation did not complete before this event started and will no longer run.",
+    );
+    expect(text).to.not.include("usually takes a few minutes");
+  });
+
+  it("explains when an uncreated automatic meeting is waiting for event publication", async () => {
+    for (const attributes of [
+      {
+        "event-unpublished": "",
+        "meeting-requested": "true",
+      },
+      {
+        "event-unpublished": "",
+        "meeting-in-sync": "true",
+        "meeting-requested": "true",
+      },
+    ]) {
+      const element = await mountLitComponentWithAttributes("online-event-details", {
+        attributes,
+      });
+      const text = element.textContent.replace(/\s+/g, " ");
+
+      expect(text).to.include("Meeting not synced yet");
+      expect(text).to.not.include("Meeting synced");
+      expect(text).to.include("It will be created once the event is published.");
+      expect(text).to.not.include("usually takes a few minutes");
+    }
+  });
+
+  it("explains when a started draft with meeting-in-sync true has no created meeting", async () => {
+    const element = await mountLitComponentWithAttributes("online-event-details", {
+      attributes: {
+        "event-unpublished": "",
+        "meeting-in-sync": "true",
+        "meeting-requested": "true",
+        "meeting-started": "",
+      },
+    });
+    const text = element.textContent.replace(/\s+/g, " ");
+
+    expect(text).to.include("Meeting not synced");
+    expect(text).to.not.include("Meeting synced");
+    expect(text).to.include(
+      "Automatic meeting creation did not complete before this event started and will no longer run.",
+    );
+  });
+
+  it("hides retry sync when a meeting with a prior error is already queued for sync", async () => {
+    const element = await mountLitComponentWithAttributes("online-event-details", {
+      attributes: {
+        "meeting-error": "The meeting provider is currently unavailable.",
+        "meeting-requested": "true",
+        "retry-url": "/dashboard/group/events/event-1/meeting/retry",
+      },
+    });
+    const text = element.textContent.replace(/\s+/g, " ");
+
+    expect(element.renderRoot.querySelector("[data-retry-meeting-sync]")).to.equal(null);
+    expect(text).to.include("A new sync attempt is already pending.");
+    expect(text).to.not.include("Automatic retries have stopped.");
+  });
+
+  it("still confirms deleting an existing meeting when switching to manual after a retry", async () => {
+    const originalFetch = window.fetch;
+    const swal = mockSwal();
+    swal.setNextResult({ isConfirmed: false });
+
+    window.fetch = async () => new Response(null, { status: 204 });
+
+    try {
+      const element = await mountLitComponentWithAttributes("online-event-details", {
+        attributes: {
+          "meeting-error": "The meeting provider is currently unavailable.",
+          "meeting-in-sync": "true",
+          "meeting-join-url": "https://zoom.us/j/existing-meeting",
+          "meeting-requested": "true",
+          "retry-url": "/dashboard/group/events/event-1/meeting/retry",
+        },
+      });
+
+      element.renderRoot.querySelector("[data-retry-meeting-sync]").click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await element.updateComplete;
+
+      expect(element.meetingInSync).to.equal(false);
+
+      await element._handleModeChange({
+        preventDefault() {},
+        target: { value: "manual" },
+      });
+
+      expect(element._mode).to.equal("automatic");
+      expect(swal.calls[1]).to.include({
+        icon: "warning",
+        text: "Switching to manual mode will delete the automatically created meeting. This action cannot be undone. Do you want to continue?",
+      });
+    } finally {
+      window.fetch = originalFetch;
+      swal.restore();
+    }
+  });
+
+  it("hides retry sync when the meeting has already started", async () => {
+    const element = await mountLitComponentWithAttributes("online-event-details", {
+      attributes: {
+        "meeting-error": "The meeting provider is currently unavailable.",
+        "meeting-in-sync": "true",
+        "meeting-requested": "true",
+        "meeting-started": "",
+        "retry-url": "/dashboard/group/events/event-1/meeting/retry",
+      },
+    });
+    const text = element.textContent.replace(/\s+/g, " ");
+
+    expect(element.renderRoot.querySelector("[data-retry-meeting-sync]")).to.equal(null);
+    expect(text).to.include("meetings cannot be synced after the event has started");
+  });
+
   it("measures automatic meeting availability in the event timezone", async () => {
     // Create the capacity and event timezone fixtures read by availability checks.
     const capacity = document.createElement("input");

@@ -361,6 +361,14 @@ async fn test_from_response_classifies_status_into_provider_errors() {
             None,
         ),
         (
+            "forbidden message only",
+            StatusCode::FORBIDDEN,
+            None,
+            json!({"message": "Forbidden"}),
+            "provider token error: Forbidden",
+            None,
+        ),
+        (
             "other client error",
             StatusCode::NOT_FOUND,
             None,
@@ -377,11 +385,19 @@ async fn test_from_response_classifies_status_into_provider_errors() {
             None,
         ),
         (
-            "server error without a body",
+            "server error with zero code only",
+            StatusCode::SERVICE_UNAVAILABLE,
+            None,
+            json!({"code": 0}),
+            "provider server error: HTTP 503 - {\"code\":0}",
+            None,
+        ),
+        (
+            "server error without structured body",
             StatusCode::SERVICE_UNAVAILABLE,
             None,
             json!(null),
-            "provider server error: 0: ",
+            "provider server error: HTTP 503 - null",
             None,
         ),
     ];
@@ -397,6 +413,127 @@ async fn test_from_response_classifies_status_into_provider_errors() {
         let err = MeetingProviderError::from(ZoomClientError::from_response(response).await);
         assert_eq!(err.to_string(), message, "{case}");
         assert_eq!(err.retry_after(), retry_after, "{case}");
+    }
+
+    // Check empty non-JSON server error preserves HTTP status without emitting a placeholder code
+    let empty_503 = reqwest::Response::from(
+        http::Response::builder()
+            .status(StatusCode::SERVICE_UNAVAILABLE)
+            .body("")
+            .unwrap(),
+    );
+    let err = MeetingProviderError::from(ZoomClientError::from_response(empty_503).await);
+    assert_eq!(err.to_string(), "provider server error: HTTP 503");
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn test_fetch_token_classifies_oauth_errors() {
+    let cases = [
+        (
+            "invalid client credentials",
+            StatusCode::BAD_REQUEST,
+            None,
+            r#"{"reason":"Invalid client_id or client_secret","error":"invalid_client"}"#,
+            "provider credentials error: zoom token error (HTTP 400): invalid_client - Invalid client_id or client_secret",
+            false,
+            None,
+        ),
+        (
+            "invalid account id with blank reason",
+            StatusCode::UNAUTHORIZED,
+            None,
+            r#"{"reason":"  ","error":"invalid_request","error_description":"Invalid account_id"}"#,
+            "provider credentials error: zoom token error (HTTP 401): invalid_request - Invalid account_id",
+            false,
+            None,
+        ),
+        (
+            "request timeout stays retryable",
+            StatusCode::REQUEST_TIMEOUT,
+            None,
+            "",
+            "provider token error: zoom token error (HTTP 408)",
+            true,
+            None,
+        ),
+        (
+            "token rate limit",
+            StatusCode::TOO_MANY_REQUESTS,
+            Some("90"),
+            r#"{"error":"too_many_requests"}"#,
+            "rate limit exceeded (retry after 90s)",
+            true,
+            Some(Duration::from_secs(90)),
+        ),
+        (
+            "non-json proxy failure",
+            StatusCode::BAD_GATEWAY,
+            None,
+            "<html>\n  <body>Bad Gateway</body>\n</html>",
+            "provider token error: zoom token error (HTTP 502): <html> <body>Bad Gateway</body> </html>",
+            true,
+            None,
+        ),
+        (
+            "api message fallback without code",
+            StatusCode::INTERNAL_SERVER_ERROR,
+            None,
+            r#"{"message":"oauth unavailable"}"#,
+            "provider token error: zoom token error (HTTP 500): oauth unavailable",
+            true,
+            None,
+        ),
+        (
+            "api code fallback without message",
+            StatusCode::INTERNAL_SERVER_ERROR,
+            None,
+            r#"{"code":100}"#,
+            "provider token error: zoom token error (HTTP 500): 100",
+            true,
+            None,
+        ),
+        (
+            "empty server error",
+            StatusCode::SERVICE_UNAVAILABLE,
+            None,
+            "",
+            "provider token error: zoom token error (HTTP 503)",
+            true,
+            None,
+        ),
+    ];
+
+    for (
+        case,
+        status,
+        retry_after_header,
+        body,
+        expected_message,
+        expected_retryable,
+        expected_retry_after,
+    ) in cases
+    {
+        // Setup fake Zoom OAuth endpoint returning the case's failure response
+        let router = Router::new().route(
+            "/oauth/token",
+            post(move || async move {
+                let mut builder = http::Response::builder().status(status);
+                if let Some(retry_after_header) = retry_after_header {
+                    builder = builder.header(RETRY_AFTER, retry_after_header);
+                }
+                builder.body(body.to_string()).unwrap().into_response()
+            }),
+        );
+        let api = spawn_zoom_api(router).await;
+        let client = sample_zoom_client(&api);
+
+        // Fetch token and check provider error classification and diagnostics
+        let err = client.get_token().await.expect_err("token error response to fail");
+        let provider_err = MeetingProviderError::from(err);
+        assert_eq!(provider_err.to_string(), expected_message, "{case}");
+        assert_eq!(provider_err.is_retryable(), expected_retryable, "{case}");
+        assert_eq!(provider_err.retry_after(), expected_retry_after, "{case}");
     }
 }
 
@@ -508,7 +645,7 @@ async fn test_unauthorized_propagates_token_refresh_failure() {
         .await
         .expect_err("failed token refresh to fail request");
     assert!(
-        matches!(err, ZoomClientError::Token(ref msg) if msg == "zoom token error: 100 - oauth down"),
+        matches!(err, ZoomClientError::Token(ref msg) if msg == "zoom token error (HTTP 500): 100 - oauth down"),
         "{err}"
     );
     assert_eq!(token_fetches.load(Ordering::SeqCst), 2);

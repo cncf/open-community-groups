@@ -692,6 +692,16 @@ impl EventFull {
             .any(|ticket_type| ticket_type.sold_out)
     }
 
+    /// Returns true when the event start time has been reached.
+    pub fn has_started(&self) -> bool {
+        self.has_started_at(Utc::now())
+    }
+
+    /// Returns true when the event start time is at or before `now`.
+    pub fn has_started_at(&self, now: DateTime<Utc>) -> bool {
+        self.starts_at.is_some_and(|starts_at| starts_at <= now)
+    }
+
     /// Returns true when the event page has at least one public ticket type.
     pub fn has_visible_ticket_types(&self) -> bool {
         !self.visible_ticket_types().is_empty()

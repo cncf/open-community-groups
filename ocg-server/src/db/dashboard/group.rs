@@ -720,6 +720,14 @@ pub(crate) trait DBDashboardGroup {
         requested_user_ids: Option<Vec<Uuid>>,
     ) -> Result<Vec<Uuid>>;
 
+    /// Requeues a failed automatic meeting sync for an event or session.
+    async fn retry_event_meeting_sync(
+        &self,
+        group_id: Uuid,
+        event_id: Uuid,
+        session_id: Option<Uuid>,
+    ) -> Result<()>;
+
     /// Permanently revokes a group-issued badge.
     async fn revoke_group_user_badge(
         &self,
@@ -2384,6 +2392,21 @@ where
         self.fetch_scalar_one(
             "select resolve_event_custom_notification_recipient_ids($1::uuid, $2::uuid, $3::text, $4::uuid[])",
             &[&group_id, &event_id, &recipient_scope, &requested_user_ids],
+        )
+        .await
+    }
+
+    /// [`DBDashboardGroup::retry_event_meeting_sync`].
+    #[instrument(skip(self), err)]
+    async fn retry_event_meeting_sync(
+        &self,
+        group_id: Uuid,
+        event_id: Uuid,
+        session_id: Option<Uuid>,
+    ) -> Result<()> {
+        self.execute(
+            "select retry_event_meeting_sync($1::uuid, $2::uuid, $3::uuid)",
+            &[&group_id, &event_id, &session_id],
         )
         .await
     }

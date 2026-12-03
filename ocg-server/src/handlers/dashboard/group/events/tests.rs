@@ -1594,6 +1594,122 @@ async fn test_tax_rates_returns_unprocessable_entity_for_rejection() {
 }
 
 #[tokio::test]
+async fn test_retry_meeting_sync_rejects_when_meetings_disabled() {
+    // Setup identifiers and database mock
+    let ids = DashboardIds::new();
+    let event_id = Uuid::new_v4();
+    let mut db = MockDB::new();
+    expect_group_access(&mut db, &ids, GroupPermission::EventsWrite);
+    db.expect_retry_event_meeting_sync().never();
+
+    // Setup router without meetings configured and send request
+    let router = TestRouterBuilder::new(db).build().await;
+    let request = empty_request(
+        "PUT",
+        &format!("/dashboard/group/events/{event_id}/meeting/retry"),
+        ids.session_id,
+    );
+    let (parts, bytes) = send(router, request).await;
+
+    // Check rejection when automatic meetings are disabled
+    assert_eq!(parts.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        String::from_utf8(bytes.to_vec()).unwrap(),
+        "automatic meetings are not enabled"
+    );
+}
+
+#[tokio::test]
+async fn test_retry_meeting_sync_returns_no_content() {
+    // Setup identifiers and database mock
+    let ids = DashboardIds::new();
+    let event_id = Uuid::new_v4();
+    let mut db = MockDB::new();
+    expect_group_access(&mut db, &ids, GroupPermission::EventsWrite);
+    db.expect_retry_event_meeting_sync()
+        .times(1)
+        .withf(move |group_id, id, session_id| {
+            *group_id == ids.group_id && *id == event_id && session_id.is_none()
+        })
+        .returning(|_, _, _| Ok(()));
+
+    // Setup router and send request
+    let router = TestRouterBuilder::new(db)
+        .with_meetings_cfg(sample_zoom_meetings_cfg("webhook-secret"))
+        .build()
+        .await;
+    let request = empty_request(
+        "PUT",
+        &format!("/dashboard/group/events/{event_id}/meeting/retry"),
+        ids.session_id,
+    );
+    let (parts, bytes) = send(router, request).await;
+
+    // Check response is empty 204 No Content
+    assert_eq!(parts.status, StatusCode::NO_CONTENT);
+    assert!(bytes.is_empty());
+}
+
+#[tokio::test]
+async fn test_retry_session_meeting_sync_rejects_when_meetings_disabled() {
+    // Setup identifiers and database mock
+    let ids = DashboardIds::new();
+    let event_id = Uuid::new_v4();
+    let session_id = Uuid::new_v4();
+    let mut db = MockDB::new();
+    expect_group_access(&mut db, &ids, GroupPermission::EventsWrite);
+    db.expect_retry_event_meeting_sync().never();
+
+    // Setup router without meetings configured and send request
+    let router = TestRouterBuilder::new(db).build().await;
+    let request = empty_request(
+        "PUT",
+        &format!("/dashboard/group/events/{event_id}/sessions/{session_id}/meeting/retry"),
+        ids.session_id,
+    );
+    let (parts, bytes) = send(router, request).await;
+
+    // Check rejection when automatic meetings are disabled
+    assert_eq!(parts.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        String::from_utf8(bytes.to_vec()).unwrap(),
+        "automatic meetings are not enabled"
+    );
+}
+
+#[tokio::test]
+async fn test_retry_session_meeting_sync_returns_no_content() {
+    // Setup identifiers and database mock
+    let ids = DashboardIds::new();
+    let event_id = Uuid::new_v4();
+    let session_id = Uuid::new_v4();
+    let mut db = MockDB::new();
+    expect_group_access(&mut db, &ids, GroupPermission::EventsWrite);
+    db.expect_retry_event_meeting_sync()
+        .times(1)
+        .withf(move |group_id, id, sid| {
+            *group_id == ids.group_id && *id == event_id && *sid == Some(session_id)
+        })
+        .returning(|_, _, _| Ok(()));
+
+    // Setup router and send request
+    let router = TestRouterBuilder::new(db)
+        .with_meetings_cfg(sample_zoom_meetings_cfg("webhook-secret"))
+        .build()
+        .await;
+    let request = empty_request(
+        "PUT",
+        &format!("/dashboard/group/events/{event_id}/sessions/{session_id}/meeting/retry"),
+        ids.session_id,
+    );
+    let (parts, bytes) = send(router, request).await;
+
+    // Check response is empty 204 No Content
+    assert_eq!(parts.status, StatusCode::NO_CONTENT);
+    assert!(bytes.is_empty());
+}
+
+#[tokio::test]
 async fn test_unpublish_series_returns_no_content_with_table_refresh() {
     // Setup identifiers and database mock
     let ids = DashboardIds::new();

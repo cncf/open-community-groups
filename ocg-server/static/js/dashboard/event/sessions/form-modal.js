@@ -32,7 +32,9 @@ class SessionFormModal extends LitWrapper {
    * @property {number} sessionNameMaxLength - Max session title length.
    * @property {number} locationMaxLength - Max session location length.
    * @property {boolean} disabled - Whether editing controls are disabled.
+   * @property {string} eventId - Parent event identifier when editing an existing event.
    * @property {boolean} eventPast - Whether the parent event is in the past.
+   * @property {boolean} eventUnpublished - Whether the parent event is unpublished.
    * @property {boolean} _isOpen - Whether the modal is visible.
    * @property {?Object} _session - Session being edited.
    * @property {string} _prefilledDate - Date used to pre-fill time fields.
@@ -50,7 +52,9 @@ class SessionFormModal extends LitWrapper {
     sessionNameMaxLength: { type: Number },
     locationMaxLength: { type: Number },
     disabled: { type: Boolean },
+    eventId: { type: String },
     eventPast: { type: Boolean },
+    eventUnpublished: { type: Boolean },
     _isOpen: { type: Boolean },
     _session: { type: Object },
     _prefilledDate: { type: String },
@@ -70,12 +74,15 @@ class SessionFormModal extends LitWrapper {
     this.sessionNameMaxLength = undefined;
     this.locationMaxLength = undefined;
     this.disabled = false;
+    this.eventId = "";
     this.eventPast = false;
+    this.eventUnpublished = false;
     this._isOpen = false;
     this._session = null;
     this._prefilledDate = "";
     this._isNewSession = false;
     this._handleKeydown = this._handleKeydown.bind(this);
+    this._handleMeetingSyncRetried = this._handleMeetingSyncRetried.bind(this);
     this._onDataChange = this._onDataChange.bind(this);
     this._removeDismissListeners = null;
     this._focusOrigin = null;
@@ -159,6 +166,28 @@ class SessionFormModal extends LitWrapper {
   _handleKeydown(event) {
     if (!event.defaultPrevented && isEscapeEvent(event) && this._isOpen) {
       this.close();
+    }
+  }
+
+  /**
+   * Mirrors a successful session meeting sync retry onto the modal session and parent section.
+   * @private
+   */
+  _handleMeetingSyncRetried() {
+    if (!this._session) return;
+    this._session = {
+      ...this._session,
+      meeting_error: "",
+      meeting_in_sync: false,
+    };
+    if (this._session.session_id) {
+      this.dispatchEvent(
+        new CustomEvent("session-meeting-sync-retried", {
+          bubbles: true,
+          composed: true,
+          detail: { sessionId: this._session.session_id },
+        }),
+      );
     }
   }
 
@@ -279,8 +308,11 @@ class SessionFormModal extends LitWrapper {
                 .locationMaxLength=${this.locationMaxLength}
                 .onDataChange=${this._onDataChange}
                 .disabled=${this.disabled}
+                .eventId=${this.eventId}
                 .eventPast=${this.eventPast}
+                .eventUnpublished=${this.eventUnpublished}
                 .prefilledDate=${this._prefilledDate}
+                @meeting-sync-retried=${this._handleMeetingSyncRetried}
               ></session-item>
             </div>
 

@@ -385,11 +385,19 @@
   },
   {
     "method": "PUT",
+    "path": "/dashboard/group/events/{event_id}/meeting/retry"
+  },
+  {
+    "method": "PUT",
     "path": "/dashboard/group/events/{event_id}/publish"
   },
   {
     "method": "POST",
     "path": "/dashboard/group/events/{event_id}/purchases/{event_purchase_id}/external-payment"
+  },
+  {
+    "method": "PUT",
+    "path": "/dashboard/group/events/{event_id}/sessions/{session_id}/meeting/retry"
   },
   {
     "method": "GET",
