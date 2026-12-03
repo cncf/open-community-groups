@@ -5,9 +5,9 @@
     - text: Username *
     - textbox "Username required"
     - text: Password *
+    - textbox "Password required"
     - link "Forgot password?":
       - /url: /forgot-password
-    - textbox "Password required"
     - button "Sign In"
   - text: Don't have an account?
   - link "Sign up":

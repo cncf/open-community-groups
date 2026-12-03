@@ -1,6 +1,9 @@
 {% import "macros/ui.html" as ui -%}
 {% import "macros/header.html" as header -%}
 {% let shows_phone_title = site_settings.header_logo_url.is_none() && !path.starts_with("/dashboard") && path != "/" -%}
+{# Reset password pages emit a stricter Referrer-Policy and a report-uri-free CSP;
+   force full page navigations away from them so the browser replaces the Document. -#}
+{% let hx_boost_nav -%}{% if page_id == PageId::ResetPassword %}false{% else %}true{% endif %}{%- endlet -%}
 
 {# Header -#}
 <header id="header" class="w-full" role="banner">
@@ -12,7 +15,7 @@
       {# Logo -#}
       {% if path != "/" %}
         <a href="/"
-           hx-boost="true"
+           hx-boost="{{ hx_boost_nav }}"
            hx-target="body"
            aria-label="Go to homepage"
            class="inline-flex phone:min-w-0
@@ -53,7 +56,7 @@
       {# The title gets its own link so the link name can include the visible text. -#}
       {% if shows_phone_title -%}
         <a href="/"
-           hx-boost="true"
+           hx-boost="{{ hx_boost_nav }}"
            hx-target="body"
            aria-label="Go to {{ site_settings.title }} homepage"
            class="not-phone:hidden flex items-center min-w-0 h-11 me-3">
@@ -64,9 +67,9 @@
 
       {# Desktop links -#}
       <div class="hidden lg:flex lg:gap-x-8 relative mt-1.5">
-        {{ header::link(content = "Home", href = "/", current_path = path) -}}
-        {{ header::link(content = "Explore", href = explore_events, current_path = path, path = "/explore") -}}
-        {{ header::link(content = "Stats", href = "/stats", current_path = path, path = "/stats") -}}
+        {{ header::link(content = "Home", href = "/", current_path = path, hx_boost = hx_boost_nav) -}}
+        {{ header::link(content = "Explore", href = explore_events, current_path = path, path = "/explore", hx_boost = hx_boost_nav) -}}
+        {{ header::link(content = "Stats", href = "/stats", current_path = path, path = "/stats", hx_boost = hx_boost_nav) -}}
         {{ header::link(content = "Docs", href = "/docs", current_path = path, path = "/docs", hx_boost = "false") -}}
       </div>
       {# End desktop links -#}
@@ -88,7 +91,7 @@
           </button>
         </div>
       {% else -%}
-        {{ user_menu(user) -}}
+        {{ user_menu(user, hx_boost = hx_boost_nav) -}}
       {% endif -%}
     </div>
     {# End desktop user menu -#}
@@ -98,7 +101,7 @@
 {# End header -#}
 
 {# User menu macro -#}
-{% macro user_menu(user) -%}
+{% macro user_menu(user, hx_boost = "true") -%}
   {% let explore_events = "/explore?entity=events" %}
   <div class="relative">
     {% if user.logged_in -%}
@@ -150,7 +153,7 @@
 
           <li class="lg:hidden" role="none">
             <a href="/"
-               hx-boost="true"
+               hx-boost="{{ hx_boost }}"
                hx-target="body"
                class="inline-block w-full text-start px-4 py-2 hover:bg-stone-100"
                role="menuitem">
@@ -164,7 +167,7 @@
 
           <li class="lg:hidden" role="none">
             <a href="{{ explore_events }}"
-               hx-boost="true"
+               hx-boost="{{ hx_boost }}"
                hx-target="body"
                class="inline-block w-full text-start px-4 py-2 hover:bg-stone-100"
                role="menuitem">
@@ -178,7 +181,7 @@
 
           <li class="lg:hidden" role="none">
             <a href="/stats"
-               hx-boost="true"
+               hx-boost="{{ hx_boost }}"
                hx-target="body"
                class="inline-block w-full text-start px-4 py-2 hover:bg-stone-100"
                role="menuitem">
@@ -212,7 +215,7 @@
           {% if user.belongs_to_community_team.unwrap_or(false) -%}
             <li class="hidden md:block pointer-fine:block" role="none">
               <a href="/dashboard/community"
-                 hx-boost="true"
+                 hx-boost="{{ hx_boost }}"
                  hx-target="body"
                  class="inline-block w-full text-start px-4 py-2 hover:bg-stone-100"
                  role="menuitem">
@@ -229,7 +232,7 @@
             <li role="none">
               <a id="user-menu-group-dashboard-link"
                  href="/dashboard/group"
-                 hx-boost="true"
+                 hx-boost="{{ hx_boost }}"
                  hx-target="body"
                  class="hidden md:inline-block pointer-fine:inline-block w-full text-start px-4 py-2 hover:bg-stone-100"
                  role="menuitem">
@@ -245,7 +248,7 @@
               <ul role="group" aria-labelledby="user-menu-group-dashboard-link">
                 <li class="md:hidden pointer-fine:hidden" role="none">
                   <a href="/dashboard/group?tab=check-in"
-                     hx-boost="true"
+                     hx-boost="{{ hx_boost }}"
                      hx-target="body"
                      class="inline-block w-full text-start px-4 py-2 hover:bg-stone-100"
                      role="menuitem">
@@ -259,7 +262,7 @@
 
                 <li class="hidden md:block pointer-fine:block" role="none">
                   <a href="/dashboard/group?tab=events"
-                     hx-boost="true"
+                     hx-boost="{{ hx_boost }}"
                      hx-target="body"
                      class="inline-block w-full text-start ps-10 pe-4 py-2 hover:bg-stone-100"
                      role="menuitem">
@@ -277,7 +280,7 @@
           <li role="none">
             <a id="user-menu-user-dashboard-link"
                href="/dashboard/user"
-               hx-boost="true"
+               hx-boost="{{ hx_boost }}"
                hx-target="body"
                class="hidden md:inline-block pointer-fine:inline-block w-full text-start px-4 py-2 hover:bg-stone-100"
                role="menuitem">
@@ -294,7 +297,7 @@
             <ul role="group" aria-labelledby="user-menu-user-dashboard-link">
               <li class="md:hidden pointer-fine:hidden" role="none">
                 <a href="/dashboard/user?tab=check-in"
-                   hx-boost="true"
+                   hx-boost="{{ hx_boost }}"
                    hx-target="body"
                    class="inline-block w-full text-start px-4 py-2 hover:bg-stone-100"
                    role="menuitem">
@@ -308,7 +311,7 @@
 
               <li class="not-phone:hidden" role="none">
                 <a href="/dashboard/user?tab=invitations"
-                   hx-boost="true"
+                   hx-boost="{{ hx_boost }}"
                    hx-target="body"
                    class="inline-block w-full text-start px-4 py-2 hover:bg-stone-100"
                    role="menuitem">
@@ -322,7 +325,7 @@
 
               <li class="hidden md:block pointer-fine:block" role="none">
                 <a href="/dashboard/user?tab=groups"
-                   hx-boost="true"
+                   hx-boost="{{ hx_boost }}"
                    hx-target="body"
                    class="inline-block w-full text-start ps-10 pe-4 py-2 hover:bg-stone-100"
                    role="menuitem">
@@ -336,7 +339,7 @@
 
               <li class="hidden md:block pointer-fine:block" role="none">
                 <a href="/dashboard/user?tab=events"
-                   hx-boost="true"
+                   hx-boost="{{ hx_boost }}"
                    hx-target="body"
                    class="inline-block w-full text-start ps-10 pe-4 py-2 hover:bg-stone-100"
                    role="menuitem">
@@ -396,7 +399,7 @@
 
           <li class="lg:hidden" role="none">
             <a href="/"
-               hx-boost="true"
+               hx-boost="{{ hx_boost }}"
                hx-target="body"
                class="inline-block w-full text-start px-4 py-2 hover:bg-stone-100"
                role="menuitem">
@@ -410,7 +413,7 @@
 
           <li class="lg:hidden" role="none">
             <a href="{{ explore_events }}"
-               hx-boost="true"
+               hx-boost="{{ hx_boost }}"
                hx-target="body"
                class="inline-block w-full text-start px-4 py-2 hover:bg-stone-100"
                role="menuitem">
@@ -424,7 +427,7 @@
 
           <li class="lg:hidden" role="none">
             <a href="/stats"
-               hx-boost="true"
+               hx-boost="{{ hx_boost }}"
                hx-target="body"
                class="inline-block w-full text-start px-4 py-2 hover:bg-stone-100"
                role="menuitem">
@@ -453,7 +456,7 @@
           {# Sign up -#}
           <li class="account-sheet-cta account-sheet-cta-fill" role="none">
             <a href="/sign-up"
-               hx-boost="true"
+               hx-boost="{{ hx_boost }}"
                hx-target="body"
                class="inline-block w-full text-start px-4 py-2 hover:bg-stone-100"
                role="menuitem">
@@ -468,7 +471,7 @@
           {# Log in -#}
           <li class="account-sheet-cta" role="none">
             <a href="/log-in"
-               hx-boost="true"
+               hx-boost="{{ hx_boost }}"
                hx-target="body"
                class="inline-block w-full text-start px-4 py-2 hover:bg-stone-100"
                role="menuitem">

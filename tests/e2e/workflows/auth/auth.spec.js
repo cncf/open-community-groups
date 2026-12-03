@@ -1,4 +1,4 @@
-import { expect, test } from "../../fixtures.js";
+import { expect, test, testAtBothWidths } from "../../fixtures.js";
 import { TEST_USER_CREDENTIALS } from "../../seed.js";
 import {
   buildAuthUser,
@@ -6,6 +6,7 @@ import {
   logInWithSeededUser,
   navigateToPath,
   SAME_ORIGIN_HEADERS,
+  waitForActionResponse,
 } from "../../utils.js";
 import {
   ageEmailVerificationCode,
@@ -39,6 +40,9 @@ test.describe("authentication", () => {
       "autocomplete",
       "current-password",
     );
+    await loginForm.getByLabel("Username").focus();
+    await page.keyboard.press("Tab");
+    await expect(loginForm.getByRole("textbox", { name: "Password required" })).toBeFocused();
     await expect(page.getByRole("link", { name: "Sign up" })).toHaveAttribute(
       "href",
       `/sign-up?next_url=${encodeURIComponent(nextUrl)}`,
@@ -396,12 +400,22 @@ test.describe("authentication", () => {
       const resetPageResponse = await request.get(buildE2eUrl(resetPath), { maxRedirects: 0 });
       expect(resetPageResponse.status()).toBe(200);
       expect(resetPageResponse.headers()["cache-control"]).toBe("no-store");
-      expect(resetPageResponse.headers()["referrer-policy"]).toBe("no-referrer");
+      expect(resetPageResponse.headers()["referrer-policy"]).toBe("no-referrer, strict-origin");
 
-      // Open the reset page, verify navigating away does not cache the token in HTMX sessionStorage.
+      // Open the reset page, verify clicking Explore performs a full document navigation
+      // (no hx-boosted header), sends only the bare origin as Referer, and does not leave
+      // the token in HTMX sessionStorage.
       await navigateToPath(page, resetPath);
       await expect(page.getByRole("heading", { name: "Reset Password" })).toBeVisible();
-      await page.getByRole("link", { name: "Explore", exact: true }).click();
+      const exploreResponse = await waitForActionResponse(
+        page,
+        () => page.getByRole("link", { name: "Explore", exact: true }).click(),
+        { method: "GET", pathname: "/explore", settle: false, status: 200 },
+      );
+      const exploreHeaders = await exploreResponse.request().allHeaders();
+      expect(exploreResponse.request().isNavigationRequest()).toBe(true);
+      expect(exploreHeaders["hx-boosted"]).toBeUndefined();
+      expect(exploreHeaders.referer).toBe(`${SAME_ORIGIN_HEADERS.Origin}/`);
       await expect(page).toHaveURL(/\/explore/);
       const sessionStorageDump = await page.evaluate(() => JSON.stringify(Object.entries(sessionStorage)));
       expect(sessionStorageDump).not.toContain(resetPath);
@@ -417,7 +431,14 @@ test.describe("authentication", () => {
       await expect(confirmation).toHaveJSProperty("validationMessage", "Passwords do not match");
 
       await confirmation.fill(updatedPassword);
-      await page.getByRole("button", { name: "Reset Password" }).click();
+      const resetSubmitResponse = await waitForActionResponse(
+        page,
+        () => page.getByRole("button", { name: "Reset Password" }).click(),
+        { method: "POST", pathname: resetPath, settle: false, status: 303 },
+      );
+      const resetSubmitHeaders = await resetSubmitResponse.request().allHeaders();
+      expect(resetSubmitHeaders.origin).toBe(SAME_ORIGIN_HEADERS.Origin);
+      expect(resetSubmitHeaders.referer).toBe(`${SAME_ORIGIN_HEADERS.Origin}/`);
       await expect(page).toHaveURL(/\/log-in$/);
       await expect(
         page.getByText("Your password has been reset. You can now log in with your new password.", {
@@ -444,11 +465,67 @@ test.describe("authentication", () => {
       expect(replayResponse.status()).toBe(303);
       expect(replayResponse.headers().location).toBe("/forgot-password");
       expect(replayResponse.headers()["cache-control"]).toBe("no-store");
-      expect(replayResponse.headers()["referrer-policy"]).toBe("no-referrer");
+      expect(replayResponse.headers()["referrer-policy"]).toBe("no-referrer, strict-origin");
     } finally {
       await activeSessionContext.close();
     }
   });
+
+  testAtBothWidths(
+    "password reset page allows login and logout from the user menu @smoke",
+    async ({ owned, page }) => {
+      // Create a verified email user and issue a valid password reset link.
+      const user = buildAuthUser();
+      owned.defer(() => deleteUserByUsername(user.username));
+
+      await signUpWithEmail(page, user);
+      const verificationCode = await waitForEmailVerificationCode(user.email);
+      await navigateToPath(page, `/verify-email/${verificationCode}`);
+      await expect(page).toHaveURL(/\/log-in/);
+
+      await navigateToPath(page, "/forgot-password");
+      await page.getByLabel("Email Address").fill(user.email);
+      await page.getByRole("button", { name: "Send Reset Link" }).click();
+      await expect(page).toHaveURL(/\/log-in$/);
+      const resetPath = await waitForPasswordResetPath(user.email);
+
+      // Opening a trailing-slash reset link redirects away from the reset-password path.
+      await navigateToPath(page, `${resetPath}/`);
+      await expect(page).toHaveURL(/\/forgot-password$/);
+
+      // Open the reset page as a guest, navigate to Log in from the user menu, and sign in.
+      // The click must trigger a full document navigation so the reset-password document is replaced.
+      await navigateToPath(page, resetPath);
+      await expect(page.getByRole("heading", { name: "Reset Password" })).toBeVisible();
+      await page.locator('#user-dropdown-button[data-logged-in="false"]').click();
+      const logInResponse = await waitForActionResponse(
+        page,
+        () => page.getByRole("menuitem", { name: "Log in" }).click(),
+        { method: "GET", pathname: "/log-in", settle: false, status: 200 },
+      );
+      const logInHeaders = await logInResponse.request().allHeaders();
+      expect(logInResponse.request().isNavigationRequest()).toBe(true);
+      expect(logInHeaders["hx-boosted"]).toBeUndefined();
+      expect(logInHeaders.referer).toBe(`${SAME_ORIGIN_HEADERS.Origin}/`);
+      await expect(page).toHaveURL(/\/log-in$/);
+      await Promise.all([page.waitForURL((url) => url.pathname === "/"), logInWithEmail(page, user)]);
+
+      // Reopen the reset page while signed in and log out from the user menu.
+      await navigateToPath(page, resetPath);
+      await expect(page.getByRole("heading", { name: "Reset Password" })).toBeVisible();
+      await page.locator('#user-dropdown-button[data-logged-in="true"]').click();
+      const logOutResponse = await waitForActionResponse(
+        page,
+        () => page.getByRole("menuitem", { name: "Log out" }).click(),
+        { method: "POST", pathname: "/log-out", settle: false, status: 303 },
+      );
+      const logOutHeaders = await logOutResponse.request().allHeaders();
+      expect(logOutHeaders.origin).toBe(SAME_ORIGIN_HEADERS.Origin);
+      expect(logOutHeaders.referer).toBe(`${SAME_ORIGIN_HEADERS.Origin}/`);
+      await page.waitForURL((url) => url.pathname === "/log-in");
+      await expect(page.locator("main#main-content").getByRole("heading", { name: "Log In" })).toBeVisible();
+    },
+  );
 
   test("resend verification enforces cooldown and issues a replacement verification link", async ({
     notifications,

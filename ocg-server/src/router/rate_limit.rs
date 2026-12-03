@@ -26,7 +26,7 @@ use crate::{
     services::rate_limit::{IpLimit, RateLimiter, UserLimit, Verdict},
 };
 
-use super::{OriginPolicy, RESET_PASSWORD_PATH_PREFIX, browser_request_allowed};
+use super::{OriginPolicy, browser_request_allowed};
 
 #[cfg(test)]
 mod tests;
@@ -422,9 +422,6 @@ fn post_origin_allowed(
     // Match the route's origin layer policy
     let policy = match limit {
         IpLimit::BadgeVerify => OriginPolicy::AllowHeaderless,
-        IpLimit::PasswordReset if request.uri().path().starts_with(RESET_PASSWORD_PATH_PREFIX) => {
-            OriginPolicy::AllowNoReferrerSameOrigin
-        }
         _ => OriginPolicy::RequireEvidence,
     };
     if !browser_request_allowed(server_cfg, request.method(), request.headers(), policy)? {

@@ -74,13 +74,9 @@
 
               {# Password field -#}
               <div>
-                <div class="flex items-center justify-between gap-2">
-                  <label for="password" class="form-label">
-                    Password <span class="asterisk" aria-label="required">*</span>
-                  </label>
-                  <a href="/forgot-password"
-                     class="text-sm text-primary-fg hover:text-primary-fg-hover font-medium transition-colors">Forgot password?</a>
-                </div>
+                <label for="password" class="form-label">
+                  Password <span class="asterisk" aria-label="required">*</span>
+                </label>
                 <div class="mt-2">
                   <input type="password"
                          id="password"
@@ -92,6 +88,10 @@
                          required
                          aria-required="true"
                          aria-describedby="password-help" />
+                </div>
+                <div class="mt-2 text-end">
+                  <a href="/forgot-password"
+                     class="text-sm text-primary-fg hover:text-primary-fg-hover font-medium transition-colors">Forgot password?</a>
                 </div>
               </div>
               {# End password field -#}

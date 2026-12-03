@@ -231,6 +231,21 @@ pub(crate) fn assert_non_empty_response(parts: &Parts, bytes: &[u8], status: Sta
     assert!(!bytes.is_empty(), "response body should not be empty");
 }
 
+/// Assert a plain-text UTF-8 response with the expected status and body.
+pub(crate) fn assert_plain_text_response(
+    parts: &Parts,
+    bytes: &[u8],
+    status: StatusCode,
+    expected_body: &str,
+) {
+    assert_eq!(parts.status, status);
+    assert_eq!(
+        parts.headers.get(CONTENT_TYPE),
+        Some(&HeaderValue::from_static("text/plain; charset=utf-8")),
+    );
+    assert_eq!(bytes, expected_body.as_bytes());
+}
+
 /// Expect an authenticated community session granted the permission.
 pub(crate) fn expect_community_access(
     db: &mut MockDB,
