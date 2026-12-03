@@ -1,5 +1,5 @@
 # Build tern
-FROM golang:1.27.3-alpine3.24 AS tern
+FROM golang:1.27.4-alpine3.24 AS tern
 RUN apk --no-cache add git
 RUN go install github.com/jackc/tern/v2@latest
 
