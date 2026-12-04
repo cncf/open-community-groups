@@ -869,6 +869,12 @@
     @apply relative flex min-h-0 max-h-[calc(90vh-2rem)] flex-col overflow-clip bg-raised shadow;
   }
 
+  /* Forms wrapping a modal body and footer must stay flex columns with min-h-0 so the body
+     shrinks and scrolls inside the clipped card instead of pushing the footer past it. */
+  .modal-card > form:not(.modal-body) {
+    @apply flex min-h-0 flex-col;
+  }
+
   .modal-body {
     @apply min-h-0 overflow-x-hidden overflow-y-auto;
   }

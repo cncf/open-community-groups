@@ -403,8 +403,7 @@
               hx-post="/{{ event.community.name }}/event/{{ event.event_id }}/refund-request"
               hx-swap="none"
               hx-ext="no-empty-vals"
-              hx-disabled-elt="find button[type='submit']"
-              class="phone:flex phone:min-h-0 phone:flex-col">
+              hx-disabled-elt="find button[type='submit']">
           <div class="modal-body sheet-body p-4 md:px-6 md:py-5 phone:p-3">
             {# The dialog's aria-describedby already reads the head copy, so this phone copy stays visual. -#}
             <p class="mb-4 text-sm text-stone-600 not-phone:hidden"
