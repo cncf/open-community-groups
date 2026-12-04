@@ -1,21 +1,39 @@
 name: Install tern
-description: Install the pinned tern migration tool release.
+description: Install the pinned tern migration tool release after verifying its SHA-256 checksum.
 
 inputs:
   version:
     description: tern release version to install (without the leading v).
     required: false
     default: 2.4.3
+  sha256:
+    description: Expected SHA-256 of the tern linux_amd64 release archive for the selected version; update together with version.
+    required: false
+    default: 2d31445173deaf7c0b7d6afbe405168187a914717a0b8db60d1381b43b9bd999
 
 runs:
   using: composite
   steps:
     - name: Install tern
       shell: bash
+      env:
+        TERN_SHA256: ${{ inputs.sha256 }}
+        TERN_VERSION: ${{ inputs.version }}
       run: |
+        set -euo pipefail
+        if [[ ! "$TERN_VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+          echo "Invalid tern version: $TERN_VERSION" >&2
+          exit 1
+        fi
+        if [[ ! "$TERN_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+          echo "Invalid tern SHA-256: $TERN_SHA256" >&2
+          exit 1
+        fi
+        tmp_dir=$(mktemp -d)
+        trap 'rm -rf "$tmp_dir"' EXIT
         curl -sSL --fail --retry 3 \
-          "https://github.com/jackc/tern/releases/download/v${{ inputs.version }}/tern_${{ inputs.version }}_linux_amd64.tar.gz" \
-          -o tern.tar.gz
-        tar -xzf tern.tar.gz
-        sudo mv tern /usr/local/bin/tern
-        rm -f tern.tar.gz
+          "https://github.com/jackc/tern/releases/download/v${TERN_VERSION}/tern_${TERN_VERSION}_linux_amd64.tar.gz" \
+          -o "${tmp_dir}/tern.tar.gz"
+        echo "${TERN_SHA256}  ${tmp_dir}/tern.tar.gz" | sha256sum -c -
+        tar -xzf "${tmp_dir}/tern.tar.gz" -C "$tmp_dir" tern
+        sudo mv "${tmp_dir}/tern" /usr/local/bin/tern

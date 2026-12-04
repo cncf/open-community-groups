@@ -19,6 +19,9 @@ on:
         type: boolean
         default: false
 
+permissions:
+  contents: read
+
 # Cancel stale runs when a PR receives new commits. Dispatch runs get their own group so that
 # back-to-back measurement dispatches on one branch do not cancel each other.
 concurrency:
@@ -26,7 +29,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Keep in sync with ci.yml and cache.yml so Rust caches share keys.
+  # Keep in sync with ci.yml and cache.yml (shared Rust cache keys) and security.yml.
   RUST_TOOLCHAIN: 1.99.1
 
 jobs:
@@ -42,12 +45,12 @@ jobs:
     steps:
       - name: Checkout code
         if: github.event_name == 'pull_request'
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Determine changed paths
         if: github.event_name == 'pull_request'
         id: filter
-        uses: dorny/paths-filter@v3
+        uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
         with:
           list-files: json
           filters: |
@@ -66,7 +69,7 @@ jobs:
 
       - name: Set up Node.js
         if: github.event_name == 'pull_request'
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "22"
 
@@ -87,23 +90,21 @@ jobs:
     needs: changes
     if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest-8-cores
-    permissions:
-      contents: read
     env:
       # Debuginfo is not needed by the e2e suite; skipping it speeds up the build and shrinks the
       # artifact. Keep in sync with cache.yml (part of the cache key).
       CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
       - name: Restore Rust cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: e2e-server
 
@@ -114,7 +115,7 @@ jobs:
         run: cargo build --bin ocg-server
 
       - name: Upload e2e server binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ocg-server-e2e
           # Debug builds do not embed static assets (rust-embed reads dist/static from disk at
@@ -140,8 +141,6 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
-    permissions:
-      contents: read
     services:
       postgres:
         image: postgis/postgis:17-3.5
@@ -174,10 +173,10 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "22"
           cache: npm
@@ -196,10 +195,12 @@ jobs:
         uses: ./.github/actions/install-tern
 
       - name: Install just
-        uses: taiki-e/install-action@just
+        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: just
 
       - name: Download e2e server binary
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ocg-server-e2e
           # The artifact root is the repository root; restores target/debug/ocg-server and
@@ -225,7 +226,7 @@ jobs:
 
       - name: Upload run archive
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: e2e-run-functional-${{ matrix.shard }}
           path: ${{ runner.temp }}/e2e-runs/
@@ -241,8 +242,6 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.changes.outputs.e2e == 'true')
     # Two stacks running WebKit/Firefox plus two debug servers and Postgres contend on 4 cores.
     runs-on: ubuntu-latest-8-cores
-    permissions:
-      contents: read
     services:
       postgres:
         image: postgis/postgis:17-3.5
@@ -270,10 +269,10 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "22"
           cache: npm
@@ -291,10 +290,12 @@ jobs:
         uses: ./.github/actions/install-tern
 
       - name: Install just
-        uses: taiki-e/install-action@just
+        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: just
 
       - name: Download e2e server binary
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ocg-server-e2e
           # The artifact root is the repository root; restores target/debug/ocg-server and
@@ -317,7 +318,7 @@ jobs:
 
       - name: Upload run archive
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: e2e-run-smoke
           path: ${{ runner.temp }}/e2e-runs/
@@ -337,8 +338,6 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.repeat_matrix) }}
-    permissions:
-      contents: read
     services:
       postgres:
         image: postgis/postgis:17-3.5
@@ -366,10 +365,10 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "22"
           cache: npm
@@ -387,10 +386,12 @@ jobs:
         uses: ./.github/actions/install-tern
 
       - name: Install just
-        uses: taiki-e/install-action@just
+        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: just
 
       - name: Download e2e server binary
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ocg-server-e2e
           # Restores target/debug/ocg-server and ocg-server/dist/static in place.
@@ -414,7 +415,7 @@ jobs:
 
       - name: Upload Playwright artifacts and server logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: playwright-artifacts-repeat-${{ matrix.chunk }}
           path: |
@@ -435,14 +436,12 @@ jobs:
       - smoke
     if: ${{ !cancelled() && (needs.functional.result != 'skipped' || needs.smoke.result != 'skipped') }}
     runs-on: ubuntu-latest-4-cores
-    permissions:
-      contents: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "22"
           cache: npm
@@ -454,7 +453,7 @@ jobs:
 
       # Each archive holds one folder per run (functional-N, smoke).
       - name: Download run archives
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: e2e-run-*
           merge-multiple: true
@@ -525,7 +524,7 @@ jobs:
 
       - name: Upload merged report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: playwright-report-merged
           path: tests/e2e/merged-report/
@@ -533,7 +532,7 @@ jobs:
 
       - name: Upload coverage reports
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage-reports
           path: tests/e2e/coverage-reports/

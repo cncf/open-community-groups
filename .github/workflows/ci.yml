@@ -5,13 +5,16 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 # Cancel stale runs when a PR receives new commits.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
-  # Keep in sync with e2e.yml and cache.yml so Rust caches share keys.
+  # Keep in sync with e2e.yml and cache.yml (shared Rust cache keys) and security.yml.
   RUST_TOOLCHAIN: 1.99.1
 
 jobs:
@@ -33,7 +36,7 @@ jobs:
     steps:
       - name: Determine changed paths
         id: filter
-        uses: dorny/paths-filter@v3
+        uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
         with:
           filters: |
             charts:
@@ -61,10 +64,11 @@ jobs:
               - 'ocg-server/src/types.rs'
               - 'ocg-server/src/types/**'
             dependencies:
+              - '.cargo/audit.toml'
               - '.github/workflows/ci.yml'
               - '**/Cargo.lock'
               - '**/Cargo.toml'
-              - '.cargo/audit.toml'
+              - 'deny.toml'
             dockerfiles:
               - '.github/workflows/ci.yml'
               - '.hadolint.yaml'
@@ -108,20 +112,24 @@ jobs:
   audit-dependencies:
     needs: changes
     if: needs.changes.outputs.dependencies == 'true'
-    permissions:
-      contents: read
     runs-on: ubuntu-latest-4-cores
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - name: Install cargo-audit
-        uses: taiki-e/install-action@cargo-audit
-      - name: Run cargo audit
-        run: cargo audit
+      - name: Install cargo-audit and cargo-deny
+        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: cargo-audit@0.23.0, cargo-deny@0.22.3
+      - name: Run cargo audit and cargo deny
+        run: |
+          status=0
+          cargo audit || status=1
+          cargo deny check || status=1
+          exit "$status"
 
   check-js-files-format:
     needs: changes
@@ -129,9 +137,9 @@ jobs:
     runs-on: ubuntu-latest-4-cores
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Run prettier
-        uses: creyD/prettier_action@v4.6
+        uses: creyD/prettier_action@8c18391fdc98ed0d884c6345f03975edac71b8f0 # v4.6
         with:
           dry: true
           prettier_version: 3.9.4
@@ -141,7 +149,7 @@ jobs:
       - name: Run oxlint
         run: oxlint -c .oxlintrc.json --deny-warnings ocg-server/static/js ocg-server/templates tests/theme-lint tests/e2e tests/unit
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "22"
       - name: Check e2e locators
@@ -153,9 +161,9 @@ jobs:
     runs-on: ubuntu-latest-4-cores
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "22"
       - name: Run theme lint
@@ -169,14 +177,14 @@ jobs:
     runs-on: ubuntu-latest-8-cores
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: clippy, rustfmt
       - name: Restore Rust cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: clippy
       - name: Install Tailwind CSS
@@ -189,8 +197,6 @@ jobs:
   lint-dockerfiles:
     needs: changes
     if: needs.changes.outputs.dockerfiles == 'true'
-    permissions:
-      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -203,10 +209,12 @@ jobs:
             dockerfile: database/tests/Dockerfile-db-tests
             context: database/tests
             runs-on: ubuntu-latest-4-cores
+            smoke_test: true
           - name: postgres-db-tests
             dockerfile: database/tests/Dockerfile-postgres-db-tests
             context: database/tests
             runs-on: ubuntu-latest-4-cores
+            smoke_test: true
           - name: redirector
             dockerfile: ocg-redirector/Dockerfile
             context: .
@@ -218,7 +226,7 @@ jobs:
     runs-on: ${{ matrix.runs-on }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Verify Dockerfile matrix coverage
         if: matrix.name == 'db-migrator'
         run: |
@@ -231,36 +239,57 @@ jobs:
             exit 1
           fi
       - name: Lint Dockerfile with hadolint
-        uses: hadolint/hadolint-action@v3.3.0
+        uses: hadolint/hadolint-action@2332a7b74a6de0dda2e2221d575162eba76ba5e5 # v3.3.0
         with:
           config: .hadolint.yaml
           dockerfile: ${{ matrix.dockerfile }}
           failure-threshold: warning
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Check Docker image build
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
           DOCKER_BUILD_RECORD_UPLOAD: false
         with:
           build-args: ${{ matrix.name == 'server' && 'OCG_COMMIT_SHA=ci' || '' }}
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
-          load: false
+          load: ${{ matrix.smoke_test == true }}
           provenance: false
           push: false
+          tags: ${{ matrix.smoke_test && format('ocg-ci-{0}:test', matrix.name) || '' }}
+      - name: Smoke test database test image
+        if: matrix.smoke_test
+        env:
+          IMAGE_NAME: ${{ matrix.name }}
+        run: |
+          set -eu
+          if [ "$IMAGE_NAME" = "db-tests" ]; then
+            tern_version=$(sed -n 's|.*github.com/jackc/tern/v2@\(v[0-9.]*\).*|\1|p' database/tests/Dockerfile-db-tests)
+            test -n "$tern_version"
+            docker run --rm -e "EXPECTED_TERN_VERSION=${tern_version}" "ocg-ci-${IMAGE_NAME}:test" sh -eu -c '
+              tern version | grep -Fq "$EXPECTED_TERN_VERSION"
+              psql --version | grep -Eq " 17\."
+              pg_prove --version
+            '
+          else
+            docker run --rm --entrypoint sh "ocg-ci-${IMAGE_NAME}:test" -eu -c '
+              postgres --version | grep -Eq " 17\."
+              test -f /usr/share/postgresql/17/extension/pgtap.control
+              test -f /usr/share/postgresql/17/extension/plpgsql_check.control
+              test -f /usr/share/postgresql/17/extension/postgis.control
+            '
+          fi
 
   lint-helm:
     needs: changes
     if: needs.changes.outputs.charts == 'true'
-    permissions:
-      contents: read
     runs-on: ubuntu-latest-4-cores
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Set up Helm
-        uses: azure/setup-helm@v5
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           checksum-policy: required
           version: v3.22.1
@@ -275,9 +304,9 @@ jobs:
     runs-on: ubuntu-latest-4-cores
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Run markdownlint
-        uses: DavidAnson/markdownlint-cli2-action@v22
+        uses: DavidAnson/markdownlint-cli2-action@07035fd053f7be764496c0f8d8f9f41f98305101 # v22.0.0
         with:
           globs: 'docs/**/*.md'
 
@@ -287,7 +316,7 @@ jobs:
     runs-on: ubuntu-latest-4-cores
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Install djlint
         run: pip install djlint==1.54.0 click==8.4.2
       - name: Run djlint
@@ -306,13 +335,13 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
       - name: Restore Rust cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: test
       - name: Install Tailwind CSS
@@ -340,7 +369,7 @@ jobs:
         options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Run database lint
         run: |
           sh database/scripts/lint.sh
@@ -379,7 +408,7 @@ jobs:
         options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       # Mirrors `just db-migration-tests`: for each seed file, migrate a fresh
       # database to the schema before the migration, load the seed, migrate the
       # rest plus the functions, and run the matching pgTAP test.
@@ -435,17 +464,19 @@ jobs:
         options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
       - name: Restore Rust cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: test
       - name: Install just
-        uses: taiki-e/install-action@just
+        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: just
       - name: Install PostgreSQL client
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
       - name: Install Tailwind CSS
@@ -479,9 +510,9 @@ jobs:
     runs-on: ubuntu-latest-4-cores
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "22"
           cache: npm

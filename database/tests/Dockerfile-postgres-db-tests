@@ -1,11 +1,27 @@
 # Build extensions
-FROM postgres:16 AS builder
-RUN apt-get update
-RUN apt-get install -y git make postgresql-server-dev-16 gcc
-RUN git clone https://github.com/theory/pgtap
-RUN cd pgtap && make && make install && cd ..
+FROM postgres:17 AS builder
+ARG PGTAP_VERSION=v1.3.4
+ARG PGTAP_COMMIT=968eb53a33114e83042b3bdb0c664b5b80cf8bdf
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        git \
+        make \
+        patch \
+        perl \
+        postgresql-server-dev-17 \
+    && rm -rf /var/lib/apt/lists/*
+RUN git clone --depth 1 --branch "${PGTAP_VERSION}" https://github.com/theory/pgtap.git /pgtap \
+    && test "$(git -C /pgtap rev-parse HEAD)" = "${PGTAP_COMMIT}"
+WORKDIR /pgtap
+RUN make && make install
 
 # Build final image
-FROM postgres:16
-RUN apt-get update && apt-get install -y postgis postgresql-16-plpgsql-check postgresql-16-postgis-3 && rm -rf /var/lib/apt/lists/*
-COPY --from=builder /usr/share/postgresql/16/extension/pgtap* /usr/share/postgresql/16/extension/
+FROM postgres:17
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        postgis \
+        postgresql-17-plpgsql-check \
+        postgresql-17-postgis-3 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=builder /usr/share/postgresql/17/extension/pgtap* /usr/share/postgresql/17/extension/
