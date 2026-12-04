@@ -1082,14 +1082,266 @@ async fn test_log_out_success_with_invalid_session() {
 // OAuth2 callbacks and redirects.
 
 #[tokio::test]
+async fn test_oauth2_callback_access_denied() {
+    // Setup database mock with a pending GitHub OAuth2 flow and next url
+    let session_id = session::Id::default();
+    let mut db = MockDB::new();
+    expect_stored_session(&mut db, pending_oauth2_session_record(session_id));
+    db.expect_update_session()
+        .times(1)
+        .withf(|record| {
+            message_matches(record, OAUTH2_ACCESS_DENIED_MESSAGE)
+                && pending_auth_flow_cleared(record)
+        })
+        .returning(|_| Ok(()));
+
+    // Setup router and send access_denied callback without a code parameter
+    let router = TestRouterBuilder::new(db)
+        .with_server_cfg(github_login_cfg())
+        .build()
+        .await;
+    let uri = concat!(
+        "/log-in/oauth2/github/callback?error=access_denied",
+        "&error_description=The+user+has+denied+your+application+access.",
+        "&state=state-in-session",
+    );
+    let (parts, bytes) = send(router, get_request(uri, session_id)).await;
+
+    // Check user redirects back to log in with fixed notice and next_url preserved
+    assert_empty_response(&parts, &bytes, StatusCode::SEE_OTHER);
+    assert_eq!(
+        parts.headers.get(LOCATION),
+        Some(&HeaderValue::from_static("/log-in?next_url=%2Fdashboard")),
+    );
+}
+
+#[tokio::test]
+async fn test_oauth2_callback_access_denied_missing_state() {
+    // Setup database mock with a pending GitHub OAuth2 flow and next url
+    let session_id = session::Id::default();
+    let mut db = MockDB::new();
+    expect_stored_session(&mut db, pending_oauth2_session_record(session_id));
+    db.expect_update_session()
+        .times(1)
+        .withf(|record| {
+            message_matches(record, "OAuth2 authorization failed")
+                && pending_auth_flow_cleared(record)
+        })
+        .returning(|_| Ok(()));
+
+    // Setup router and send access_denied callback with no state parameter
+    let router = TestRouterBuilder::new(db)
+        .with_server_cfg(github_login_cfg())
+        .build()
+        .await;
+    let uri = "/log-in/oauth2/github/callback?error=access_denied";
+    let (parts, bytes) = send(router, get_request(uri, session_id)).await;
+
+    // Check missing state falls back to generic failure without preserving next_url
+    assert_empty_response(&parts, &bytes, StatusCode::SEE_OTHER);
+    assert_eq!(
+        parts.headers.get(LOCATION),
+        Some(&HeaderValue::from_static(LOG_IN_URL)),
+    );
+}
+
+#[tokio::test]
+async fn test_oauth2_callback_access_denied_state_mismatch() {
+    // Setup database mock with a pending GitHub OAuth2 flow and next url
+    let session_id = session::Id::default();
+    let mut db = MockDB::new();
+    expect_stored_session(&mut db, pending_oauth2_session_record(session_id));
+    db.expect_update_session()
+        .times(1)
+        .withf(|record| {
+            message_matches(record, "OAuth2 authorization failed")
+                && pending_auth_flow_cleared(record)
+        })
+        .returning(|_| Ok(()));
+
+    // Setup router and send access_denied callback with a mismatched state
+    let router = TestRouterBuilder::new(db)
+        .with_server_cfg(github_login_cfg())
+        .build()
+        .await;
+    let uri = "/log-in/oauth2/github/callback?error=access_denied&state=state-in-request";
+    let (parts, bytes) = send(router, get_request(uri, session_id)).await;
+
+    // Check mismatched state falls back to generic failure without preserving next_url
+    assert_empty_response(&parts, &bytes, StatusCode::SEE_OTHER);
+    assert_eq!(
+        parts.headers.get(LOCATION),
+        Some(&HeaderValue::from_static(LOG_IN_URL)),
+    );
+}
+
+#[tokio::test]
+async fn test_oauth2_callback_access_denied_without_pkce_verifier() {
+    // Setup in-memory session with matching state and provider but no PKCE verifier
+    let session = Session::new(None, Arc::new(MemoryStore::default()), None);
+    session
+        .insert(OAUTH2_CSRF_STATE_KEY, "state-in-session")
+        .await
+        .unwrap();
+    session
+        .insert(OAUTH2_FLOW_PROVIDER_KEY, "oauth2:github")
+        .await
+        .unwrap();
+    session
+        .insert(NEXT_URL_KEY, Some("/dashboard".to_string()))
+        .await
+        .unwrap();
+    let mut db = MockDB::new();
+    db.expect_list_user_groups().times(0);
+    let db: DynDB = Arc::new(db);
+    let mut callback_auth = MockCallbackAuth::default();
+
+    // Execute helper with access_denied and matching CSRF state
+    let (error_message, on_error) = capture_error();
+    let redirect = oauth2_callback_with_auth(
+        &mut callback_auth,
+        session.clone(),
+        &db,
+        OAuth2Provider::GitHub,
+        OAuth2AuthorizationResponse {
+            code: None,
+            error: Some(OAUTH2_ERROR_ACCESS_DENIED.to_string()),
+            error_description: Some("User cancelled".to_string()),
+            state: Some(oauth2::CsrfToken::new("state-in-session".to_string())),
+        },
+        on_error,
+    )
+    .await
+    .unwrap();
+
+    // Check access_denied redirects with fixed notice without requiring PKCE verifier or calling token exchange
+    let response = redirect.into_response();
+    let csrf_state: Option<String> = session.get(OAUTH2_CSRF_STATE_KEY).await.unwrap();
+    let flow_provider: Option<String> = session.get(OAUTH2_FLOW_PROVIDER_KEY).await.unwrap();
+    let next_url: Option<Option<String>> = session.get(NEXT_URL_KEY).await.unwrap();
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        response.headers().get(LOCATION),
+        Some(&HeaderValue::from_static("/log-in?next_url=%2Fdashboard")),
+    );
+    assert_eq!(
+        *error_message.lock().unwrap(),
+        Some(OAUTH2_ACCESS_DENIED_MESSAGE.to_string()),
+    );
+    assert_eq!(callback_auth.oauth2_call, None);
+    assert!(!callback_auth.login_called);
+    assert_eq!(csrf_state, None);
+    assert_eq!(flow_provider, None);
+    assert_eq!(next_url, None);
+}
+
+#[tokio::test]
+async fn test_oauth2_callback_empty_code() {
+    // Setup in-memory session and mocks
+    let session = callback_session("oauth2:github", None, Some("/dashboard")).await;
+    let mut db = MockDB::new();
+    db.expect_list_user_groups().times(0);
+    let db: DynDB = Arc::new(db);
+    let mut callback_auth = MockCallbackAuth::default();
+
+    // Execute helper with a blank authorization code
+    let (error_message, on_error) = capture_error();
+    let redirect = oauth2_callback_with_auth(
+        &mut callback_auth,
+        session.clone(),
+        &db,
+        OAuth2Provider::GitHub,
+        callback_response("   ", "state-in-session"),
+        on_error,
+    )
+    .await
+    .unwrap();
+
+    // Check token exchange is skipped and generic failure is flashed
+    let response = redirect.into_response();
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        response.headers().get(LOCATION),
+        Some(&HeaderValue::from_static("/log-in?next_url=%2Fdashboard")),
+    );
+    assert_eq!(
+        *error_message.lock().unwrap(),
+        Some("OAuth2 authorization failed".to_string()),
+    );
+    assert_eq!(callback_auth.oauth2_call, None);
+    assert!(!callback_auth.login_called);
+}
+
+#[tokio::test]
+async fn test_oauth2_callback_malformed_query() {
+    // Setup database mock with a pending GitHub OAuth2 flow
+    let session_id = session::Id::default();
+    let mut db = MockDB::new();
+    expect_stored_session(&mut db, pending_oauth2_session_record(session_id));
+    db.expect_update_session()
+        .times(1)
+        .withf(|record| {
+            message_matches(record, "OAuth2 authorization failed")
+                && pending_auth_flow_cleared(record)
+        })
+        .returning(|_| Ok(()));
+
+    // Setup router and send callback with duplicate code fields that fail query deserialization
+    let router = TestRouterBuilder::new(db)
+        .with_server_cfg(github_login_cfg())
+        .build()
+        .await;
+    let uri = "/log-in/oauth2/github/callback?code=a&code=b&state=state-in-session";
+    let (parts, bytes) = send(router, get_request(uri, session_id)).await;
+
+    // Check malformed query redirects cleanly instead of returning a raw 400 error page
+    assert_empty_response(&parts, &bytes, StatusCode::SEE_OTHER);
+    assert_eq!(
+        parts.headers.get(LOCATION),
+        Some(&HeaderValue::from_static(LOG_IN_URL)),
+    );
+}
+
+#[tokio::test]
+async fn test_oauth2_callback_missing_code() {
+    // Setup database mock with a pending GitHub OAuth2 flow and next url
+    let session_id = session::Id::default();
+    let mut db = MockDB::new();
+    expect_stored_session(&mut db, pending_oauth2_session_record(session_id));
+    db.expect_update_session()
+        .times(1)
+        .withf(|record| {
+            message_matches(record, "OAuth2 authorization failed")
+                && pending_auth_flow_cleared(record)
+        })
+        .returning(|_| Ok(()));
+
+    // Setup router and send callback with matching state but no code or error
+    let router = TestRouterBuilder::new(db)
+        .with_server_cfg(github_login_cfg())
+        .build()
+        .await;
+    let uri = "/log-in/oauth2/github/callback?state=state-in-session";
+    let (parts, bytes) = send(router, get_request(uri, session_id)).await;
+
+    // Check missing code redirects back to log in with generic failure message
+    assert_empty_response(&parts, &bytes, StatusCode::SEE_OTHER);
+    assert_eq!(
+        parts.headers.get(LOCATION),
+        Some(&HeaderValue::from_static("/log-in?next_url=%2Fdashboard")),
+    );
+}
+
+#[tokio::test]
 async fn test_oauth2_callback_missing_pkce_verifier() {
-    // Setup database mock with csrf state and flow provider but no pkce verifier
+    // Setup database mock with csrf state, flow provider and next url but no pkce verifier
     let session_id = session::Id::default();
     let session_record = session_record_with_values(
         session_id,
         &[
             (OAUTH2_CSRF_STATE_KEY, "state-in-session"),
             (OAUTH2_FLOW_PROVIDER_KEY, "oauth2:github"),
+            (NEXT_URL_KEY, "/dashboard"),
         ],
     );
     let mut db = MockDB::new();
@@ -1098,8 +1350,7 @@ async fn test_oauth2_callback_missing_pkce_verifier() {
         .times(1)
         .withf(move |record| {
             message_matches(record, "OAuth2 authorization failed")
-                && !record.data.contains_key(OAUTH2_CSRF_STATE_KEY)
-                && !record.data.contains_key(OAUTH2_FLOW_PROVIDER_KEY)
+                && pending_auth_flow_cleared(record)
         })
         .returning(|_| Ok(()));
 
@@ -1111,11 +1362,11 @@ async fn test_oauth2_callback_missing_pkce_verifier() {
     let uri = "/log-in/oauth2/github/callback?code=test-code&state=state-in-session";
     let (parts, bytes) = send(router, get_request(uri, session_id)).await;
 
-    // Check response matches expectations
+    // Check response preserves next_url after CSRF verification
     assert_empty_response(&parts, &bytes, StatusCode::SEE_OTHER);
     assert_eq!(
         parts.headers.get(LOCATION),
-        Some(&HeaderValue::from_static(LOG_IN_URL)),
+        Some(&HeaderValue::from_static("/log-in?next_url=%2Fdashboard")),
     );
 }
 
@@ -1158,6 +1409,52 @@ async fn test_oauth2_callback_missing_state() {
 }
 
 #[tokio::test]
+async fn test_oauth2_callback_provider_error() {
+    // Setup in-memory session and mocks
+    let session = callback_session("oauth2:github", None, Some("/dashboard")).await;
+    let mut db = MockDB::new();
+    db.expect_list_user_groups().times(0);
+    let db: DynDB = Arc::new(db);
+    let mut callback_auth = MockCallbackAuth::default();
+
+    // Execute helper with both a provider error and a code to verify error precedence
+    let (error_message, on_error) = capture_error();
+    let redirect = oauth2_callback_with_auth(
+        &mut callback_auth,
+        session.clone(),
+        &db,
+        OAuth2Provider::GitHub,
+        OAuth2AuthorizationResponse {
+            code: Some("test-code".to_string()),
+            error: Some("server_error".to_string()),
+            error_description: Some("untrusted details".to_string()),
+            state: Some(oauth2::CsrfToken::new("state-in-session".to_string())),
+        },
+        on_error,
+    )
+    .await
+    .unwrap();
+
+    // Check token exchange is skipped, flow is cleared and fixed generic failure is flashed
+    let response = redirect.into_response();
+    let pkce_verifier: Option<String> = session.get(OAUTH2_PKCE_VERIFIER_KEY).await.unwrap();
+    let next_url: Option<Option<String>> = session.get(NEXT_URL_KEY).await.unwrap();
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        response.headers().get(LOCATION),
+        Some(&HeaderValue::from_static("/log-in?next_url=%2Fdashboard")),
+    );
+    assert_eq!(
+        *error_message.lock().unwrap(),
+        Some("OAuth2 authorization failed".to_string()),
+    );
+    assert_eq!(callback_auth.oauth2_call, None);
+    assert!(!callback_auth.login_called);
+    assert_eq!(pkce_verifier, None);
+    assert_eq!(next_url, None);
+}
+
+#[tokio::test]
 async fn test_oauth2_callback_provider_mismatch() {
     // Setup in-memory session originating from OIDC instead of OAuth2 GitHub
     let session = callback_session(
@@ -1178,8 +1475,7 @@ async fn test_oauth2_callback_provider_mismatch() {
         session.clone(),
         &db,
         OAuth2Provider::GitHub,
-        "test-code".to_string(),
-        oauth2::CsrfToken::new("state-in-session".to_string()),
+        callback_response("test-code", "state-in-session"),
         on_error,
     )
     .await
@@ -1189,6 +1485,7 @@ async fn test_oauth2_callback_provider_mismatch() {
     let response = redirect.into_response();
     let csrf_state: Option<String> = session.get(OAUTH2_CSRF_STATE_KEY).await.unwrap();
     let flow_provider: Option<String> = session.get(OAUTH2_FLOW_PROVIDER_KEY).await.unwrap();
+    let next_url: Option<Option<String>> = session.get(NEXT_URL_KEY).await.unwrap();
     let nonce: Option<String> = session.get(OIDC_NONCE_KEY).await.unwrap();
     let pkce_verifier: Option<String> = session.get(OAUTH2_PKCE_VERIFIER_KEY).await.unwrap();
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
@@ -1204,6 +1501,7 @@ async fn test_oauth2_callback_provider_mismatch() {
     assert!(!callback_auth.login_called);
     assert_eq!(csrf_state, None);
     assert_eq!(flow_provider, None);
+    assert_eq!(next_url, None);
     assert_eq!(nonce, None);
     assert_eq!(pkce_verifier, None);
 }
@@ -1267,8 +1565,7 @@ async fn test_oauth2_callback_authorization_error() {
         session.clone(),
         &db,
         OAuth2Provider::GitHub,
-        "test-code".to_string(),
-        oauth2::CsrfToken::new("state-in-session".to_string()),
+        callback_response("test-code", "state-in-session"),
         on_error,
     )
     .await
@@ -1312,8 +1609,7 @@ async fn test_oauth2_callback_rejects_unauthenticated_user() {
         session.clone(),
         &db,
         OAuth2Provider::GitHub,
-        "test-code".to_string(),
-        oauth2::CsrfToken::new("state-in-session".to_string()),
+        callback_response("test-code", "state-in-session"),
         on_error,
     )
     .await
@@ -1362,8 +1658,7 @@ async fn test_oauth2_callback_success() {
         session.clone(),
         &db,
         OAuth2Provider::GitHub,
-        "test-code".to_string(),
-        oauth2::CsrfToken::new("state-in-session".to_string()),
+        callback_response("test-code", "state-in-session"),
         |_| {
             panic!("oauth2 callback success should not emit an error message");
         },
@@ -1523,38 +1818,62 @@ async fn test_oauth2_redirect_success() {
 // OIDC callbacks and redirects.
 
 #[tokio::test]
-async fn test_oidc_callback_missing_nonce() {
-    // Setup database mock with a csrf state, flow provider and pkce verifier but no nonce
+async fn test_oidc_callback_access_denied() {
+    // Setup database mock with a pending Linux Foundation OIDC flow and next url
     let session_id = session::Id::default();
-    let session_record = session_record_with_values(
-        session_id,
-        &[
-            (OAUTH2_CSRF_STATE_KEY, "state-in-session"),
-            (OAUTH2_FLOW_PROVIDER_KEY, "oidc:linuxfoundation"),
-            (OAUTH2_PKCE_VERIFIER_KEY, "verifier-in-session"),
-        ],
-    );
     let mut db = MockDB::new();
-    expect_stored_session(&mut db, session_record);
+    expect_stored_session(&mut db, pending_oidc_session_record(session_id));
     db.expect_update_session()
         .times(1)
-        .withf(move |record| {
-            message_matches(record, "OpenID Connect authorization failed")
-                && !record.data.contains_key(OAUTH2_CSRF_STATE_KEY)
-                && !record.data.contains_key(OAUTH2_FLOW_PROVIDER_KEY)
-                && !record.data.contains_key(OAUTH2_PKCE_VERIFIER_KEY)
+        .withf(|record| {
+            message_matches(record, OAUTH2_ACCESS_DENIED_MESSAGE)
+                && pending_auth_flow_cleared(record)
         })
         .returning(|_| Ok(()));
 
-    // Setup router and send request
+    // Setup router and send access_denied callback without a code parameter
     let router = TestRouterBuilder::new(db)
         .with_server_cfg(linuxfoundation_login_cfg())
         .build()
         .await;
-    let uri = "/log-in/oidc/linuxfoundation/callback?code=test-code&state=state-in-session";
+    let uri = concat!(
+        "/log-in/oidc/linuxfoundation/callback?error=access_denied",
+        "&error_description=User+cancelled+login",
+        "&state=state-in-session",
+    );
     let (parts, bytes) = send(router, get_request(uri, session_id)).await;
 
-    // Check response matches expectations
+    // Check user redirects back to log in with fixed notice and next_url preserved
+    assert_empty_response(&parts, &bytes, StatusCode::SEE_OTHER);
+    assert_eq!(
+        parts.headers.get(LOCATION),
+        Some(&HeaderValue::from_static("/log-in?next_url=%2Fdashboard")),
+    );
+}
+
+#[tokio::test]
+async fn test_oidc_callback_access_denied_state_mismatch() {
+    // Setup database mock with a pending Linux Foundation OIDC flow and next url
+    let session_id = session::Id::default();
+    let mut db = MockDB::new();
+    expect_stored_session(&mut db, pending_oidc_session_record(session_id));
+    db.expect_update_session()
+        .times(1)
+        .withf(|record| {
+            message_matches(record, "OpenID Connect authorization failed")
+                && pending_auth_flow_cleared(record)
+        })
+        .returning(|_| Ok(()));
+
+    // Setup router and send access_denied callback with a mismatched state
+    let router = TestRouterBuilder::new(db)
+        .with_server_cfg(linuxfoundation_login_cfg())
+        .build()
+        .await;
+    let uri = "/log-in/oidc/linuxfoundation/callback?error=access_denied&state=state-in-request";
+    let (parts, bytes) = send(router, get_request(uri, session_id)).await;
+
+    // Check mismatched state falls back to generic failure without preserving next_url
     assert_empty_response(&parts, &bytes, StatusCode::SEE_OTHER);
     assert_eq!(
         parts.headers.get(LOCATION),
@@ -1563,15 +1882,178 @@ async fn test_oidc_callback_missing_nonce() {
 }
 
 #[tokio::test]
-async fn test_oidc_callback_missing_pkce_verifier() {
-    // Setup database mock with csrf state, flow provider and nonce but no pkce verifier
+async fn test_oidc_callback_access_denied_without_exchange_secrets() {
+    // Setup in-memory session with matching state and provider but no PKCE verifier or nonce
+    let session = Session::new(None, Arc::new(MemoryStore::default()), None);
+    session
+        .insert(OAUTH2_CSRF_STATE_KEY, "state-in-session")
+        .await
+        .unwrap();
+    session
+        .insert(OAUTH2_FLOW_PROVIDER_KEY, "oidc:linuxfoundation")
+        .await
+        .unwrap();
+    session
+        .insert(NEXT_URL_KEY, Some("/dashboard".to_string()))
+        .await
+        .unwrap();
+    let mut db = MockDB::new();
+    db.expect_list_user_groups().times(0);
+    let db: DynDB = Arc::new(db);
+    let mut callback_auth = MockCallbackAuth::default();
+
+    // Execute helper with access_denied and matching CSRF state
+    let (error_message, on_error) = capture_error();
+    let redirect = oidc_callback_with_auth(
+        &mut callback_auth,
+        session.clone(),
+        &db,
+        OidcProvider::LinuxFoundation,
+        OAuth2AuthorizationResponse {
+            code: None,
+            error: Some(OAUTH2_ERROR_ACCESS_DENIED.to_string()),
+            error_description: Some("Email not verified".to_string()),
+            state: Some(oauth2::CsrfToken::new("state-in-session".to_string())),
+        },
+        on_error,
+    )
+    .await
+    .unwrap();
+
+    // Check access_denied redirects with fixed notice without requiring exchange secrets or calling token exchange
+    let response = redirect.into_response();
+    let csrf_state: Option<String> = session.get(OAUTH2_CSRF_STATE_KEY).await.unwrap();
+    let flow_provider: Option<String> = session.get(OAUTH2_FLOW_PROVIDER_KEY).await.unwrap();
+    let next_url: Option<Option<String>> = session.get(NEXT_URL_KEY).await.unwrap();
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        response.headers().get(LOCATION),
+        Some(&HeaderValue::from_static("/log-in?next_url=%2Fdashboard")),
+    );
+    assert_eq!(
+        *error_message.lock().unwrap(),
+        Some(OAUTH2_ACCESS_DENIED_MESSAGE.to_string()),
+    );
+    assert_eq!(callback_auth.oidc_call, None);
+    assert!(!callback_auth.login_called);
+    assert_eq!(csrf_state, None);
+    assert_eq!(flow_provider, None);
+    assert_eq!(next_url, None);
+}
+
+#[tokio::test]
+async fn test_oidc_callback_empty_code() {
+    // Setup in-memory session and mocks
+    let session = callback_session(
+        "oidc:linuxfoundation",
+        Some("nonce-in-session"),
+        Some("/dashboard"),
+    )
+    .await;
+    let mut db = MockDB::new();
+    db.expect_list_user_groups().times(0);
+    let db: DynDB = Arc::new(db);
+    let mut callback_auth = MockCallbackAuth::default();
+
+    // Execute helper with a blank authorization code
+    let (error_message, on_error) = capture_error();
+    let redirect = oidc_callback_with_auth(
+        &mut callback_auth,
+        session.clone(),
+        &db,
+        OidcProvider::LinuxFoundation,
+        callback_response("   ", "state-in-session"),
+        on_error,
+    )
+    .await
+    .unwrap();
+
+    // Check token exchange is skipped and generic failure is flashed
+    let response = redirect.into_response();
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        response.headers().get(LOCATION),
+        Some(&HeaderValue::from_static("/log-in?next_url=%2Fdashboard")),
+    );
+    assert_eq!(
+        *error_message.lock().unwrap(),
+        Some("OpenID Connect authorization failed".to_string()),
+    );
+    assert_eq!(callback_auth.oidc_call, None);
+    assert!(!callback_auth.login_called);
+}
+
+#[tokio::test]
+async fn test_oidc_callback_malformed_query() {
+    // Setup database mock with a pending Linux Foundation OIDC flow
+    let session_id = session::Id::default();
+    let mut db = MockDB::new();
+    expect_stored_session(&mut db, pending_oidc_session_record(session_id));
+    db.expect_update_session()
+        .times(1)
+        .withf(|record| {
+            message_matches(record, "OpenID Connect authorization failed")
+                && pending_auth_flow_cleared(record)
+        })
+        .returning(|_| Ok(()));
+
+    // Setup router and send callback with duplicate code fields that fail query deserialization
+    let router = TestRouterBuilder::new(db)
+        .with_server_cfg(linuxfoundation_login_cfg())
+        .build()
+        .await;
+    let uri = "/log-in/oidc/linuxfoundation/callback?code=a&code=b&state=state-in-session";
+    let (parts, bytes) = send(router, get_request(uri, session_id)).await;
+
+    // Check malformed query redirects cleanly instead of returning a raw 400 error page
+    assert_empty_response(&parts, &bytes, StatusCode::SEE_OTHER);
+    assert_eq!(
+        parts.headers.get(LOCATION),
+        Some(&HeaderValue::from_static(LOG_IN_URL)),
+    );
+}
+
+#[tokio::test]
+async fn test_oidc_callback_missing_code() {
+    // Setup database mock with a pending Linux Foundation OIDC flow and next url
+    let session_id = session::Id::default();
+    let mut db = MockDB::new();
+    expect_stored_session(&mut db, pending_oidc_session_record(session_id));
+    db.expect_update_session()
+        .times(1)
+        .withf(|record| {
+            message_matches(record, "OpenID Connect authorization failed")
+                && pending_auth_flow_cleared(record)
+        })
+        .returning(|_| Ok(()));
+
+    // Setup router and send callback with matching state but no code or error
+    let router = TestRouterBuilder::new(db)
+        .with_server_cfg(linuxfoundation_login_cfg())
+        .build()
+        .await;
+    let uri = "/log-in/oidc/linuxfoundation/callback?state=state-in-session";
+    let (parts, bytes) = send(router, get_request(uri, session_id)).await;
+
+    // Check missing code redirects back to log in with generic failure message
+    assert_empty_response(&parts, &bytes, StatusCode::SEE_OTHER);
+    assert_eq!(
+        parts.headers.get(LOCATION),
+        Some(&HeaderValue::from_static("/log-in?next_url=%2Fdashboard")),
+    );
+}
+
+#[tokio::test]
+async fn test_oidc_callback_missing_nonce() {
+    // Setup database mock with a csrf state, flow provider, pkce verifier and next url but no nonce
     let session_id = session::Id::default();
     let session_record = session_record_with_values(
         session_id,
         &[
             (OAUTH2_CSRF_STATE_KEY, "state-in-session"),
             (OAUTH2_FLOW_PROVIDER_KEY, "oidc:linuxfoundation"),
-            (OIDC_NONCE_KEY, "nonce-in-session"),
+            (OAUTH2_PKCE_VERIFIER_KEY, "verifier-in-session"),
+            (NEXT_URL_KEY, "/dashboard"),
         ],
     );
     let mut db = MockDB::new();
@@ -1580,9 +2062,7 @@ async fn test_oidc_callback_missing_pkce_verifier() {
         .times(1)
         .withf(move |record| {
             message_matches(record, "OpenID Connect authorization failed")
-                && !record.data.contains_key(OAUTH2_CSRF_STATE_KEY)
-                && !record.data.contains_key(OAUTH2_FLOW_PROVIDER_KEY)
-                && !record.data.contains_key(OIDC_NONCE_KEY)
+                && pending_auth_flow_cleared(record)
         })
         .returning(|_| Ok(()));
 
@@ -1594,11 +2074,50 @@ async fn test_oidc_callback_missing_pkce_verifier() {
     let uri = "/log-in/oidc/linuxfoundation/callback?code=test-code&state=state-in-session";
     let (parts, bytes) = send(router, get_request(uri, session_id)).await;
 
-    // Check response matches expectations
+    // Check response preserves next_url after CSRF verification
     assert_empty_response(&parts, &bytes, StatusCode::SEE_OTHER);
     assert_eq!(
         parts.headers.get(LOCATION),
-        Some(&HeaderValue::from_static(LOG_IN_URL)),
+        Some(&HeaderValue::from_static("/log-in?next_url=%2Fdashboard")),
+    );
+}
+
+#[tokio::test]
+async fn test_oidc_callback_missing_pkce_verifier() {
+    // Setup database mock with csrf state, flow provider, nonce and next url but no pkce verifier
+    let session_id = session::Id::default();
+    let session_record = session_record_with_values(
+        session_id,
+        &[
+            (OAUTH2_CSRF_STATE_KEY, "state-in-session"),
+            (OAUTH2_FLOW_PROVIDER_KEY, "oidc:linuxfoundation"),
+            (OIDC_NONCE_KEY, "nonce-in-session"),
+            (NEXT_URL_KEY, "/dashboard"),
+        ],
+    );
+    let mut db = MockDB::new();
+    expect_stored_session(&mut db, session_record);
+    db.expect_update_session()
+        .times(1)
+        .withf(move |record| {
+            message_matches(record, "OpenID Connect authorization failed")
+                && pending_auth_flow_cleared(record)
+        })
+        .returning(|_| Ok(()));
+
+    // Setup router and send request
+    let router = TestRouterBuilder::new(db)
+        .with_server_cfg(linuxfoundation_login_cfg())
+        .build()
+        .await;
+    let uri = "/log-in/oidc/linuxfoundation/callback?code=test-code&state=state-in-session";
+    let (parts, bytes) = send(router, get_request(uri, session_id)).await;
+
+    // Check response preserves next_url after CSRF verification
+    assert_empty_response(&parts, &bytes, StatusCode::SEE_OTHER);
+    assert_eq!(
+        parts.headers.get(LOCATION),
+        Some(&HeaderValue::from_static("/log-in?next_url=%2Fdashboard")),
     );
 }
 
@@ -1643,6 +2162,59 @@ async fn test_oidc_callback_missing_state() {
 }
 
 #[tokio::test]
+async fn test_oidc_callback_provider_error() {
+    // Setup in-memory session and mocks
+    let session = callback_session(
+        "oidc:linuxfoundation",
+        Some("nonce-in-session"),
+        Some("/dashboard"),
+    )
+    .await;
+    let mut db = MockDB::new();
+    db.expect_list_user_groups().times(0);
+    let db: DynDB = Arc::new(db);
+    let mut callback_auth = MockCallbackAuth::default();
+
+    // Execute helper with both a provider error and a code to verify error precedence
+    let (error_message, on_error) = capture_error();
+    let redirect = oidc_callback_with_auth(
+        &mut callback_auth,
+        session.clone(),
+        &db,
+        OidcProvider::LinuxFoundation,
+        OAuth2AuthorizationResponse {
+            code: Some("test-code".to_string()),
+            error: Some("interaction_required".to_string()),
+            error_description: Some("untrusted details".to_string()),
+            state: Some(oauth2::CsrfToken::new("state-in-session".to_string())),
+        },
+        on_error,
+    )
+    .await
+    .unwrap();
+
+    // Check token exchange is skipped, flow is cleared and fixed generic failure is flashed
+    let response = redirect.into_response();
+    let nonce: Option<String> = session.get(OIDC_NONCE_KEY).await.unwrap();
+    let pkce_verifier: Option<String> = session.get(OAUTH2_PKCE_VERIFIER_KEY).await.unwrap();
+    let next_url: Option<Option<String>> = session.get(NEXT_URL_KEY).await.unwrap();
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        response.headers().get(LOCATION),
+        Some(&HeaderValue::from_static("/log-in?next_url=%2Fdashboard")),
+    );
+    assert_eq!(
+        *error_message.lock().unwrap(),
+        Some("OpenID Connect authorization failed".to_string()),
+    );
+    assert_eq!(callback_auth.oidc_call, None);
+    assert!(!callback_auth.login_called);
+    assert_eq!(nonce, None);
+    assert_eq!(pkce_verifier, None);
+    assert_eq!(next_url, None);
+}
+
+#[tokio::test]
 async fn test_oidc_callback_provider_mismatch() {
     // Setup in-memory session originating from OAuth2 GitHub instead of OIDC
     let session = callback_session(
@@ -1663,8 +2235,7 @@ async fn test_oidc_callback_provider_mismatch() {
         session.clone(),
         &db,
         OidcProvider::LinuxFoundation,
-        "test-code".to_string(),
-        oauth2::CsrfToken::new("state-in-session".to_string()),
+        callback_response("test-code", "state-in-session"),
         on_error,
     )
     .await
@@ -1674,6 +2245,7 @@ async fn test_oidc_callback_provider_mismatch() {
     let response = redirect.into_response();
     let csrf_state: Option<String> = session.get(OAUTH2_CSRF_STATE_KEY).await.unwrap();
     let flow_provider: Option<String> = session.get(OAUTH2_FLOW_PROVIDER_KEY).await.unwrap();
+    let next_url: Option<Option<String>> = session.get(NEXT_URL_KEY).await.unwrap();
     let nonce: Option<String> = session.get(OIDC_NONCE_KEY).await.unwrap();
     let pkce_verifier: Option<String> = session.get(OAUTH2_PKCE_VERIFIER_KEY).await.unwrap();
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
@@ -1689,6 +2261,7 @@ async fn test_oidc_callback_provider_mismatch() {
     assert!(!callback_auth.login_called);
     assert_eq!(csrf_state, None);
     assert_eq!(flow_provider, None);
+    assert_eq!(next_url, None);
     assert_eq!(nonce, None);
     assert_eq!(pkce_verifier, None);
 }
@@ -1759,8 +2332,7 @@ async fn test_oidc_callback_authorization_error() {
         session.clone(),
         &db,
         OidcProvider::LinuxFoundation,
-        "test-code".to_string(),
-        oauth2::CsrfToken::new("state-in-session".to_string()),
+        callback_response("test-code", "state-in-session"),
         on_error,
     )
     .await
@@ -1809,8 +2381,7 @@ async fn test_oidc_callback_rejects_unauthenticated_user() {
         session.clone(),
         &db,
         OidcProvider::LinuxFoundation,
-        "test-code".to_string(),
-        oauth2::CsrfToken::new("state-in-session".to_string()),
+        callback_response("test-code", "state-in-session"),
         on_error,
     )
     .await
@@ -1864,8 +2435,7 @@ async fn test_oidc_callback_success() {
         session.clone(),
         &db,
         OidcProvider::LinuxFoundation,
-        "test-code".to_string(),
-        oauth2::CsrfToken::new("state-in-session".to_string()),
+        callback_response("test-code", "state-in-session"),
         |_| {
             panic!("oidc callback success should not emit an error message");
         },
@@ -2613,6 +3183,64 @@ async fn test_verify_email_failure() {
 
 // Pure helpers.
 
+#[tokio::test]
+async fn test_consume_pending_auth_flow_ignores_non_string_next_url() {
+    // Setup in-memory session with a non-string next_url alongside all flow secrets
+    let session = callback_session("oidc:linuxfoundation", Some("nonce-in-session"), None).await;
+    session.insert(NEXT_URL_KEY, 12345_u64).await.unwrap();
+
+    // Consume pending flow values
+    let flow = consume_pending_auth_flow(&session).await.unwrap();
+
+    // Check all security keys and next_url are evicted without error
+    assert_eq!(
+        flow.csrf_state
+            .as_ref()
+            .map(oauth2::CsrfToken::secret)
+            .map(String::as_str),
+        Some("state-in-session"),
+    );
+    assert_eq!(flow.flow_provider.as_deref(), Some("oidc:linuxfoundation"));
+    assert_eq!(flow.next_url, None);
+    assert_eq!(
+        flow.nonce.as_ref().map(oidc::Nonce::secret).map(String::as_str),
+        Some("nonce-in-session"),
+    );
+    assert_eq!(
+        flow.pkce_verifier
+            .as_ref()
+            .map(oauth2::PkceCodeVerifier::secret)
+            .map(String::as_str),
+        Some("verifier-in-session"),
+    );
+    assert_eq!(
+        session.get::<serde_json::Value>(OAUTH2_CSRF_STATE_KEY).await.unwrap(),
+        None
+    );
+    assert_eq!(
+        session
+            .get::<serde_json::Value>(OAUTH2_FLOW_PROVIDER_KEY)
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        session
+            .get::<serde_json::Value>(OAUTH2_PKCE_VERIFIER_KEY)
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        session.get::<serde_json::Value>(OIDC_NONCE_KEY).await.unwrap(),
+        None
+    );
+    assert_eq!(
+        session.get::<serde_json::Value>(NEXT_URL_KEY).await.unwrap(),
+        None
+    );
+}
+
 #[test]
 fn test_get_log_in_url_appends_sanitized_next_url() {
     // Setup next url inputs and the log in url each one expects
@@ -2696,6 +3324,89 @@ fn test_oidc_authorization_error_message_maps_known_conflicts() {
 }
 
 #[test]
+fn test_resolve_authorization_code() {
+    // Setup callback code/error combinations and the outcome each one expects
+    let cases = [
+        (
+            "valid code",
+            Some("auth-code"),
+            None,
+            None,
+            CallbackCodeOutcome::Code("auth-code".to_string()),
+        ),
+        (
+            "access_denied without code",
+            None,
+            Some("access_denied"),
+            Some("User cancelled"),
+            CallbackCodeOutcome::Denied,
+        ),
+        (
+            "access_denied overrides code",
+            Some("auth-code"),
+            Some("access_denied"),
+            None,
+            CallbackCodeOutcome::Denied,
+        ),
+        (
+            "provider error without code",
+            None,
+            Some("server_error"),
+            Some("upstream failure"),
+            CallbackCodeOutcome::Failed,
+        ),
+        (
+            "provider error overrides code",
+            Some("auth-code"),
+            Some("server_error"),
+            None,
+            CallbackCodeOutcome::Failed,
+        ),
+        (
+            "empty error overrides code",
+            Some("auth-code"),
+            Some(""),
+            None,
+            CallbackCodeOutcome::Failed,
+        ),
+        (
+            "missing code and error",
+            None,
+            None,
+            None,
+            CallbackCodeOutcome::Failed,
+        ),
+        (
+            "empty code",
+            Some(""),
+            None,
+            None,
+            CallbackCodeOutcome::Failed,
+        ),
+        (
+            "whitespace code",
+            Some(" \t "),
+            None,
+            None,
+            CallbackCodeOutcome::Failed,
+        ),
+    ];
+
+    for (case, code, error, error_description, expected) in cases {
+        assert_eq!(
+            resolve_authorization_code(
+                "oauth2:github",
+                code.map(str::to_string),
+                error,
+                error_description,
+            ),
+            expected,
+            "{case}",
+        );
+    }
+}
+
+#[test]
 fn test_sanitize_next_url() {
     // Setup next url inputs and the sanitized value each one expects
     let cases = [
@@ -2729,6 +3440,73 @@ fn test_sanitize_next_url() {
             expected,
             "{case}"
         );
+    }
+}
+
+#[test]
+fn test_sanitize_oauth2_error_description_for_log() {
+    // Setup error descriptions and the cleaned log string each one expects
+    let long_description = "é".repeat(OAUTH2_ERROR_DESCRIPTION_LOG_MAX_LEN + 25);
+    let truncated_description = "é".repeat(OAUTH2_ERROR_DESCRIPTION_LOG_MAX_LEN);
+    let cases = [
+        ("missing", None, None),
+        ("blank and control chars", Some(" \r\n\t\x1b "), None),
+        (
+            "normal description",
+            Some("The user has denied your application access."),
+            Some("The user has denied your application access."),
+        ),
+        (
+            "newlines and control chars collapsed",
+            Some("Denied\r\nforged\tline\x1b[31m"),
+            Some("Denied forged line [31m"),
+        ),
+        (
+            "truncated on unicode boundary",
+            Some(long_description.as_str()),
+            Some(truncated_description.as_str()),
+        ),
+    ];
+
+    for (case, description, expected) in cases {
+        assert_eq!(
+            sanitize_oauth2_error_description_for_log(description).as_deref(),
+            expected,
+            "{case}",
+        );
+    }
+}
+
+#[test]
+fn test_sanitize_oauth2_error_for_log() {
+    // Setup provider error values and the sanitized log token each one expects
+    let max_len_code = "a".repeat(OAUTH2_ERROR_LOG_MAX_LEN);
+    let overlong_code = "a".repeat(OAUTH2_ERROR_LOG_MAX_LEN + 1);
+    let cases = [
+        ("standard oauth2 code", "server_error", "server_error"),
+        (
+            "standard oidc code",
+            "interaction_required",
+            "interaction_required",
+        ),
+        (
+            "exact max length",
+            max_len_code.as_str(),
+            max_len_code.as_str(),
+        ),
+        ("empty", "", "unknown"),
+        ("newline injection", "server_error\nforged line", "unknown"),
+        (
+            "carriage return injection",
+            "server_error\r\nforged",
+            "unknown",
+        ),
+        ("spaces and punctuation", "bad error!", "unknown"),
+        ("exceeds max length", overlong_code.as_str(), "unknown"),
+    ];
+
+    for (case, error, expected) in cases {
+        assert_eq!(sanitize_oauth2_error_for_log(error), expected, "{case}");
     }
 }
 
@@ -3473,6 +4251,16 @@ fn assert_theme_group_checks_system(body: &str) {
     }
 }
 
+/// Builds an authorization callback response with the given code and CSRF state.
+fn callback_response(code: &str, state: &str) -> OAuth2AuthorizationResponse {
+    OAuth2AuthorizationResponse {
+        code: Some(code.to_string()),
+        error: None,
+        error_description: None,
+        state: Some(oauth2::CsrfToken::new(state.to_string())),
+    }
+}
+
 /// Builds an in-memory callback session holding the expected csrf state, flow provider and pkce verifier.
 async fn callback_session(
     flow_provider: &str,
@@ -3590,6 +4378,42 @@ fn log_in_request(session_id: session::Id, body: &'static str) -> Request<Body> 
         .extensions_mut()
         .insert(ConnectInfo(SocketAddr::from(([203, 0, 113, 7], 40_000))));
     request
+}
+
+/// Returns whether all pending external-auth flow keys have been removed from the session.
+fn pending_auth_flow_cleared(record: &session::Record) -> bool {
+    !record.data.contains_key(OAUTH2_CSRF_STATE_KEY)
+        && !record.data.contains_key(OAUTH2_FLOW_PROVIDER_KEY)
+        && !record.data.contains_key(OAUTH2_PKCE_VERIFIER_KEY)
+        && !record.data.contains_key(OIDC_NONCE_KEY)
+        && !record.data.contains_key(NEXT_URL_KEY)
+}
+
+/// Session record holding a pending GitHub `OAuth2` login flow with a next url.
+fn pending_oauth2_session_record(session_id: session::Id) -> session::Record {
+    session_record_with_values(
+        session_id,
+        &[
+            (OAUTH2_CSRF_STATE_KEY, "state-in-session"),
+            (OAUTH2_FLOW_PROVIDER_KEY, "oauth2:github"),
+            (OAUTH2_PKCE_VERIFIER_KEY, "verifier-in-session"),
+            (NEXT_URL_KEY, "/dashboard"),
+        ],
+    )
+}
+
+/// Session record holding a pending Linux Foundation OIDC login flow with a next url.
+fn pending_oidc_session_record(session_id: session::Id) -> session::Record {
+    session_record_with_values(
+        session_id,
+        &[
+            (OAUTH2_CSRF_STATE_KEY, "state-in-session"),
+            (OAUTH2_FLOW_PROVIDER_KEY, "oidc:linuxfoundation"),
+            (OAUTH2_PKCE_VERIFIER_KEY, "verifier-in-session"),
+            (OIDC_NONCE_KEY, "nonce-in-session"),
+            (NEXT_URL_KEY, "/dashboard"),
+        ],
+    )
 }
 
 /// Returns the value of the query string parameter.

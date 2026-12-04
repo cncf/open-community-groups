@@ -9,7 +9,7 @@ use askama::Template;
 use async_trait::async_trait;
 use axum::{
     Extension, Form,
-    extract::{Path, Query, State},
+    extract::{Path, Query, State, rejection::QueryRejection},
     http::{HeaderMap, StatusCode},
     response::{Html, IntoResponse, Redirect, Response},
 };
@@ -20,7 +20,7 @@ use password_auth::verify_password;
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Deserialize;
 use tower_sessions::Session;
-use tracing::{instrument, warn};
+use tracing::{info, instrument, warn};
 use uuid::Uuid;
 
 use crate::{
@@ -85,11 +85,23 @@ pub(crate) const LOG_IN_URL: &str = "/log-in";
 /// Key used to store the next URL in the session.
 pub(crate) const NEXT_URL_KEY: &str = "next_url";
 
+/// Flash message shown when an external auth provider returns `access_denied`.
+const OAUTH2_ACCESS_DENIED_MESSAGE: &str = "Authorization was cancelled or denied.";
+
 /// Generic flash message shown when `OAuth2` authorization fails.
 const OAUTH2_AUTHORIZATION_FAILED: &str = "OAuth2 authorization failed";
 
 /// Key used to store the `OAuth2` CSRF state in the session.
 pub(crate) const OAUTH2_CSRF_STATE_KEY: &str = "oauth2.csrf_state";
+
+/// `OAuth2` error code returned when the user cancels or denies authorization.
+const OAUTH2_ERROR_ACCESS_DENIED: &str = "access_denied";
+
+/// Maximum length of an `OAuth2`/`OIDC` `error_description` value logged after sanitization.
+const OAUTH2_ERROR_DESCRIPTION_LOG_MAX_LEN: usize = 200;
+
+/// Maximum length of an `OAuth2`/`OIDC` `error` query value logged verbatim.
+const OAUTH2_ERROR_LOG_MAX_LEN: usize = 64;
 
 /// Key used to store the originating provider for the pending login flow.
 const OAUTH2_FLOW_PROVIDER_KEY: &str = "oauth2.flow_provider";
@@ -411,15 +423,18 @@ pub(crate) async fn oauth2_callback(
     session: Session,
     State(db): State<DynDB>,
     Path(provider): Path<OAuth2Provider>,
-    Query(OAuth2AuthorizationResponse { code, state }): Query<OAuth2AuthorizationResponse>,
+    query: Result<Query<OAuth2AuthorizationResponse>, QueryRejection>,
 ) -> Result<impl IntoResponse, HandlerError> {
+    // Fall back to an empty response when callback query deserialization fails
+    let flow_provider = oauth2_flow_provider(&provider);
+    let response = callback_query_or_default(&flow_provider, query);
+
     oauth2_callback_with_auth(
         &mut auth_session,
         session,
         &db,
         provider,
-        code,
-        state,
+        response,
         |message| drop(messages.error(message)),
     )
     .await
@@ -469,15 +484,18 @@ pub(crate) async fn oidc_callback(
     session: Session,
     State(db): State<DynDB>,
     Path(provider): Path<OidcProvider>,
-    Query(OAuth2AuthorizationResponse { code, state }): Query<OAuth2AuthorizationResponse>,
+    query: Result<Query<OAuth2AuthorizationResponse>, QueryRejection>,
 ) -> Result<impl IntoResponse, HandlerError> {
+    // Fall back to an empty response when callback query deserialization fails
+    let flow_provider = oidc_flow_provider(&provider);
+    let response = callback_query_or_default(&flow_provider, query);
+
     oidc_callback_with_auth(
         &mut auth_session,
         session,
         &db,
         provider,
-        code,
-        state,
+        response,
         |message| drop(messages.error(message)),
     )
     .await
@@ -762,6 +780,31 @@ pub(crate) async fn verify_email(
 
 // Auth callback helpers.
 
+/// Outcome of validating external auth callback query parameters after CSRF verification.
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+enum CallbackCodeOutcome {
+    /// Provider returned an authorization code ready for token exchange.
+    Code(String),
+    /// Resource owner or authorization server denied the request (`error=access_denied`).
+    Denied,
+    /// Provider returned another error or omitted the authorization code.
+    Failed,
+}
+
+/// Pending external authentication flow values removed from the session.
+struct PendingAuthFlow {
+    /// CSRF state token generated when starting the flow.
+    csrf_state: Option<oauth2::CsrfToken>,
+    /// Originating provider marker (`oauth2:<provider>` or `oidc:<provider>`).
+    flow_provider: Option<String>,
+    /// Sanitized post-login redirect path, if any.
+    next_url: Option<String>,
+    /// `Oidc` nonce generated when starting an `Oidc` flow.
+    nonce: Option<oidc::Nonce>,
+    /// PKCE code verifier generated when starting the flow.
+    pkce_verifier: Option<oauth2::PkceCodeVerifier>,
+}
+
 #[async_trait]
 trait CallbackAuth {
     async fn authenticate_oauth2(
@@ -821,44 +864,66 @@ impl CallbackAuth for AuthSession {
     }
 }
 
+/// Completes an `OAuth2` callback flow using the given authentication backend.
 async fn oauth2_callback_with_auth<A, F>(
     auth: &mut A,
     session: Session,
     db: &DynDB,
     provider: OAuth2Provider,
-    code: String,
-    state: oauth2::CsrfToken,
+    response: OAuth2AuthorizationResponse,
     on_error: F,
 ) -> Result<Redirect, HandlerError>
 where
     A: CallbackAuth,
     F: FnOnce(String),
 {
-    // Consume all pending external-auth flow keys from the session
-    let (state_in_session, flow_provider, pkce_verifier, _nonce) =
-        consume_pending_auth_flow(&session).await?;
+    let OAuth2AuthorizationResponse {
+        code,
+        error,
+        error_description,
+        state,
+    } = response;
+    let expected_flow_provider = oauth2_flow_provider(&provider);
 
-    // Verify oauth2 csrf state, originating provider and pkce verifier
-    let (Some(state_in_session), Some(flow_provider), Some(pkce_verifier)) =
-        (state_in_session, flow_provider, pkce_verifier)
+    // Consume all pending external-auth flow keys from the session
+    let flow = consume_pending_auth_flow(&session).await?;
+
+    // Verify oauth2 csrf state and originating provider
+    let (Some(state), Some(state_in_session), Some(flow_provider)) =
+        (state, flow.csrf_state, flow.flow_provider)
     else {
         on_error(OAUTH2_AUTHORIZATION_FAILED.to_string());
         return Ok(Redirect::to(LOG_IN_URL));
     };
-    if state_in_session.secret() != state.secret()
-        || flow_provider != oauth2_flow_provider(&provider)
-    {
+    if state_in_session.secret() != state.secret() || flow_provider != expected_flow_provider {
         on_error(OAUTH2_AUTHORIZATION_FAILED.to_string());
         return Ok(Redirect::to(LOG_IN_URL));
     }
 
-    // Get next url from session (if any)
-    let next_url = session
-        .remove::<Option<String>>(NEXT_URL_KEY)
-        .await?
-        .flatten()
-        .and_then(|value| sanitize_next_url(Some(value.as_str())));
-    let log_in_url = get_log_in_url(next_url.as_deref());
+    // Resolve the callback query into an authorization code or redirect back to log in
+    let log_in_url = get_log_in_url(flow.next_url.as_deref());
+    let code = match resolve_authorization_code(
+        &expected_flow_provider,
+        code,
+        error.as_deref(),
+        error_description.as_deref(),
+    ) {
+        CallbackCodeOutcome::Code(code) => code,
+        CallbackCodeOutcome::Denied => {
+            on_error(OAUTH2_ACCESS_DENIED_MESSAGE.to_string());
+            return Ok(Redirect::to(&log_in_url));
+        }
+        CallbackCodeOutcome::Failed => {
+            on_error(OAUTH2_AUTHORIZATION_FAILED.to_string());
+            return Ok(Redirect::to(&log_in_url));
+        }
+    };
+
+    // Verify pkce verifier is present before exchanging the authorization code
+    let Some(pkce_verifier) = flow.pkce_verifier else {
+        on_error(OAUTH2_AUTHORIZATION_FAILED.to_string());
+        return Ok(Redirect::to(&log_in_url));
+    };
 
     // Authenticate user
     let user = match auth.authenticate_oauth2(code, pkce_verifier, provider.clone()).await {
@@ -883,47 +948,70 @@ where
     // Track auth provider in the session
     track_auth_provider(&session, provider.as_ref()).await?;
 
-    let next_url = next_url.as_deref().unwrap_or("/");
+    let next_url = flow.next_url.as_deref().unwrap_or("/");
     Ok(Redirect::to(next_url))
 }
 
+/// Completes an `Oidc` callback flow using the given authentication backend.
 async fn oidc_callback_with_auth<A, F>(
     auth: &mut A,
     session: Session,
     db: &DynDB,
     provider: OidcProvider,
-    code: String,
-    state: oauth2::CsrfToken,
+    response: OAuth2AuthorizationResponse,
     on_error: F,
 ) -> Result<Redirect, HandlerError>
 where
     A: CallbackAuth,
     F: FnOnce(String),
 {
-    // Consume all pending external-auth flow keys from the session
-    let (state_in_session, flow_provider, pkce_verifier, nonce) =
-        consume_pending_auth_flow(&session).await?;
+    let OAuth2AuthorizationResponse {
+        code,
+        error,
+        error_description,
+        state,
+    } = response;
+    let expected_flow_provider = oidc_flow_provider(&provider);
 
-    // Verify oidc csrf state, originating provider, pkce verifier and nonce
-    let (Some(state_in_session), Some(flow_provider), Some(pkce_verifier), Some(nonce)) =
-        (state_in_session, flow_provider, pkce_verifier, nonce)
+    // Consume all pending external-auth flow keys from the session
+    let flow = consume_pending_auth_flow(&session).await?;
+
+    // Verify oidc csrf state and originating provider
+    let (Some(state), Some(state_in_session), Some(flow_provider)) =
+        (state, flow.csrf_state, flow.flow_provider)
     else {
         on_error(OIDC_AUTHORIZATION_FAILED.to_string());
         return Ok(Redirect::to(LOG_IN_URL));
     };
-    if state_in_session.secret() != state.secret() || flow_provider != oidc_flow_provider(&provider)
-    {
+    if state_in_session.secret() != state.secret() || flow_provider != expected_flow_provider {
         on_error(OIDC_AUTHORIZATION_FAILED.to_string());
         return Ok(Redirect::to(LOG_IN_URL));
     }
 
-    // Get next url from session (if any)
-    let next_url = session
-        .remove::<Option<String>>(NEXT_URL_KEY)
-        .await?
-        .flatten()
-        .and_then(|value| sanitize_next_url(Some(value.as_str())));
-    let log_in_url = get_log_in_url(next_url.as_deref());
+    // Resolve the callback query into an authorization code or redirect back to log in
+    let log_in_url = get_log_in_url(flow.next_url.as_deref());
+    let code = match resolve_authorization_code(
+        &expected_flow_provider,
+        code,
+        error.as_deref(),
+        error_description.as_deref(),
+    ) {
+        CallbackCodeOutcome::Code(code) => code,
+        CallbackCodeOutcome::Denied => {
+            on_error(OAUTH2_ACCESS_DENIED_MESSAGE.to_string());
+            return Ok(Redirect::to(&log_in_url));
+        }
+        CallbackCodeOutcome::Failed => {
+            on_error(OIDC_AUTHORIZATION_FAILED.to_string());
+            return Ok(Redirect::to(&log_in_url));
+        }
+    };
+
+    // Verify pkce verifier and nonce are present before exchanging the authorization code
+    let (Some(pkce_verifier), Some(nonce)) = (flow.pkce_verifier, flow.nonce) else {
+        on_error(OIDC_AUTHORIZATION_FAILED.to_string());
+        return Ok(Redirect::to(&log_in_url));
+    };
 
     // Authenticate user
     let user = match auth
@@ -951,7 +1039,7 @@ where
     // Track auth provider in the session
     track_auth_provider(&session, provider.as_ref()).await?;
 
-    let next_url = next_url.as_deref().unwrap_or("/");
+    let next_url = flow.next_url.as_deref().unwrap_or("/");
     Ok(Redirect::to(next_url))
 }
 
@@ -989,13 +1077,17 @@ pub(crate) struct ResetPasswordForm {
 
 // Deserialization helpers.
 
-/// `OAuth2` authorization response containing code and CSRF state.
-#[derive(Debug, Clone, Deserialize)]
-pub struct OAuth2AuthorizationResponse {
+/// `OAuth2` authorization callback query parameters.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub(crate) struct OAuth2AuthorizationResponse {
     /// Authorization code returned by the `OAuth2` provider.
-    code: String,
+    code: Option<String>,
+    /// Error code returned by the `OAuth2` provider when authorization does not succeed.
+    error: Option<String>,
+    /// Provider error description used only for sanitized operational logging.
+    error_description: Option<String>,
     /// CSRF state returned by the `OAuth2` provider.
-    state: oauth2::CsrfToken,
+    state: Option<oauth2::CsrfToken>,
 }
 
 /// Next URL to redirect to after authentication.
@@ -1007,26 +1099,49 @@ pub(crate) struct NextUrl {
 
 // Helpers.
 
+/// Returns extracted callback query parameters, falling back to an empty response on parse error.
+fn callback_query_or_default(
+    flow_provider: &str,
+    query: Result<Query<OAuth2AuthorizationResponse>, QueryRejection>,
+) -> OAuth2AuthorizationResponse {
+    match query {
+        Ok(Query(response)) => response,
+        Err(err) => {
+            warn!(
+                error = %err,
+                flow_provider = flow_provider,
+                "failed to deserialize external auth callback query"
+            );
+            OAuth2AuthorizationResponse::default()
+        }
+    }
+}
+
 /// Removes and returns all pending external-auth flow keys from the session.
-async fn consume_pending_auth_flow(
-    session: &Session,
-) -> Result<
-    (
-        Option<oauth2::CsrfToken>,
-        Option<String>,
-        Option<oauth2::PkceCodeVerifier>,
-        Option<oidc::Nonce>,
-    ),
-    HandlerError,
-> {
+async fn consume_pending_auth_flow(session: &Session) -> Result<PendingAuthFlow, HandlerError> {
+    // Remove security-sensitive flow keys before reading optional navigation state
     let csrf_state = session.remove::<oauth2::CsrfToken>(OAUTH2_CSRF_STATE_KEY).await?;
     let flow_provider = session.remove::<String>(OAUTH2_FLOW_PROVIDER_KEY).await?;
+    let nonce = session.remove::<oidc::Nonce>(OIDC_NONCE_KEY).await?;
     let pkce_verifier = session
         .remove::<oauth2::PkceCodeVerifier>(OAUTH2_PKCE_VERIFIER_KEY)
         .await?;
-    let nonce = session.remove::<oidc::Nonce>(OIDC_NONCE_KEY).await?;
 
-    Ok((csrf_state, flow_provider, pkce_verifier, nonce))
+    // Remove next_url last and ignore non-string values so cleanup cannot fail partway
+    let next_url = session
+        .remove::<serde_json::Value>(NEXT_URL_KEY)
+        .await?
+        .as_ref()
+        .and_then(serde_json::Value::as_str)
+        .and_then(|value| sanitize_next_url(Some(value)));
+
+    Ok(PendingAuthFlow {
+        csrf_state,
+        flow_provider,
+        next_url,
+        nonce,
+        pkce_verifier,
+    })
 }
 
 /// Percent-encode a `next_url` so it can be safely embedded in a query string.
@@ -1109,6 +1224,46 @@ fn oidc_flow_provider(provider: &OidcProvider) -> String {
     format!("oidc:{}", provider.as_ref())
 }
 
+/// Resolves callback query parameters into an authorization code or terminal outcome.
+fn resolve_authorization_code(
+    flow_provider: &str,
+    code: Option<String>,
+    error: Option<&str>,
+    error_description: Option<&str>,
+) -> CallbackCodeOutcome {
+    // Handle explicit provider errors before inspecting any code parameter
+    if let Some(error) = error {
+        let error_description = sanitize_oauth2_error_description_for_log(error_description);
+        if error == OAUTH2_ERROR_ACCESS_DENIED {
+            info!(
+                error_description = error_description.as_deref(),
+                flow_provider = flow_provider,
+                "external auth authorization denied"
+            );
+            return CallbackCodeOutcome::Denied;
+        }
+
+        warn!(
+            error = sanitize_oauth2_error_for_log(error),
+            error_description = error_description.as_deref(),
+            flow_provider = flow_provider,
+            "external auth provider returned authorization error"
+        );
+        return CallbackCodeOutcome::Failed;
+    }
+
+    // Require a non-empty authorization code for token exchange
+    let Some(code) = code.filter(|code| !code.trim().is_empty()) else {
+        warn!(
+            flow_provider = flow_provider,
+            "external auth callback missing authorization code"
+        );
+        return CallbackCodeOutcome::Failed;
+    };
+
+    CallbackCodeOutcome::Code(code)
+}
+
 /// Sanitize a `next_url` value ensuring it points to an in-site path.
 fn sanitize_next_url(next_url: Option<&str>) -> Option<String> {
     // Ignore missing or blank values
@@ -1129,6 +1284,37 @@ fn sanitize_next_url(next_url: Option<&str>) -> Option<String> {
         return None;
     }
     Some(value.to_string())
+}
+
+/// Cleans and bounds a provider `error_description` for single-line operational logs.
+fn sanitize_oauth2_error_description_for_log(description: Option<&str>) -> Option<String> {
+    // Replace control characters with spaces and collapse whitespace runs
+    let cleaned = description?
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    if cleaned.is_empty() {
+        return None;
+    }
+
+    // Truncate at a character boundary so log lines remain bounded
+    Some(cleaned.chars().take(OAUTH2_ERROR_DESCRIPTION_LOG_MAX_LEN).collect())
+}
+
+/// Returns the error code when it matches the bounded ASCII token format, or `"unknown"`.
+fn sanitize_oauth2_error_for_log(error: &str) -> &str {
+    if !error.is_empty()
+        && error.len() <= OAUTH2_ERROR_LOG_MAX_LEN
+        && error.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    {
+        error
+    } else {
+        "unknown"
+    }
 }
 
 /// Stores the authentication provider used for the current login.
