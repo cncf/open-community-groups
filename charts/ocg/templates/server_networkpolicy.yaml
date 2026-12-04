@@ -1,0 +1,3 @@
+{{- if .Values.server.networkPolicy.enabled -}}
+{{- include "chart.networkPolicy" (dict "component" "server" "config" .Values.server.networkPolicy "metrics" .Values.server.metrics.enabled "context" $) }}
+{{- end }}

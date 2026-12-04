@@ -4,7 +4,7 @@ description: Open Community Groups
 type: application
 version: 0.1.1-1
 appVersion: 0.1.0
-kubeVersion: ">= 1.19.0-0"
+kubeVersion: ">= 1.23.0-0"
 keywords:
   - cncf
   - community

@@ -805,7 +805,7 @@ async fn test_log_in_rejects_exhausted_failures_with_the_page_for_browser_forms(
 
     // Check the uncacheable page is returned without writing the session
     assert_eq!(parts.status, StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(parts.headers.get(RETRY_AFTER).unwrap(), "3600");
+    assert_retry_after_rounds_to_one_hour(&parts.headers);
     assert_eq!(
         parts.headers.get(CACHE_CONTROL).unwrap(),
         CACHE_CONTROL_NO_STORE
@@ -853,7 +853,7 @@ async fn test_log_in_rejects_exhausted_failures_without_authenticating() {
 
     // Check the plain-text rejection is returned
     assert_eq!(parts.status, StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(parts.headers.get(RETRY_AFTER).unwrap(), "3600");
+    assert_retry_after_rounds_to_one_hour(&parts.headers);
     assert_eq!(
         parts.headers.get(CACHE_CONTROL).unwrap(),
         CACHE_CONTROL_NO_STORE
@@ -918,7 +918,7 @@ async fn test_log_in_rejects_second_failure_with_burst_of_one() {
 
     // Check the second failure is rejected
     assert_eq!(second_parts.status, StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(second_parts.headers.get(RETRY_AFTER).unwrap(), "3600");
+    assert_retry_after_rounds_to_one_hour(&second_parts.headers);
     assert_eq!(
         second_bytes,
         "Too many requests from your network. Please wait 60 minutes and try again."
@@ -4234,6 +4234,15 @@ fn session_record_with_values(session_id: session::Id, values: &[(&str, &str)]) 
         session_record.data.insert((*key).to_string(), json!(value));
     }
     session_record
+}
+
+/// Asserts the `Retry-After` header falls in the last minute of the one hour
+/// failed log in period. The limiter runs on the real clock, so the wait
+/// shrinks by the time elapsed between spending the budget and the rejection.
+fn assert_retry_after_rounds_to_one_hour(headers: &HeaderMap) {
+    let retry_after = headers.get(RETRY_AFTER).unwrap().to_str().unwrap();
+    let retry_after_secs: u64 = retry_after.parse().unwrap();
+    assert!((3541..=3600).contains(&retry_after_secs), "{retry_after}");
 }
 
 /// Asserts the menu renders the color theme group with only System checked.

@@ -37,6 +37,7 @@ jobs:
         with:
           filters: |
             charts:
+              - '.github/actions/install-kubeconform/**'
               - '.github/scripts/helm-ci-values.yaml'
               - '.github/scripts/lint-helm.sh'
               - '.github/workflows/ci.yml'
@@ -263,7 +264,9 @@ jobs:
         with:
           checksum-policy: required
           version: v3.22.1
-      - name: Run Helm lint and template checks
+      - name: Install kubeconform
+        uses: ./.github/actions/install-kubeconform
+      - name: Run Helm lint, template, and schema checks
         run: bash .github/scripts/lint-helm.sh
 
   lint-markdown-files:

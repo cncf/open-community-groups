@@ -1,0 +1,30 @@
+{{- $serviceMonitor := .Values.server.metrics.serviceMonitor }}
+{{- if $serviceMonitor.enabled -}}
+{{- if not .Values.server.metrics.enabled }}
+{{- fail "server.metrics.serviceMonitor.enabled requires server.metrics.enabled" }}
+{{- end }}
+{{- /* Merge user labels (used by Prometheus selectors) under the chart labels, which take precedence */}}
+{{- $labels := include "chart.labels" . | fromYaml }}
+{{- $_ := set $labels "app.kubernetes.io/component" "server-metrics" }}
+{{- $labels = merge $labels (deepCopy ($serviceMonitor.labels | default dict)) }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "chart.resourceNamePrefix" . }}server
+  labels:
+    {{- toYaml $labels | nindent 4 }}
+spec:
+  endpoints:
+    - port: metrics
+      path: /metrics
+      {{- with $serviceMonitor.interval }}
+      interval: {{ . }}
+      {{- end }}
+      {{- with $serviceMonitor.scrapeTimeout }}
+      scrapeTimeout: {{ . }}
+      {{- end }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: server-metrics
+      {{- include "chart.selectorLabels" . | nindent 6 }}
+{{- end }}
