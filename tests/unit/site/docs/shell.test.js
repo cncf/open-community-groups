@@ -6,7 +6,9 @@ import {
   resetDeploymentReloadState,
   setDeploymentReloadHandler,
 } from "/static/js/common/deployment-version.js";
+import { SCRIPT_HANDLES_ERROR_DATASET_KEY } from "/static/js/common/dom.js";
 import { PHONE_MEDIA_QUERY } from "/static/js/common/phone-viewport.js";
+import { initializeScriptErrorHandling } from "/static/js/common/script-errors.js";
 import { setDocsReloadHandler } from "/static/js/site/docs/interactions.js";
 import {
   createDeferred,
@@ -19,6 +21,7 @@ import {
   setLocationPath,
   trackAddedEventListeners,
 } from "/tests/unit/test-utils/dom.js";
+import { mockSwal } from "/tests/unit/test-utils/globals.js";
 import { dispatchHtmxAfterSwap } from "/tests/unit/test-utils/htmx.js";
 import { stubMatchMedia } from "/tests/unit/test-utils/media.js";
 import { mockFetch } from "/tests/unit/test-utils/network.js";
@@ -43,7 +46,6 @@ describe("site docs shell", () => {
   const docsHeadSelector = [
     DOCS_STYLE_SELECTOR,
     'script[src="/static/vendor/js/docsify.v4.13.1.min.js"]',
-    'script[src="/static/vendor/js/docsify-copy-code.v3.0.2.min.js"]',
   ].join(", ");
 
   // Clean up docs head state.
@@ -159,6 +161,58 @@ describe("site docs shell", () => {
     ).to.equal(
       "We could not load the documentation. Please refresh and try again.",
     );
+  });
+
+  it("suppresses the global script-load alert when the Docsify script fails to load", async () => {
+    // Render the docs shell with working style fetches so execution reaches loadScriptOnce(docsify).
+    document.body.innerHTML = `
+      <div class="ocg-docs-root">
+        <div id="ocg-docs-app"></div>
+      </div>
+    `;
+    fetchMock.setImpl(async () => ({
+      ok: true,
+      status: 200,
+      async text() {
+        return "";
+      },
+    }));
+    const swal = mockSwal();
+    const cleanupScriptErrors = initializeScriptErrorHandling(document);
+    let docsifyScript = null;
+    document.head.appendChild = (node) => {
+      const result = originalAppendChild(node);
+      if (
+        node instanceof HTMLScriptElement &&
+        node.src.includes("docsify.v4.13.1.min.js")
+      ) {
+        docsifyScript = node;
+        queueMicrotask(() => node.dispatchEvent(new Event("error")));
+      } else {
+        scheduleScriptLoad(node);
+      }
+      return result;
+    };
+
+    try {
+      await importDocsShell();
+      await waitForMicrotask();
+      await waitForMicrotask();
+      await waitForAnimationFrames(2);
+
+      // Docsify was appended with the opt-out marker, rendered the inline alert, and fired no Swal.
+      expect(docsifyScript).to.not.equal(null);
+      expect(docsifyScript.dataset[SCRIPT_HANDLES_ERROR_DATASET_KEY]).to.equal("true");
+      expect(
+        document.querySelector("#ocg-docs-app [role='alert']")?.textContent,
+      ).to.equal(
+        "We could not load the documentation. Please refresh and try again.",
+      );
+      expect(swal.calls).to.have.length(0);
+    } finally {
+      cleanupScriptErrors();
+      swal.restore();
+    }
   });
 
   it("loads cached docs styles from an older deployment without reloading the page", async () => {
@@ -358,7 +412,7 @@ describe("site docs shell", () => {
     await waitForAnimationFrames(3);
 
     // Confirm the docs assets were injected into the document head.
-    expect(document.head.querySelectorAll(docsHeadSelector).length).to.equal(5);
+    expect(document.head.querySelectorAll(docsHeadSelector).length).to.equal(4);
     expect(document.getElementById("ocg-docs-shell-style")?.tagName).to.equal("STYLE");
 
     // Run the docs head cleanup helper.
@@ -862,7 +916,7 @@ describe("site docs shell", () => {
     await waitForAnimationFrames(3);
 
     // Verify cleans up and remounts docs lifecycle on swap and page events.
-    expect(document.head.querySelectorAll(docsHeadSelector).length).to.equal(5);
+    expect(document.head.querySelectorAll(docsHeadSelector).length).to.equal(4);
 
     // Render the DOM fixture for cleaning up and remounts docs lifecycle on swap.
     document.body.innerHTML = "";
@@ -884,7 +938,7 @@ describe("site docs shell", () => {
     await waitForAnimationFrames(3);
 
     // Verify cleans up and remounts docs lifecycle on swap and page events.
-    expect(document.head.querySelectorAll(docsHeadSelector).length).to.equal(5);
+    expect(document.head.querySelectorAll(docsHeadSelector).length).to.equal(4);
     expect(window.$docsify?.basePath).to.equal("/static/docs/");
     expect(
       document.getElementById("remounted-link")?.getAttribute("hx-boost"),

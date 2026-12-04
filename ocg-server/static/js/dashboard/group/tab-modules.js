@@ -1,8 +1,15 @@
+import {
+  isDeploymentReloadRequested,
+  isForcedDeploymentRefresh,
+} from "/static/js/common/deployment-version.js";
 import { initializeOnReady } from "/static/js/common/dom.js";
+import { beginPendingNavigation } from "/static/js/common/refresh-body.js";
+import { reportScriptLoadError } from "/static/js/common/script-errors.js";
 
 const DASHBOARD_SPINNER_SELECTOR = "#dashboard-spinner";
 const GROUP_DASHBOARD_PREFIX = "/dashboard/group";
 const GROUP_DASHBOARD_SCOPE_SELECTOR = "[data-ocg-selected-group-id]";
+const HTMX_SYNC_SELECTOR = "[hx-sync], [data-hx-sync]";
 
 // Maps group dashboard module group keys to lazy dynamic import loaders.
 // Each loader uses literal paths so build.rs rewrites them to hashed asset URLs.
@@ -126,12 +133,34 @@ export const initializeGroupDashboardTabModules = (
 
   initializedTargets.add(eventTarget);
   const pendingNavigations = new Map();
+  const pendingFailureCleanups = new Set();
   const retriedElements = new WeakSet();
 
-  const warmGroup = (groupKey) => {
-    if (groupKey && !loaded.has(groupKey)) {
-      void runGroupLoader(loadGroup, groupKey, loaded).catch(() => {});
+  const warmGroup = (groupKey, { requestElement = null, reportError = false } = {}) => {
+    if (!groupKey || loaded.has(groupKey)) {
+      return;
     }
+
+    const requestTracker =
+      reportError && requestElement instanceof EventTarget
+        ? trackRequestLifecycle(requestElement, pendingFailureCleanups)
+        : null;
+
+    void runGroupLoader(loadGroup, groupKey, loaded)
+      .then(() => {
+        requestTracker?.cleanup();
+      })
+      .catch((error) => {
+        console.error(`Failed to preload group dashboard module group "${groupKey}":`, error);
+        if (!reportError) {
+          return;
+        }
+        if (requestTracker) {
+          requestTracker.reportOnSettle(groupKey, loaded);
+        } else {
+          reportScriptLoadError();
+        }
+      });
   };
 
   const handleConfirm = (event) => {
@@ -165,7 +194,7 @@ export const initializeGroupDashboardTabModules = (
     // Never cancel programmatic `htmx.ajax()` calls whose callers await the returned
     // promise; start preloading in parallel instead.
     if (detail.etc?.returnPromise) {
-      warmGroup(groupKey);
+      warmGroup(groupKey, { requestElement, reportError: true });
       return;
     }
 
@@ -179,52 +208,83 @@ export const initializeGroupDashboardTabModules = (
     }
 
     event.preventDefault();
+    // Abort any in-flight request synced with replace so an older tab XHR cannot
+    // swap and detach this link while the newer tab's module preloads.
+    abortReplacedSyncTarget(requestElement);
     const token = Symbol(groupKey);
-    pendingNavigations.set(token, target);
+    const releasePendingNavigation = beginPendingNavigation(detail.path, target);
+    pendingNavigations.set(token, { release: releasePendingNavigation, target });
     syncDashboardSpinner(pendingNavigations.size);
 
+    let preloadFailed = false;
     runGroupLoader(loadGroup, groupKey, loaded)
       .catch((error) => {
-        // Proceed with the swap even on preload failure so the partial's script tag can retry.
+        // Proceed with the swap even on preload failure so a deployment refresh can
+        // reload the page or the partial's script tags can retry.
+        preloadFailed = true;
         console.error(`Failed to preload group dashboard module group "${groupKey}":`, error);
       })
       .finally(() => {
-        if (!pendingNavigations.has(token)) {
+        const pendingEntry = pendingNavigations.get(token);
+        if (!pendingEntry) {
           return;
         }
         pendingNavigations.delete(token);
         syncDashboardSpinner(pendingNavigations.size);
-        if (requestElement instanceof Node && !requestElement.isConnected) {
-          return;
-        }
-
-        // Re-run `htmx:confirm` guards (such as unsaved-survey prompts) because HTMX's
-        // `issueRequest()` skips `htmx:confirm`, and the form may have become dirty during preload.
-        if (requestElement instanceof Element) {
-          retriedElements.add(requestElement);
-          let allowed = true;
-          try {
-            const reconfirmEvent = new CustomEvent("htmx:confirm", {
-              bubbles: true,
-              cancelable: true,
-              detail,
-            });
-            allowed = requestElement.dispatchEvent(reconfirmEvent);
-          } finally {
-            retriedElements.delete(requestElement);
-          }
-          if (!allowed) {
+        try {
+          if (requestElement instanceof Node && !requestElement.isConnected) {
             return;
           }
+
+          // Re-run `htmx:confirm` guards (such as unsaved-survey prompts) because HTMX's
+          // `issueRequest()` skips `htmx:confirm`, and the form may have become dirty during preload.
+          if (requestElement instanceof Element) {
+            retriedElements.add(requestElement);
+            let allowed = true;
+            try {
+              const reconfirmEvent = new CustomEvent("htmx:confirm", {
+                bubbles: true,
+                cancelable: true,
+                detail,
+              });
+              allowed = requestElement.dispatchEvent(reconfirmEvent);
+            } finally {
+              retriedElements.delete(requestElement);
+            }
+            if (!allowed) {
+              return;
+            }
+          }
+
+          if (preloadFailed) {
+            const tracker =
+              requestElement instanceof EventTarget
+                ? trackRequestLifecycle(requestElement, pendingFailureCleanups)
+                : null;
+            if (tracker) {
+              tracker.reportOnSettle(groupKey, loaded);
+            } else {
+              reportScriptLoadError();
+            }
+          }
+          detail.issueRequest(true);
+        } finally {
+          pendingEntry.release();
         }
-        detail.issueRequest(true);
       });
   };
 
   eventTarget.addEventListener("htmx:confirm", handleConfirm);
   return () => {
     eventTarget.removeEventListener("htmx:confirm", handleConfirm);
+    for (const pendingEntry of pendingNavigations.values()) {
+      pendingEntry.release();
+    }
     pendingNavigations.clear();
+    for (const cleanupFailure of pendingFailureCleanups) {
+      cleanupFailure();
+    }
+    pendingFailureCleanups.clear();
     syncDashboardSpinner(0);
     initializedTargets.delete(eventTarget);
   };
@@ -301,11 +361,47 @@ export const resolveGroupDashboardModuleGroup = (path) => {
 };
 
 /**
+ * Aborts an in-flight HTMX request on the element targeted by a `replace` hx-sync rule.
+ * Supports `this`, `closest <selector>`, and plain CSS selector targets (the forms used
+ * across OCG templates); other extended HTMX selectors are ignored.
+ * @param {EventTarget|null|undefined} requestElement - Element initiating the navigation.
+ * @returns {void}
+ */
+const abortReplacedSyncTarget = (requestElement) => {
+  if (!(requestElement instanceof Element)) {
+    return;
+  }
+
+  const syncOwner = requestElement.closest(HTMX_SYNC_SELECTOR);
+  const syncValue = (syncOwner?.getAttribute("hx-sync") || syncOwner?.dataset.hxSync || "").trim();
+  if (!syncValue) {
+    return;
+  }
+
+  const [selectorPart, strategyPart] = syncValue.split(":");
+  if ((strategyPart || "drop").trim() !== "replace") {
+    return;
+  }
+
+  const selector = selectorPart.trim();
+  let syncTarget = null;
+  if (selector === "this") {
+    syncTarget = syncOwner;
+  } else if (selector.startsWith("closest ")) {
+    syncTarget = requestElement.closest(selector.slice("closest ".length).trim());
+  } else if (selector) {
+    syncTarget = requestElement.ownerDocument.querySelector(selector);
+  }
+
+  syncTarget?.dispatchEvent(new CustomEvent("htmx:abort", { bubbles: true, detail: { elt: syncTarget } }));
+};
+
+/**
  * Cancels pending preloads whose target equals or sits inside the incoming navigation target.
  * Inner background refreshes (for example `#dashboard-content`) never cancel an outer
  * `#dashboard-layout` tab click.
- * @param {Map<symbol, Element|null>} pendingNavigations Active pending navigations.
- * @param {Element|null} target Target element of the incoming navigation.
+ * @param {Map<symbol, { release: () => void, target: Element|null }>} pendingNavigations - Active pending navigations.
+ * @param {Element|null} target - Target element of the incoming navigation.
  * @returns {boolean} True when at least one pending preload was cancelled.
  */
 const cancelSupersededNavigations = (pendingNavigations, target) => {
@@ -314,9 +410,10 @@ const cancelSupersededNavigations = (pendingNavigations, target) => {
   }
 
   let cancelled = false;
-  for (const [pendingToken, pendingTarget] of pendingNavigations.entries()) {
-    if (pendingTarget && (pendingTarget === target || target.contains(pendingTarget))) {
+  for (const [pendingToken, pendingEntry] of pendingNavigations.entries()) {
+    if (pendingEntry.target && (pendingEntry.target === target || target.contains(pendingEntry.target))) {
       pendingNavigations.delete(pendingToken);
+      pendingEntry.release();
       cancelled = true;
     }
   }
@@ -356,6 +453,128 @@ const syncDashboardSpinner = (count) => {
   } else {
     spinner.removeAttribute(PRELOADING_ATTRIBUTE);
   }
+};
+
+/**
+ * Tracks an HTMX request's lifecycle so preload failures are surfaced only after
+ * the request settles without being aborted, canceled before send, or superseded
+ * by a deployment reload.
+ * @param {EventTarget} requestElement - Element issuing the HTMX request.
+ * @param {Set<() => void>} cleanups - Registry of active cleanup callbacks.
+ * @returns {{ cleanup: () => void, reportOnSettle: (groupKey: string, loaded: Set<string>) => void }} Tracker handles.
+ */
+const trackRequestLifecycle = (requestElement, cleanups) => {
+  let aborted = false;
+  let canceled = false;
+  let settled = false;
+  let settledXhr = null;
+  let trackedXhr = null;
+  let pendingReport = null;
+
+  const isOwnedEvent = (event) => {
+    if (event.target !== requestElement) {
+      return false;
+    }
+    const eventElement = event.detail?.elt;
+    if (eventElement && eventElement !== requestElement) {
+      return false;
+    }
+    const eventXhr = event.detail?.xhr;
+    if (trackedXhr && eventXhr && eventXhr !== trackedXhr) {
+      return false;
+    }
+    return true;
+  };
+
+  const cleanup = () => {
+    requestElement.removeEventListener("htmx:configRequest", handleCancelable);
+    requestElement.removeEventListener("htmx:beforeRequest", handleBeforeRequest);
+    requestElement.removeEventListener("htmx:sendAbort", handleAbort);
+    requestElement.removeEventListener("htmx:afterRequest", handleAfterRequest);
+    cleanups.delete(cleanup);
+  };
+
+  const evaluateReport = () => {
+    if (!pendingReport || !settled) {
+      return;
+    }
+    const { groupKey, loaded } = pendingReport;
+    pendingReport = null;
+    cleanup();
+    if (
+      aborted ||
+      canceled ||
+      loaded.has(groupKey) ||
+      isDeploymentReloadRequested() ||
+      isForcedDeploymentRefresh(settledXhr)
+    ) {
+      return;
+    }
+    reportScriptLoadError();
+  };
+
+  const handleCancelable = (cancelEvent) => {
+    if (!isOwnedEvent(cancelEvent)) {
+      return;
+    }
+    queueMicrotask(() => {
+      if (cancelEvent.defaultPrevented && !settled) {
+        canceled = true;
+        cleanup();
+      }
+    });
+  };
+
+  const handleBeforeRequest = (beforeEvent) => {
+    if (!isOwnedEvent(beforeEvent)) {
+      return;
+    }
+    if (!trackedXhr && beforeEvent.detail?.xhr) {
+      trackedXhr = beforeEvent.detail.xhr;
+    }
+    handleCancelable(beforeEvent);
+  };
+
+  const handleAbort = (abortEvent) => {
+    if (!isOwnedEvent(abortEvent)) {
+      return;
+    }
+    aborted = true;
+  };
+
+  const handleAfterRequest = (afterEvent) => {
+    if (!isOwnedEvent(afterEvent)) {
+      return;
+    }
+    settledXhr = afterEvent.detail?.xhr ?? null;
+    queueMicrotask(() => {
+      settled = true;
+      if (pendingReport) {
+        evaluateReport();
+      } else {
+        cleanup();
+      }
+    });
+  };
+
+  cleanups.add(cleanup);
+  requestElement.addEventListener("htmx:configRequest", handleCancelable);
+  requestElement.addEventListener("htmx:beforeRequest", handleBeforeRequest);
+  requestElement.addEventListener("htmx:sendAbort", handleAbort);
+  requestElement.addEventListener("htmx:afterRequest", handleAfterRequest);
+
+  return {
+    cleanup,
+    reportOnSettle: (groupKey, loaded) => {
+      if (canceled) {
+        return;
+      }
+      pendingReport = { groupKey, loaded };
+      if (settled) {
+        evaluateReport();
+      }
+    },
+  };
 };
 
 initializeOnReady(() => initializeGroupDashboardTabModules(window));

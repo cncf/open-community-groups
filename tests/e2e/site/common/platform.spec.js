@@ -294,7 +294,7 @@ test.describe("site platform request contracts", () => {
       expect(await pageCsp.read(), "/explore calendar popover").toEqual([]);
     });
 
-    // Visit /docs so Docsify, copy-code, and scoped styles render under CSP.
+    // Visit /docs so Docsify and scoped styles render under CSP.
     await test.step("/docs shell", async () => {
       await navigateToPath(page, "/docs");
       await expect(page.locator(".ocg-docs-root .sidebar-nav")).toBeVisible({ timeout: 15000 });

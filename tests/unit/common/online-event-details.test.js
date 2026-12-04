@@ -612,6 +612,101 @@ describe("online-event-details", () => {
     expect(text).to.not.include("Automatic retries have stopped.");
   });
 
+  it("does not warn about deleting an automatic meeting after switching from a saved manual link to automatic and back", async () => {
+    // Create the capacity fixture required to switch from manual to automatic mode.
+    const capacity = document.createElement("input");
+    capacity.id = "capacity";
+    capacity.value = "50";
+    document.body.append(capacity);
+    const swal = mockSwal();
+
+    try {
+      const element = await mountLitComponent("online-event-details", {
+        endsAt: "2030-05-10T12:00",
+        kind: "virtual",
+        meetingJoinUrl: "https://example.com/manual-room",
+        meetingMaxParticipants: { zoom: 100 },
+        startsAt: "2030-05-10T10:00",
+      });
+
+      // Switch to automatic and verify the old manual join URL is not displayed as a provider link.
+      await element._handleModeChange({
+        preventDefault() {},
+        target: { value: "automatic" },
+      });
+      await element.updateComplete;
+      expect(element._mode).to.equal("automatic");
+      expect(element.textContent).to.not.include("https://example.com/manual-room");
+
+      // Switch immediately back to manual without saving and verify no deletion warning appears.
+      await element._handleModeChange({
+        preventDefault() {},
+        target: { value: "manual" },
+      });
+      expect(element._mode).to.equal("manual");
+      expect(swal.calls).to.have.length(0);
+    } finally {
+      capacity.remove();
+      swal.restore();
+    }
+  });
+
+  it("does not warn about deleting a meeting when meetingInSync is true without join URL or password", async () => {
+    // Render a failed or draft automatic meeting that has no provider meeting details yet.
+    const swal = mockSwal();
+
+    try {
+      const element = await mountLitComponentWithAttributes("online-event-details", {
+        attributes: {
+          "meeting-error": "The meeting provider is currently unavailable.",
+          "meeting-in-sync": "true",
+          "meeting-requested": "true",
+        },
+      });
+
+      // Switching to manual succeeds without claiming an existing meeting will be deleted.
+      await element._handleModeChange({
+        preventDefault() {},
+        target: { value: "manual" },
+      });
+
+      expect(element._mode).to.equal("manual");
+      expect(swal.calls).to.have.length(0);
+    } finally {
+      swal.restore();
+    }
+  });
+
+  it("confirms deleting an existing meeting when a provider password is present without a join URL", async () => {
+    // Render an automatic meeting that only has a provider password stored.
+    const swal = mockSwal();
+    swal.setNextResult({ isConfirmed: false });
+
+    try {
+      const element = await mountLitComponentWithAttributes("online-event-details", {
+        attributes: {
+          "meeting-password": "secret-pass",
+          "meeting-requested": "true",
+        },
+      });
+
+      // Switching to manual asks for deletion confirmation and stays automatic on cancel.
+      await element._handleModeChange({
+        preventDefault() {},
+        target: { value: "manual" },
+      });
+
+      expect(element._mode).to.equal("automatic");
+      expect(swal.calls).to.have.length(1);
+      expect(swal.calls[0]).to.include({
+        icon: "warning",
+        text: "Switching to manual mode will delete the automatically created meeting. This action cannot be undone. Do you want to continue?",
+      });
+    } finally {
+      swal.restore();
+    }
+  });
+
   it("still confirms deleting an existing meeting when switching to manual after a retry", async () => {
     const originalFetch = window.fetch;
     const swal = mockSwal();
@@ -921,5 +1016,125 @@ describe("online-event-details", () => {
       meeting_requested: true,
       meeting_provider_id: "zoom",
     });
+  });
+
+  it("resyncs mode radios after canceling mode-switch confirmations so clicking again prompts again", async () => {
+    const capacity = document.createElement("input");
+    capacity.id = "capacity";
+    capacity.value = "50";
+    document.body.append(capacity);
+    const swal = mockSwal();
+
+    try {
+      // Case 1: Delete existing automatic meeting -> "No, keep automatic".
+      const existingAutomatic = await mountLitComponent("online-event-details", {
+        endsAt: "2030-05-10T12:00",
+        kind: "virtual",
+        meetingInSync: true,
+        meetingJoinUrl: "https://zoom.us/j/existing",
+        meetingMaxParticipants: { zoom: 100 },
+        meetingProviderId: "zoom",
+        meetingRequested: true,
+        startsAt: "2030-05-10T10:00",
+      });
+      const manualRadio1 = existingAutomatic.renderRoot.querySelector('input[type="radio"][value="manual"]');
+      const autoRadio1 = existingAutomatic.renderRoot.querySelector('input[type="radio"][value="automatic"]');
+
+      swal.setNextResult({ isConfirmed: false });
+      manualRadio1.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await existingAutomatic.updateComplete;
+      expect(existingAutomatic._mode).to.equal("automatic");
+      expect(manualRadio1.checked).to.equal(false);
+      expect(autoRadio1.checked).to.equal(true);
+      expect(swal.calls).to.have.length(1);
+      expect(swal.calls[0]).to.include({ cancelButtonText: "No, keep automatic" });
+
+      // Clicking manual a second time fires change and shows the confirmation dialog again.
+      swal.setNextResult({ isConfirmed: false });
+      manualRadio1.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await existingAutomatic.updateComplete;
+      expect(swal.calls).to.have.length(2);
+      expect(swal.calls[1]).to.include({ cancelButtonText: "No, keep automatic" });
+      expect(manualRadio1.checked).to.equal(false);
+
+      // Case 2: Disable automatic settings with hosts -> "No, keep settings".
+      swal.calls.length = 0;
+      const automaticWithHosts = await mountLitComponent("online-event-details", {
+        endsAt: "2030-05-10T12:00",
+        kind: "virtual",
+        meetingHosts: ["host@example.com"],
+        meetingMaxParticipants: { zoom: 100 },
+        meetingProviderId: "zoom",
+        meetingRequested: true,
+        startsAt: "2030-05-10T10:00",
+      });
+      const manualRadio2 = automaticWithHosts.renderRoot.querySelector('input[type="radio"][value="manual"]');
+
+      swal.setNextResult({ isConfirmed: false });
+      manualRadio2.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await automaticWithHosts.updateComplete;
+      expect(manualRadio2.checked).to.equal(false);
+      expect(swal.calls).to.have.length(1);
+      expect(swal.calls[0]).to.include({ cancelButtonText: "No, keep settings" });
+
+      swal.setNextResult({ isConfirmed: false });
+      manualRadio2.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await automaticWithHosts.updateComplete;
+      expect(swal.calls).to.have.length(2);
+      expect(swal.calls[1]).to.include({ cancelButtonText: "No, keep settings" });
+      expect(manualRadio2.checked).to.equal(false);
+
+      // Case 3: Switch from manual to automatic when meetingInSync is true -> "No, keep manual".
+      swal.calls.length = 0;
+      const manualWithSyncedMeeting = await mountLitComponent("online-event-details", {
+        endsAt: "2030-05-10T12:00",
+        kind: "virtual",
+        meetingInSync: true,
+        meetingMaxParticipants: { zoom: 100 },
+        meetingProviderId: "zoom",
+        meetingRequested: false,
+        startsAt: "2030-05-10T10:00",
+      });
+      manualWithSyncedMeeting._mode = "manual";
+      await manualWithSyncedMeeting.updateComplete;
+      const autoRadio3 = manualWithSyncedMeeting.renderRoot.querySelector(
+        'input[type="radio"][value="automatic"]',
+      );
+
+      swal.setNextResult({ isConfirmed: false });
+      autoRadio3.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await manualWithSyncedMeeting.updateComplete;
+      expect(autoRadio3.checked).to.equal(false);
+      expect(swal.calls).to.have.length(1);
+      expect(swal.calls[0]).to.include({ cancelButtonText: "No, keep manual" });
+
+      swal.setNextResult({ isConfirmed: false });
+      autoRadio3.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await manualWithSyncedMeeting.updateComplete;
+      expect(swal.calls).to.have.length(2);
+      expect(swal.calls[1]).to.include({ cancelButtonText: "No, keep manual" });
+      expect(autoRadio3.checked).to.equal(false);
+    } finally {
+      capacity.remove();
+      swal.restore();
+    }
+  });
+
+  it("positions mode option labels so focusing a hidden radio cannot scroll an outer container", async () => {
+    const element = await mountLitComponent("online-event-details", { kind: "virtual" });
+
+    const radios = element.renderRoot.querySelectorAll('input[type="radio"].sr-only');
+    expect(radios).to.have.length(2);
+    for (const radio of radios) {
+      const label = radio.closest("label");
+      expect(label).to.exist;
+      expect(label.classList.contains("relative")).to.equal(true);
+    }
   });
 });

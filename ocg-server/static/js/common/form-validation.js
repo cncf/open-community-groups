@@ -24,6 +24,36 @@ const GROUP_PRETTY_SLUG_PATTERN = /^(?!.*--)[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?
 const GROUP_PRETTY_SLUG_MESSAGE =
   "Use lowercase ASCII letters, numbers, and single hyphens only. Start and end with a letter or number.";
 const GROUP_PRETTY_SLUG_UNCHANGED_MESSAGE = "Pretty URL slug must be different from the generated slug.";
+// OCG custom elements that own submitted form data; allowlisted so third-party browser
+// extension tags (such as Grammarly or LanguageTool overlays) never block submission.
+const REQUIRED_FORM_COMPONENT_TAGS = [
+  "cohosts-selector",
+  "discount-codes-editor",
+  "gallery-field",
+  "image-field",
+  "key-value-inputs",
+  "label-selector",
+  "labels-editor",
+  "location-search-field",
+  "markdown-editor",
+  "multi-select",
+  "multiple-inputs",
+  "online-event-details",
+  "questions-editor",
+  "session-speakers-table",
+  "sessions-section",
+  "speakers-selector",
+  "sponsors-section",
+  "ticket-types-editor",
+  "timezone-selector",
+  "user-search-field",
+  "user-search-selector",
+];
+const SCRIPT_LOAD_ERROR_EVENT = "ocg:script-load-error";
+const SCRIPT_LOAD_ERROR_MESSAGE = "Part of this page didn't load. Please reload.";
+const UNLOADED_FORM_COMPONENT_SELECTOR = REQUIRED_FORM_COMPONENT_TAGS.map(
+  (tag) => `${tag}:not(:defined):not([data-optional-form-component])`,
+).join(", ");
 
 // -----------------------------------------------------------------------------
 // Helper Functions
@@ -184,6 +214,27 @@ const handleInvalidEvent = (event) => {
 // -----------------------------------------------------------------------------
 
 /**
+ * Returns the whitespace error for a required text control, or null when valid or excluded.
+ * Shared so multi-tab validators (like event pages) match form-validation's whitespace rule.
+ * @param {HTMLElement|null|undefined} field - Form control to inspect.
+ * @returns {string|null} Validation message when blank/whitespace-only, or null otherwise.
+ */
+export const getBlankRequiredFieldError = (field) => {
+  if (
+    !(field instanceof HTMLElement) ||
+    !field.matches(FIELD_SELECTOR) ||
+    field instanceof HTMLSelectElement ||
+    !field.required ||
+    field.disabled ||
+    ("willValidate" in field && !field.willValidate)
+  ) {
+    return null;
+  }
+
+  return trimmedNonEmpty(field.value);
+};
+
+/**
  * Validates a required field is not empty or whitespace-only.
  * Also trims non-password fields on success.
  * @param {HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement} field - The form field
@@ -192,13 +243,11 @@ const handleInvalidEvent = (event) => {
 const validateRequiredField = (field) => {
   field.setCustomValidity("");
 
-  if (!(field instanceof HTMLSelectElement)) {
-    const error = trimmedNonEmpty(field.value);
-    if (error) {
-      field.setCustomValidity(error);
-      field.reportValidity();
-      return false;
-    }
+  const error = getBlankRequiredFieldError(field);
+  if (error) {
+    field.setCustomValidity(error);
+    field.reportValidity();
+    return false;
   }
 
   if (!isPasswordField(field)) {
@@ -331,11 +380,60 @@ const wireGroupPrettySlugInputs = (form) => {
 };
 
 /**
+ * Returns whether a form contains required OCG custom elements whose scripts never defined them.
+ * @param {HTMLFormElement|Element|null|undefined} form - Form element to inspect.
+ * @returns {boolean} True when at least one required OCG form component is still undefined.
+ */
+export const hasUnloadedFormComponents = (form) => {
+  if (!form || typeof form.querySelector !== "function") {
+    return false;
+  }
+
+  return form.querySelector(UNLOADED_FORM_COMPONENT_SELECTOR) !== null;
+};
+
+const recentFallbackForms = new WeakSet();
+
+/**
+ * Surfaces the unloaded-component error without depending statically on alerts.js,
+ * so form submission still fails closed even if alerts.js failed to load.
+ * @param {HTMLFormElement|Element} form - Form whose submission was blocked.
+ * @returns {void}
+ */
+const notifyUnloadedFormComponents = (form) => {
+  const errorEvent = new CustomEvent(SCRIPT_LOAD_ERROR_EVENT, { cancelable: true });
+  if (!document.dispatchEvent(errorEvent)) {
+    return;
+  }
+
+  // Deduplicate synchronous submit + htmx:configRequest passes on the same form submission.
+  if (recentFallbackForms.has(form) || !globalThis.Swal?.fire) {
+    return;
+  }
+
+  recentFallbackForms.add(form);
+  queueMicrotask(() => {
+    recentFallbackForms.delete(form);
+  });
+  globalThis.Swal.fire({
+    text: SCRIPT_LOAD_ERROR_MESSAGE,
+    icon: "error",
+    showConfirmButton: true,
+  });
+};
+
+/**
  * Validates all fields in a form.
  * @param {HTMLFormElement} form - The form element
  * @returns {boolean} True if all fields are valid
  */
 const validateForm = (form) => {
+  // Block submission when custom elements that own hidden fields never loaded.
+  if (hasUnloadedFormComponents(form)) {
+    notifyUnloadedFormComponents(form);
+    return false;
+  }
+
   const fields = form.querySelectorAll(FIELD_SELECTOR);
 
   for (const field of fields) {
@@ -744,9 +842,11 @@ const validateIncludedForms = (elt) => {
     .filter(Boolean);
 
   for (const selector of selectors) {
-    const target = document.querySelector(selector);
-    if (target?.matches("form") && !validateForm(target)) {
-      return false;
+    const targets = document.querySelectorAll(selector);
+    for (const target of targets) {
+      if (target.matches("form") && !validateForm(target)) {
+        return false;
+      }
     }
   }
 
@@ -792,6 +892,10 @@ const wireForm = (form) => {
  * @param {Event} event - The htmx config request event
  */
 const handleConfigRequest = (event) => {
+  if (event.defaultPrevented) {
+    return;
+  }
+
   const target = event.target;
 
   if (target.matches("form") && !validateForm(target)) {

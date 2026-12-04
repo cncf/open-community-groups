@@ -104,8 +104,9 @@
 {# Tags, gallery, and links section -#}
 {# Used by group add/update and group settings pages. -#}
 {% macro tags_gallery_links_section(title, description, tag_legend, photo_legend, extra_links_legend, tags_items = "", photos_urls = "[]", extra_links = "{}") -%}
-  {# Additional content section -#}
-  <div class="pb-12">
+  {# Additional content section. No bottom padding: callers follow it with a section that draws
+     its own top border and padding, and the container's space-y-12 provides the gap above it. -#}
+  <div>
     {{ dashboard::form_title(title = title, description = description) -}}
 
     <div class="mt-10 grid grid-cols-1 gap-x-6 gap-y-8 md:grid-cols-6 max-w-5xl">

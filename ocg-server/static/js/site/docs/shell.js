@@ -26,10 +26,7 @@ import { setupDocsScopedStyles } from "/static/js/site/docs/styles.js";
 const DOCS_ROOT_SELECTOR = ".ocg-docs-root";
 const DOCS_APP_SELECTOR = "#ocg-docs-app";
 
-const SCRIPT_URLS = {
-  copyCode: "/static/vendor/js/docsify-copy-code.v3.0.2.min.js",
-  docsify: "/static/vendor/js/docsify.v4.13.1.min.js",
-};
+const DOCSIFY_SCRIPT_URL = "/static/vendor/js/docsify.v4.13.1.min.js";
 
 let activeDocsRoot = null;
 let cleanupCurrentMount = null;
@@ -261,14 +258,10 @@ const mountDocs = async (docsRoot, docsApp) => {
       window.removeEventListener("hashchange", handleRewriteOnHashChange);
     });
 
-    await loadScriptOnce(SCRIPT_URLS.docsify, {
+    await loadScriptOnce(DOCSIFY_SCRIPT_URL, {
+      handlesError: true,
       isLoaded: () => typeof window.Docsify !== "undefined",
     });
-    if (!isCurrentMount(runId, docsRoot)) {
-      return;
-    }
-
-    await loadScriptOnce(SCRIPT_URLS.copyCode);
     if (!isCurrentMount(runId, docsRoot)) {
       return;
     }

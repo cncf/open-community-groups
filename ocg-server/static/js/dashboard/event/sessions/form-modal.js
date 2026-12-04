@@ -235,9 +235,18 @@ class SessionFormModal extends LitWrapper {
     }
 
     if (typeof onlineEventDetails?.getMeetingData === "function") {
+      const meetingData = onlineEventDetails.getMeetingData();
+      // Keep an existing provider join URL in editing state while automatic mode stays enabled
+      // (hidden-inputs.js strips it from the outgoing payload) so reopening the session still
+      // recognizes the created meeting and warns before switching to manual.
+      const preserveProviderJoinUrl =
+        meetingData.meeting_requested &&
+        (this._session.meeting_requested || this._session.meeting_in_sync) &&
+        Boolean(this._session.meeting_join_url);
       this._session = {
         ...this._session,
-        ...onlineEventDetails.getMeetingData(),
+        ...meetingData,
+        ...(preserveProviderJoinUrl ? { meeting_join_url: this._session.meeting_join_url } : {}),
       };
     }
 

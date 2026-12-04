@@ -496,7 +496,7 @@ export class ReviewSubmissionModal extends LitWrapper {
 
             <form
               id="cfs-submission-form"
-              class="flex min-h-0 flex-1 flex-col"
+              class="flex-1"
               hx-put=${submissionEndpoint}
               hx-swap="none"
               hx-indicator="#dashboard-spinner"

@@ -3,6 +3,12 @@ import { initializeMatchingRoots, initializeOnReadyAndHtmxLoad } from "/static/j
 import { getHtmxTriggerNames } from "/static/js/common/htmx-triggers.js";
 import { loadPage } from "/static/js/common/page-loading.js";
 import { isPhoneViewport } from "/static/js/common/phone-viewport.js";
+import {
+  getCurrentPageUrl,
+  getRequestStartUrl,
+  hasPendingNavigation,
+  isSamePage,
+} from "/static/js/common/refresh-body.js";
 import { THEME_CHANGE_EVENT } from "/static/js/common/theme.js";
 import { escapeHtml } from "/static/js/common/trusted-html.js";
 import { isInterceptedXHR } from "/static/js/common/utils.js";
@@ -254,13 +260,23 @@ export const shouldRefreshBodyForBackendFlash = (xhr, successMessage = "") => {
 };
 
 /**
- * Triggers a body refresh after the current HTMX response settles.
+ * Triggers a body refresh after the current HTMX response settles, unless the user
+ * already navigated away from the tab where the request started.
+ * @param {XMLHttpRequest|object} [xhr] - Originating HTMX response XHR.
  * @returns {void}
  */
-const refreshBodyAfterHtmxSettle = () => {
+const refreshBodyAfterHtmxSettle = (xhr) => {
+  const startUrl = getRequestStartUrl(xhr) ?? getCurrentPageUrl();
+  if (!isSamePage(startUrl, getCurrentPageUrl()) || hasPendingNavigation()) {
+    return;
+  }
+
   document.addEventListener(
     "htmx:afterSettle",
     () => {
+      if (!isSamePage(startUrl, getCurrentPageUrl()) || hasPendingNavigation()) {
+        return;
+      }
       document.body?.dispatchEvent(new Event(REFRESH_BODY_EVENT, { bubbles: true }));
     },
     { once: true },
@@ -292,7 +308,7 @@ export const handleHtmxResponse = ({ xhr, successMessage, errorMessage }) => {
     if (successMessage) {
       showSuccessAlert(successMessage);
     } else if (shouldRefreshBodyForBackendFlash(xhr, successMessage)) {
-      refreshBodyAfterHtmxSettle();
+      refreshBodyAfterHtmxSettle(xhr);
     }
     return true;
   }

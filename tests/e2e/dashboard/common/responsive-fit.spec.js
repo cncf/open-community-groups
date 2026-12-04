@@ -90,8 +90,9 @@ const AWARD_DETAIL_COLUMN_MIN_PX = 80;
 // Content width the financial work Event column keeps from xl, where it gets its own column.
 const FINANCIAL_EVENT_COLUMN_MIN_PX = 120;
 
-// Viewport height used at every width.
+// Viewport height used at every width, plus the default Desktop Chrome height for clipped modals.
 const VIEWPORT_HEIGHT = 900;
+const SHORT_DESKTOP_VIEWPORT_HEIGHT = 720;
 
 // Table header and filter menu font sizes of `.dashboard-table-head` below xl and from xl.
 const TABLE_HEAD_FONT_SIZE = { belowXl: "10.4px", xl: "12px" };
@@ -1034,6 +1035,12 @@ const FIT_CASES = [
         await trigger.blur();
         await expect(tooltip).toBeHidden();
       }
+
+      // On a 720px-tall desktop viewport the modal body scrolls while header and submit stay inside the card.
+      if (width === WIDTHS.xl) {
+        await expectFinancialRecoveryModalFit(page, financialRow, width);
+      }
+
       await annotateWidths("group refunds", width, {
         financialAmount: financialRow.locator("td").nth(2),
         financialAttendee: financialRow.locator("td").nth(0),
@@ -1710,6 +1717,51 @@ const expectContentWidth = async (locator, min, label) => {
 };
 
 /**
+ * Checks that the financial recovery modal stays inside a 720px-tall desktop viewport, keeps its
+ * header and submit button inside the clipped card, and scrolls its body on wheel input.
+ * @param {import("@playwright/test").Page} page - Page showing the group refunds tab.
+ * @param {import("@playwright/test").Locator} financialRow - Exhausted financial work row.
+ * @param {number} width - Current viewport width.
+ */
+const expectFinancialRecoveryModalFit = async (page, financialRow, width) => {
+  await page.setViewportSize({ width, height: SHORT_DESKTOP_VIEWPORT_HEIGHT });
+  const actionsMenu = financialRow.locator("[data-actions-menu]");
+  await actionsMenu.locator("summary").click();
+  await actionsMenu.getByRole("button", { name: "Complete outside OCG" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Complete outside OCG" });
+  const card = dialog.locator(".modal-card");
+  const body = dialog.locator(".modal-body");
+  const heading = dialog.getByRole("heading", { name: "Complete outside OCG" });
+  const submitButton = dialog.getByRole("button", { name: "Complete recovery" });
+  await expect(dialog).toBeVisible();
+
+  await expectInsideViewport(page, card, "financial recovery modal card");
+  const cardBox = await card.boundingBox();
+  expect(cardBox, "financial recovery modal card is rendered").not.toBeNull();
+  expect(
+    cardBox.y + cardBox.height,
+    "financial recovery modal card fits the short desktop viewport",
+  ).toBeLessThanOrEqual(SHORT_DESKTOP_VIEWPORT_HEIGHT + EDGE_TOLERANCE_PX);
+  await expectInsideBox(heading, card, "financial recovery modal heading");
+  await expectInsideBox(submitButton, card, "financial recovery submit button");
+
+  await body.hover();
+  await page.mouse.wheel(0, 120);
+  await expect
+    .poll(() => body.evaluate((element) => element.scrollTop), {
+      message: "financial recovery modal body scrolls inside the clipped card",
+    })
+    .toBeGreaterThan(0);
+  await expectInsideBox(heading, card, "financial recovery modal heading after scroll");
+  await expectInsideBox(submitButton, card, "financial recovery submit button after scroll");
+
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  await page.setViewportSize({ width, height: VIEWPORT_HEIGHT });
+};
+
+/**
  * Asserts that the page fits its client width, which excludes the classic scrollbar: the document
  * doesn't scroll horizontally, and the dashboard header, menu, main content and the given regions
  * end inside it. `expectPageLayout` compares with `innerWidth`, which includes the scrollbar and
@@ -1777,7 +1829,7 @@ const expectInboxStatusFit = async (row, width) => {
 };
 
 /**
- * Asserts that one element lies horizontally inside another's box.
+ * Asserts that one element lies inside another's box on both axes.
  * @param {import("@playwright/test").Locator} inner - Contained element.
  * @param {import("@playwright/test").Locator} outer - Container.
  * @param {string} label - Name used in failure messages.
@@ -1785,11 +1837,18 @@ const expectInboxStatusFit = async (row, width) => {
 const expectInsideBox = async (inner, outer, label) => {
   const [innerBox, outerBox] = await Promise.all([inner.boundingBox(), outer.boundingBox()]);
   expect(innerBox, `${label} is rendered`).not.toBeNull();
-  expect(innerBox.x, `${label} starts inside its container`).toBeGreaterThanOrEqual(
+  expect(outerBox, `${label} container is rendered`).not.toBeNull();
+  expect(innerBox.x, `${label} starts horizontally inside its container`).toBeGreaterThanOrEqual(
     outerBox.x - EDGE_TOLERANCE_PX,
   );
-  expect(innerBox.x + innerBox.width, `${label} ends inside its container`).toBeLessThanOrEqual(
+  expect(innerBox.x + innerBox.width, `${label} ends horizontally inside its container`).toBeLessThanOrEqual(
     outerBox.x + outerBox.width + EDGE_TOLERANCE_PX,
+  );
+  expect(innerBox.y, `${label} starts vertically inside its container`).toBeGreaterThanOrEqual(
+    outerBox.y - EDGE_TOLERANCE_PX,
+  );
+  expect(innerBox.y + innerBox.height, `${label} ends vertically inside its container`).toBeLessThanOrEqual(
+    outerBox.y + outerBox.height + EDGE_TOLERANCE_PX,
   );
 };
 

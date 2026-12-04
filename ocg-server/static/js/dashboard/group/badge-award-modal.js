@@ -1,6 +1,7 @@
 import { html } from "lit";
 import { ocgFetch } from "/static/js/common/fetch.js";
 import { LitWrapper } from "/static/js/common/lit-wrapper.js";
+import { initializeBadgeArtwork } from "/static/js/common/media/badge-artwork.js";
 import { clearTimeoutId, replaceTimeout } from "/static/js/common/timers.js";
 
 const BADGE_LOAD_ERROR_MESSAGE = "We couldn't load the badges. Check your connection and try again.";
@@ -85,6 +86,16 @@ export class BadgeAwardModal extends LitWrapper {
     this._searchTimeoutId = clearTimeoutId(this._searchTimeoutId);
     this.querySelector("[data-badge-award-dialog]")?.close();
     this._isOpen = false;
+  }
+
+  /**
+   * Reveals any badge artwork images that loaded synchronously after rendering.
+   * @returns {void}
+   */
+  updated() {
+    if (this._state === STATE.READY) {
+      initializeBadgeArtwork(this.renderRoot, { removePlaceholder: false });
+    }
   }
 
   /**
@@ -368,13 +379,23 @@ export class BadgeAwardModal extends LitWrapper {
               <span
                 class="grid grid-cols-[3.5rem_1fr] items-center gap-3 rounded-xl border border-stone-200 bg-surface p-3 pr-12 transition hover:border-primary-edge-soft hover:shadow-sm peer-checked:border-primary-edge-muted peer-checked:ring-2 peer-checked:ring-primary-edge-faint peer-focus-visible:ring-2 peer-focus-visible:ring-primary-edge peer-focus-visible:ring-offset-2"
               >
-                <img
-                  class="size-14 rounded-md object-cover"
-                  src=${`/images/badges/${badge.image_file_name}`}
-                  alt=${`${badge.name} badge artwork`}
-                  width="56"
-                  height="56"
-                />
+                <span class="relative block size-14 shrink-0 overflow-hidden rounded-md" data-badge-artwork>
+                  <span
+                    class="absolute inset-0 flex items-center justify-center bg-stone-100"
+                    data-badge-artwork-placeholder
+                    aria-hidden="true"
+                  >
+                    <span class="svg-icon size-6 icon-certificate bg-stone-400"></span>
+                  </span>
+                  <img
+                    class="invisible relative size-14 object-cover"
+                    data-badge-artwork-image
+                    src=${`/images/badges/${badge.image_file_name}`}
+                    alt=${`${badge.name} badge artwork`}
+                    width="56"
+                    height="56"
+                  />
+                </span>
                 <span class="min-w-0">
                   <span class="line-clamp-2 break-words font-semibold text-stone-900">${badge.name}</span>
                 </span>

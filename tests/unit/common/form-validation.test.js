@@ -3,14 +3,17 @@ import { expect } from "@open-wc/testing";
 import {
   clearCfsWindowValidity,
   clearSessionDateBoundsValidity,
+  hasUnloadedFormComponents,
   parseLocalDate,
   validateCfsWindow,
   validateEventDates,
   validateGroupPrettySlugField,
   validateSessionDateBounds,
 } from "/static/js/common/form-validation.js";
+import { SCRIPT_LOAD_ERROR_MESSAGE } from "/static/js/common/script-errors.js";
 import { resetDom } from "/tests/unit/test-utils/dom.js";
 import { stubValidityUi } from "/tests/unit/test-utils/forms.js";
+import { mockSwal } from "/tests/unit/test-utils/globals.js";
 
 describe("form validation helpers", () => {
   beforeEach(() => {
@@ -26,6 +29,78 @@ describe("form validation helpers", () => {
     expect(parseLocalDate("2025-03-25T10:00")).to.be.instanceOf(Date);
     expect(parseLocalDate("")).to.equal(null);
     expect(parseLocalDate("invalid")).to.equal(null);
+  });
+
+  it("blocks form submission and reports an error when required OCG form custom elements never loaded", () => {
+    // Render a settings-style form whose location custom element is still undefined.
+    const swal = mockSwal();
+    try {
+      document.body.innerHTML = `
+        <form id="groups-form">
+          <input id="name" name="name" value="Cloud Native" required />
+          <location-search-field></location-search-field>
+        </form>
+      `;
+      const form = document.getElementById("groups-form");
+      form.dispatchEvent(new CustomEvent("htmx:load", { bubbles: true }));
+
+      // Both native submit and HTMX configRequest are blocked to prevent silent data loss.
+      const submitEvent = new SubmitEvent("submit", { bubbles: true, cancelable: true });
+      form.dispatchEvent(submitEvent);
+      expect(submitEvent.defaultPrevented).to.equal(true);
+
+      const requestEvent = new CustomEvent("htmx:configRequest", {
+        bubbles: true,
+        cancelable: true,
+        detail: { elt: form },
+      });
+      form.dispatchEvent(requestEvent);
+      expect(requestEvent.defaultPrevented).to.equal(true);
+      expect(swal.calls[0]).to.include({
+        icon: "error",
+        text: SCRIPT_LOAD_ERROR_MESSAGE,
+      });
+
+      // Third-party extension tags and optional components do not block submission.
+      const cleanForm = document.createElement("form");
+      cleanForm.innerHTML =
+        "<lt-mirror></lt-mirror><grammarly-extension></grammarly-extension><image-field data-optional-form-component></image-field>";
+      expect(hasUnloadedFormComponents(cleanForm)).to.equal(false);
+    } finally {
+      swal.restore();
+    }
+  });
+
+  it("validates every form matched by an hx-include selector", () => {
+    // Render two event-style forms included by one save button, with an unloaded component in the second.
+    const swal = mockSwal();
+    try {
+      document.body.innerHTML = `
+        <form id="details-form" data-event-form>
+          <input name="name" value="KubeCon" required />
+        </form>
+        <form id="date-venue-form" data-event-form>
+          <location-search-field></location-search-field>
+        </form>
+        <button id="save-button" hx-include="form[data-event-form]"></button>
+      `;
+
+      const saveButton = document.getElementById("save-button");
+      const requestEvent = new CustomEvent("htmx:configRequest", {
+        bubbles: true,
+        cancelable: true,
+        detail: { elt: saveButton },
+      });
+      saveButton.dispatchEvent(requestEvent);
+
+      expect(requestEvent.defaultPrevented).to.equal(true);
+      expect(swal.calls[0]).to.include({
+        icon: "error",
+        text: SCRIPT_LOAD_ERROR_MESSAGE,
+      });
+    } finally {
+      swal.restore();
+    }
   });
 
   it("reports required selects in included HTMX forms", () => {

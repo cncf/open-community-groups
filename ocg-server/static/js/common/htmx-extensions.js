@@ -15,7 +15,19 @@ import {
   isDeploymentReloadRequested,
   reloadIfDeploymentChanged,
 } from "/static/js/common/deployment-version.js";
-import { hasHtmxTrigger } from "/static/js/common/htmx-triggers.js";
+import {
+  handleRefreshBodyAfterRequest,
+  handleRefreshBodyBeforeOnLoad,
+  handleRefreshBodyBeforeSend,
+  handleRefreshBodyConfirm,
+  handleRefreshBodyHistoryCacheHit,
+  handleRefreshBodyHistoryCacheMiss,
+  handleRefreshBodyHistoryRestore,
+  isFullPageNavigationRequest,
+  isRefreshBodyEvent,
+  isSuccessfulRefreshBodyResponse,
+  scheduleSaveSuccessAlert,
+} from "/static/js/common/refresh-body.js";
 import { resolveUserLoggedIn } from "/static/js/common/user-session.js";
 
 // Tracks event roots already wired so repeated initialization stays idempotent.
@@ -23,8 +35,6 @@ const responseHandlerRoots = new WeakSet();
 // Tracks XHRs whose declarative response message was already displayed.
 const handledDeclarativeResponseXhrs = new WeakSet();
 const htmxResponseSelector = "[data-htmx-response]";
-const REFRESH_BODY_TRIGGER = "refresh-body";
-const BODY_REFRESH_SUCCESS_TIMEOUT_MS = 10000;
 const HTMX_EXCLUDE_SELECTOR = "[hx-exclude], [data-hx-exclude]";
 const HTMX_KEEP_EMPTY_SELECTOR = "[data-hx-keep-empty]";
 // Matches the hx-preserve attribute in response markup, with or without a value.
@@ -45,6 +55,10 @@ const NAVIGATION_ERROR_MESSAGE = "Something went wrong loading the page. Please 
  * @returns {Element|null} Declarative response element when present.
  */
 export const getDeclarativeHtmxResponseElement = (event) => {
+  if (isRefreshBodyEvent(event)) {
+    return null;
+  }
+
   const candidates = [
     event.detail?.elt,
     event.detail?.requestConfig?.elt,
@@ -395,6 +409,23 @@ export const handleCommitShaBeforeSwap = (event, root = document) => {
 };
 
 /**
+ * Tracks declarative request elements so responses still surface their alerts when
+ * navigation detaches the element before the request completes.
+ * @param {CustomEvent} event - HTMX beforeSend event.
+ * @returns {void}
+ */
+export const handleDeclarativeBeforeSend = (event) => {
+  const detail = event.detail;
+  const xhr = detail?.xhr;
+  const requestElement = detail?.elt ?? detail?.requestConfig?.elt;
+  if (!xhr || !(requestElement instanceof Element) || !getDeclarativeHtmxResponseElement(event)) {
+    return;
+  }
+
+  watchDetachedDeclarativeRequest(requestElement, xhr);
+};
+
+/**
  * Shows configured success or error alerts for declarative HTMX response elements.
  * @param {CustomEvent} event HTMX afterRequest event.
  * @returns {void}
@@ -415,7 +446,13 @@ export const handleDeclarativeHtmxResponse = (event) => {
     if (xhr) {
       handledDeclarativeResponseXhrs.add(xhr);
     }
-    showSuccessAfterBodyRefresh(successMessage);
+
+    scheduleSaveSuccessAlert({
+      message: successMessage,
+      responseElement,
+      showAlert: showSuccessAlert,
+      xhr,
+    });
     return;
   }
 
@@ -427,45 +464,6 @@ export const handleDeclarativeHtmxResponse = (event) => {
     successMessage,
     errorMessage: responseElement.dataset.errorMessage || "Something went wrong. Please try again later.",
   });
-};
-
-/**
- * Checks whether a successful HTMX response triggers a body refresh.
- * @param {XMLHttpRequest|undefined|null} xhr HTMX response XHR.
- * @returns {boolean} True when the response will refresh the body.
- */
-export const isSuccessfulRefreshBodyResponse = (xhr) => {
-  if (!xhr || xhr.status < 200 || xhr.status >= 300 || typeof xhr.getResponseHeader !== "function") {
-    return false;
-  }
-
-  return hasHtmxTrigger(xhr, REFRESH_BODY_TRIGGER);
-};
-
-/**
- * Shows success feedback after the triggered body refresh has settled.
- * Server refresh-body responses are expected to settle a no-content body refresh.
- * @param {string} successMessage Success alert message.
- * @returns {void}
- */
-const showSuccessAfterBodyRefresh = (successMessage) => {
-  window.setTimeout(() => {
-    let timeoutId;
-    const showSuccessOnBodyRefreshSettle = (event) => {
-      if (event.target !== document.body) {
-        return;
-      }
-
-      window.clearTimeout(timeoutId);
-      document.removeEventListener("htmx:afterSettle", showSuccessOnBodyRefreshSettle);
-      showSuccessAlert(successMessage);
-    };
-
-    timeoutId = window.setTimeout(() => {
-      document.removeEventListener("htmx:afterSettle", showSuccessOnBodyRefreshSettle);
-    }, BODY_REFRESH_SUCCESS_TIMEOUT_MS);
-    document.addEventListener("htmx:afterSettle", showSuccessOnBodyRefreshSettle);
-  }, 0);
 };
 
 /**
@@ -494,18 +492,26 @@ export const registerHtmxResponseHandlers = (root = document) => {
   }
 
   eventRoot.addEventListener("htmx:confirm", handleLoginRequiredConfirm);
+  eventRoot.addEventListener("htmx:confirm", handleRefreshBodyConfirm);
   eventRoot.addEventListener("htmx:configRequest", handleCommitShaConfigRequest);
   eventRoot.addEventListener("htmx:configRequest", handleDashboardContextConfigRequest);
   eventRoot.addEventListener("htmx:configRequest", handleHtmxExcludeConfigRequest);
+  eventRoot.addEventListener("htmx:beforeSend", handleRefreshBodyBeforeSend);
+  eventRoot.addEventListener("htmx:beforeSend", handleDeclarativeBeforeSend);
   eventRoot.addEventListener("htmx:beforeOnLoad", handleCommitShaBeforeOnLoad);
   eventRoot.addEventListener("htmx:beforeOnLoad", handleDashboardContextBeforeOnLoad);
+  eventRoot.addEventListener("htmx:beforeOnLoad", handleRefreshBodyBeforeOnLoad);
   eventRoot.addEventListener("htmx:beforeOnLoad", handleDeclarativeHtmxResponse);
   eventRoot.addEventListener("htmx:beforeSwap", handleCommitShaBeforeSwap);
   eventRoot.addEventListener("htmx:beforeSwap", handleDashboardContextBeforeSwap);
   eventRoot.addEventListener("htmx:beforeSwap", handleNotFoundBeforeSwap);
   eventRoot.addEventListener("htmx:beforeSwap", handlePreserveBeforeSwap);
   eventRoot.addEventListener("htmx:beforeSwap", handleDeclarativeHtmxResponse);
+  eventRoot.addEventListener("htmx:afterRequest", handleRefreshBodyAfterRequest);
   eventRoot.addEventListener("htmx:afterRequest", handleDeclarativeHtmxResponse);
+  eventRoot.addEventListener("htmx:historyCacheHit", handleRefreshBodyHistoryCacheHit);
+  eventRoot.addEventListener("htmx:historyCacheMiss", handleRefreshBodyHistoryCacheMiss);
+  eventRoot.addEventListener("htmx:historyRestore", handleRefreshBodyHistoryRestore);
   eventRoot.addEventListener("htmx:responseError", handleBoostedNavigationError);
   eventRoot.addEventListener("htmx:sendError", handleBoostedNavigationError);
   eventRoot.addEventListener("htmx:timeout", handleBoostedNavigationError);
@@ -513,14 +519,53 @@ export const registerHtmxResponseHandlers = (root = document) => {
 };
 
 /**
+ * Resolves a plain GET link navigation's destination URL for deployment reloads.
+ * Only genuine full-page or dashboard-layout navigations (boosted links, links
+ * pushing a browser URL, or links swapping body / #dashboard-layout) qualify;
+ * partial-fragment links (such as sub-tab pagination), form submissions,
+ * mutations, and background requests return null so the current page reloads safely.
+ * Origin and protocol validation happens centrally in deployment-version.js.
+ * @param {CustomEvent} event - HTMX beforeOnLoad or beforeSwap event.
+ * @returns {string|null} Raw destination href, or null when the current page should reload.
+ */
+const getDeploymentRefreshNavigationUrl = (event) => {
+  const detail = event.detail;
+  const requestConfig = detail?.requestConfig;
+  if (!requestConfig?.triggeringEvent || requestConfig.verb?.toLowerCase() !== "get") {
+    return null;
+  }
+
+  const requestElement = requestConfig.elt;
+  if (
+    !(requestElement instanceof HTMLAnchorElement) ||
+    requestElement.hasAttribute("download") ||
+    (requestElement.target && requestElement.target !== "_self")
+  ) {
+    return null;
+  }
+
+  if (!isFullPageNavigationRequest(detail, requestElement)) {
+    return null;
+  }
+
+  const rawHref = requestElement.getAttribute("href")?.trim();
+  if (!rawHref || rawHref.startsWith("#")) {
+    return null;
+  }
+
+  return rawHref;
+};
+
+/**
  * Builds deployment refresh options for an HTMX response event.
  * HTMX issues load-triggered and polling requests without a triggering event,
  * so those count as background requests the user did not start.
- * @param {CustomEvent} event HTMX beforeOnLoad or beforeSwap event.
- * @returns {{background: boolean}} Deployment refresh options.
+ * @param {CustomEvent} event - HTMX beforeOnLoad or beforeSwap event.
+ * @returns {{ background: boolean, targetUrl: string|null }} Deployment refresh options.
  */
 const getDeploymentRefreshOptions = (event) => ({
   background: !event.detail?.requestConfig?.triggeringEvent,
+  targetUrl: getDeploymentRefreshNavigationUrl(event),
 });
 
 /**
@@ -536,4 +581,47 @@ const isDiscardedSwap = (detail) => {
   const swap = detail.swapOverride || inheritedSwap || "";
 
   return swap.trim().split(/\s+/)[0] === "none";
+};
+
+/**
+ * Forwards a declarative response when navigation detaches its element before completion.
+ * @param {Element} requestElement - Element that started the HTMX request.
+ * @param {XMLHttpRequest|object} xhr - In-flight XHR belonging to the request.
+ * @returns {void}
+ */
+const watchDetachedDeclarativeRequest = (requestElement, xhr) => {
+  let aborted = false;
+  const handleSendAbort = (abortEvent) => {
+    if (abortEvent.detail?.xhr === xhr) {
+      aborted = true;
+    }
+  };
+  const handleAfterRequest = (afterEvent) => {
+    if (afterEvent.detail?.xhr !== xhr) {
+      return;
+    }
+
+    requestElement.removeEventListener("htmx:afterRequest", handleAfterRequest);
+    if (requestElement.isConnected) {
+      requestElement.removeEventListener("htmx:sendAbort", handleSendAbort);
+      return;
+    }
+
+    // Wait a microtask on status 0 so HTMX's synchronous htmx:sendAbort can flag aborts.
+    if (xhr.status === 0) {
+      queueMicrotask(() => {
+        requestElement.removeEventListener("htmx:sendAbort", handleSendAbort);
+        if (!aborted) {
+          handleDeclarativeHtmxResponse(afterEvent);
+        }
+      });
+      return;
+    }
+
+    requestElement.removeEventListener("htmx:sendAbort", handleSendAbort);
+    handleDeclarativeHtmxResponse(afterEvent);
+  };
+
+  requestElement.addEventListener("htmx:sendAbort", handleSendAbort);
+  requestElement.addEventListener("htmx:afterRequest", handleAfterRequest);
 };

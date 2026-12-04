@@ -90,11 +90,20 @@
               {# Badge -#}
               <td class="px-3 xl:px-5 py-4 min-w-[140px]">
                 <div class="flex items-center space-x-4 min-w-0">
-                  <img class="size-20 min-w-20 rounded-md object-cover"
-                       src="/images/badges/{{ badge.image_file_name }}"
-                       alt="{{ badge.name }} badge artwork"
-                       width="80"
-                       height="80">
+                  <span class="relative block size-20 shrink-0 overflow-hidden rounded-md"
+                        data-badge-artwork>
+                    <span class="absolute inset-0 flex items-center justify-center bg-stone-100"
+                          data-badge-artwork-placeholder
+                          aria-hidden="true">
+                      <span class="svg-icon size-8 icon-certificate bg-stone-400"></span>
+                    </span>
+                    <img class="invisible relative size-20 object-cover"
+                         data-badge-artwork-image
+                         src="/images/badges/{{ badge.image_file_name }}"
+                         alt="{{ badge.name }} badge artwork"
+                         width="80"
+                         height="80">
+                  </span>
                   <div class="min-w-0">
                     <div class="line-clamp-2 break-words font-medium text-stone-900">{{ badge.name }}</div>
                   </div>
@@ -245,12 +254,21 @@
                        required
                        {% if image.file_name.as_str() == image_file_name.as_str() %}checked{% endif %}>
                 <span class="block rounded-xl border border-stone-200 bg-surface p-2.5 transition hover:border-primary-edge-soft hover:shadow-sm peer-checked:border-primary-edge-muted peer-checked:ring-2 peer-checked:ring-primary-edge-faint peer-focus-visible:ring-2 peer-focus-visible:ring-primary-edge peer-focus-visible:ring-offset-2">
-                  <img class="aspect-square w-full rounded-md object-cover"
-                       src="/images/badges/{{ image.file_name }}"
-                       alt=""
-                       width="512"
-                       height="512"
-                       loading="lazy">
+                  <span class="relative block aspect-square w-full overflow-hidden rounded-md"
+                        data-badge-artwork>
+                    <span class="absolute inset-0 flex items-center justify-center bg-stone-100"
+                          data-badge-artwork-placeholder
+                          aria-hidden="true">
+                      <span class="svg-icon size-8 icon-certificate bg-stone-400"></span>
+                    </span>
+                    <img class="invisible relative size-full object-cover"
+                         data-badge-artwork-image
+                         src="/images/badges/{{ image.file_name }}"
+                         alt=""
+                         width="512"
+                         height="512"
+                         loading="lazy">
+                  </span>
                 </span>
                 <span class="pointer-events-none absolute right-2 top-2 size-6 rounded-full border-2 border-stone-300 bg-surface peer-checked:border-primary-edge"
                       aria-hidden="true"></span>

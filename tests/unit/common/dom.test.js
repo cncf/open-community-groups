@@ -18,6 +18,7 @@ import {
   loadScriptOnce,
   loadStylesheetOnce,
   markDatasetReady,
+  SCRIPT_HANDLES_ERROR_DATASET_KEY,
   setElementHidden,
   stripMirroredDatasetAttributesForSnapshot,
   toggleElementHidden,
@@ -381,6 +382,37 @@ describe("common dom", () => {
 
     // The loader resolves after the appended script fires load.
     await loadPromise;
+  });
+
+  it("marks script elements with the handlesError dataset flag only when opted in", async () => {
+    // Default load leaves the opt-out marker unset.
+    const defaultPromise = loadScriptOnce(exampleScriptSrc);
+    const defaultScript = document.querySelector(`script[src="${exampleScriptSrc}"]`);
+    expect(defaultScript.dataset[SCRIPT_HANDLES_ERROR_DATASET_KEY]).to.equal(undefined);
+    defaultScript.dispatchEvent(new Event("load"));
+    await defaultPromise;
+
+    // Already-loaded existing scripts are not mutated even when handlesError is requested.
+    await loadScriptOnce(exampleScriptSrc, { handlesError: true });
+    expect(defaultScript.dataset[SCRIPT_HANDLES_ERROR_DATASET_KEY]).to.equal(undefined);
+    defaultScript.remove();
+
+    // New scripts with handlesError: true receive the marker.
+    const handledPromise = loadScriptOnce(exampleScriptSrc, { handlesError: true });
+    const handledScript = document.querySelector(`script[src="${exampleScriptSrc}"]`);
+    expect(handledScript.dataset[SCRIPT_HANDLES_ERROR_DATASET_KEY]).to.equal("true");
+    handledScript.dispatchEvent(new Event("load"));
+    await handledPromise;
+    handledScript.remove();
+
+    // Pending existing scripts also receive the marker when handlesError: true is passed.
+    const pendingScript = document.createElement("script");
+    pendingScript.src = exampleScriptSrc;
+    document.head.append(pendingScript);
+    const pendingPromise = loadScriptOnce(exampleScriptSrc, { handlesError: true });
+    expect(pendingScript.dataset[SCRIPT_HANDLES_ERROR_DATASET_KEY]).to.equal("true");
+    pendingScript.dispatchEvent(new Event("load"));
+    await pendingPromise;
   });
 
   it("removes a failed script element so a retry can append it again", async () => {

@@ -404,6 +404,55 @@ describe("deployment version", () => {
     }
   });
 
+  it("reloads into a validated same-origin target URL when provided", async () => {
+    // Report a newer commit for a plain navigation to another page.
+    Date.now = () => 1_700_000_000_000;
+    setLoadedCommitSha("abc123");
+    const reloadUrls = [];
+    setDeploymentReloadHandler((url) => reloadUrls.push(url));
+
+    reloadIfDeploymentChanged(new Headers({ [COMMIT_SHA_HEADER]: "def456" }), document, {
+      targetUrl: "/dashboard/group?tab=events#upcoming",
+    });
+
+    // The reload targets the clicked page with the cache-busting parameter.
+    expect(reloadUrls).to.have.length(1);
+    const reloadUrl = new URL(reloadUrls[0]);
+    expect(reloadUrl.pathname).to.equal("/dashboard/group");
+    expect(reloadUrl.searchParams.get("tab")).to.equal("events");
+    expect(reloadUrl.searchParams.get(DEPLOYMENT_REFRESH_PARAM)).to.equal((1_700_000_000_000).toString(36));
+    expect(reloadUrl.hash).to.equal("#upcoming");
+
+    // Cross-origin URLs are rejected and fall back to reloading the current page.
+    resetDeploymentReloadState();
+    setLoadedCommitSha("abc123");
+    setDeploymentReloadHandler((url) => reloadUrls.push(url));
+    reloadIfDeploymentChanged(new Headers({ [COMMIT_SHA_HEADER]: "def456" }), document, {
+      targetUrl: "https://evil.example/phish",
+    });
+    expect(new URL(reloadUrls[1]).pathname).to.equal(window.location.pathname);
+
+    // A non-blocking manual reload prompt reloads the current page rather than a stale earlier target.
+    resetDeploymentReloadState();
+    setLoadedCommitSha("old");
+    const manualUrls = [];
+    const manualHandler = (url) => manualUrls.push(url);
+    setDeploymentReloadHandler(manualHandler);
+    reloadIfDeploymentChanged(new Headers({ [COMMIT_SHA_HEADER]: "new" }));
+    loadReloadedPage("old", manualHandler);
+    const swal = mockSwal();
+    try {
+      reloadIfDeploymentChanged(new Headers({ [COMMIT_SHA_HEADER]: "new" }), document, {
+        targetUrl: "/dashboard/group?tab=events",
+      });
+      await waitForMicrotask();
+      expect(manualUrls).to.have.length(2);
+      expect(new URL(manualUrls[1]).pathname).to.equal(window.location.pathname);
+    } finally {
+      swal.restore();
+    }
+  });
+
   it("reloads automatically again once a newer version is loaded", () => {
     // Load a page that an automatic reload could not move to the new version.
     setLoadedCommitSha("old");

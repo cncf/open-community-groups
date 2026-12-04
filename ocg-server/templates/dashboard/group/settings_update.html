@@ -477,7 +477,7 @@
 {# End additional content section -#}
 
 {# Parent group section -#}
-<div class="border-t border-stone-900/10 pt-12 pb-12">
+<div class="border-t border-stone-900/10 pt-12">
   {{ dashboard::form_title(title = "Parent group", description = "Optional single-level relationship to another group.") -}}
 
   <div class="mt-10 grid grid-cols-1 gap-x-6 gap-y-8 md:grid-cols-6 max-w-5xl">
@@ -523,7 +523,7 @@
 {% let utm_value_pattern = "[a-z0-9._-]+" -%}
 {% let utm_value_message -%}Use only lowercase letters, numbers, dots, hyphens, and underscores.{%- endlet %}
 {% let utm_value_rules -%}Up to {{ crate::validation::MAX_UTM_VALUES }} values of up to {{ crate::validation::MAX_LEN_UTM_VALUE }} lowercase letters, numbers, dots, hyphens, or underscores.{%- endlet %}
-<div class="border-t border-stone-900/10 pt-12 pb-12">
+<div class="border-y border-stone-900/10 py-12">
   {{ dashboard::form_title(title = "UTM tracking", description = "Optional attribution of event page views to the UTM parameters of the links that bring visitors.") -}}
 
   <div class="mt-6 max-w-5xl space-y-3 text-sm/6 text-stone-700">
@@ -578,6 +578,8 @@
   </div>
 </div>
 {# End UTM tracking section -#}
+</div>
+</div>
 
 <div class="mt-6 flex items-center justify-end gap-x-6">
   {# Save button -#}
@@ -593,7 +595,6 @@
     Update Group
   </button>
   {# End save button -#}
-</div>
 </div>
 </form>
 
