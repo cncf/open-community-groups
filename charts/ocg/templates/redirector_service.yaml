@@ -1,4 +1,7 @@
 {{- if .Values.redirector.enabled -}}
+{{- $rawServiceType := .Values.redirector.service.type }}
+{{- $serviceType := ternary "ClusterIP" $rawServiceType (or (kindIs "invalid" $rawServiceType) (and (kindIs "string" $rawServiceType) (eq $rawServiceType ""))) }}
+{{- include "chart.validateServicePorts" (dict "component" "redirector" "serviceType" $serviceType "ports" .Values.redirector.service.ports) }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -11,7 +14,6 @@ metadata:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
-  {{- $serviceType := default "ClusterIP" .Values.redirector.service.type }}
   {{- if eq $serviceType "LoadBalancer" }}
   allocateLoadBalancerNodePorts: {{ .Values.redirector.service.allocateLoadBalancerNodePorts }}
   {{- end }}

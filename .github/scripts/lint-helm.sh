@@ -10,6 +10,8 @@ NAMESPACE="default"
 TEST_CA_CERT=$'-----BEGIN CERTIFICATE-----\nCI-TEST-CERT\n-----END CERTIFICATE-----'
 # Default migrator Job deadline expected in every rendered case.
 EXPECTED_ACTIVE_DEADLINE_SECONDS=7200
+# Default pinned PostgreSQL 17 + PostGIS image expected in bundled DB and check-db-ready init containers.
+EXPECTED_POSTGRES_IMAGE="docker.io/postgis/postgis:17-3.6"
 # Validate against the chart's minimum supported Kubernetes version and a current release.
 KUBECONFORM_KUBERNETES_VERSIONS=(1.23.0 1.35.0)
 # CRD schemas (ServiceMonitor) come from the Datree CRDs catalog, pinned to a commit.
@@ -127,6 +129,7 @@ render_and_validate() {
     expected_db_host="db.example.com"
   fi
   assert_eq "$case_name server.yml db.host" "$(yq -r '.db.host' "$server_yml")" "$expected_db_host"
+  assert_eq "$case_name server.yml server.cookie.secure" "$(yq -r '.server.cookie.secure' "$server_yml")" "true"
 
   # Verify security header defaults vs explicit full-feature overrides.
   if [ "$expect_full_features" = "true" ]; then
@@ -162,14 +165,7 @@ render_and_validate() {
     assert_eq "$case_name server check-dbmigrator-run" "$wait_init" ""
   fi
 
-  # Verify bundled vs external PostgreSQL StatefulSet presence.
-  local pg_statefulsets
-  pg_statefulsets=$(yq -r 'select(.kind == "StatefulSet") | .metadata.name' "$out")
-  if [ "$db_mode" = "bundled" ]; then
-    assert_eq "$case_name postgresql StatefulSet" "$pg_statefulsets" "${RELEASE_NAME}-postgresql"
-  else
-    assert_eq "$case_name postgresql StatefulSet" "$pg_statefulsets" ""
-  fi
+  validate_bundled_postgresql "$case_name" "$db_mode" "$out"
 
   # Verify optional redirector manifests and multiline DB TLS CA rendering when enabled.
   if [ "$expect_full_features" = "true" ]; then
@@ -186,6 +182,76 @@ render_and_validate() {
 
   validate_hardening "$case_name" "$mode" "$prefix" "$out" "$expect_redirector"
   validate_ha_features "$case_name" "$prefix" "$out" "$server_yml" "$expect_ha"
+}
+
+# Verify bundled vs external PostgreSQL resources, wiring, and pinned PostGIS configuration.
+validate_bundled_postgresql() {
+  local case_name="$1"
+  local db_mode="$2"
+  local out="$3"
+  local pg_name="${RELEASE_NAME}-postgresql"
+  local pg_statefulsets
+  pg_statefulsets=$(yq -r 'select(.kind == "StatefulSet") | .metadata.name' "$out")
+
+  if [ "$db_mode" != "bundled" ]; then
+    assert_eq "$case_name postgresql StatefulSet" "$pg_statefulsets" ""
+    assert_eq "$case_name postgresql Service" "$(count_resources "$out" Service "$pg_name")" "0"
+    assert_eq "$case_name postgresql Secret" "$(count_resources "$out" Secret "$pg_name")" "0"
+    return
+  fi
+
+  local pg_svc="select(.kind == \"Service\" and .metadata.name == \"${pg_name}\")"
+  local pg_sts="select(.kind == \"StatefulSet\" and .metadata.name == \"${pg_name}\")"
+  local pg_c="${pg_sts} | .spec.template.spec.containers[0]"
+  local expected_probe="pg_isready -h 127.0.0.1 -p 5432 -U ocg -d ocg"
+
+  assert_eq "$case_name postgresql StatefulSet" "$pg_statefulsets" "$pg_name"
+  assert_eq "$case_name postgresql Service" "$(count_resources "$out" Service "$pg_name")" "1"
+  assert_eq "$case_name postgresql Secret" "$(count_resources "$out" Secret "$pg_name")" "1"
+  assert_eq "$case_name postgresql Service type" "$(yq -r "$pg_svc | .spec.type" "$out")" "ClusterIP"
+  assert_eq "$case_name postgresql Service port" "$(yq -r "$pg_svc | .spec.ports[0].port" "$out")" "5432"
+  assert_eq "$case_name postgresql serviceName" "$(yq -r "$pg_sts | .spec.serviceName" "$out")" "$pg_name"
+  assert_eq "$case_name postgresql Service selector matches pod labels" \
+    "$(yq -o json -I 0 "$pg_svc | .spec.selector" "$out")" \
+    "$(yq -o json -I 0 "$pg_sts | .spec.template.metadata.labels" "$out")"
+
+  assert_eq "$case_name postgresql image" "$(yq -r "$pg_c | .image" "$out")" "$EXPECTED_POSTGRES_IMAGE"
+  assert_eq "$case_name postgresql automountServiceAccountToken" "$(yq -r "$pg_sts | .spec.template.spec.automountServiceAccountToken" "$out")" "false"
+  assert_eq "$case_name postgresql fsGroup" "$(yq -r "$pg_sts | .spec.template.spec.securityContext.fsGroup" "$out")" "999"
+  assert_eq "$case_name postgresql fsGroupChangePolicy" "$(yq -r "$pg_sts | .spec.template.spec.securityContext.fsGroupChangePolicy" "$out")" "OnRootMismatch"
+  assert_eq "$case_name postgresql runAsUser" "$(yq -r "$pg_sts | .spec.template.spec.securityContext.runAsUser" "$out")" "999"
+  assert_eq "$case_name postgresql runAsGroup" "$(yq -r "$pg_sts | .spec.template.spec.securityContext.runAsGroup" "$out")" "999"
+  assert_eq "$case_name postgresql runAsNonRoot" "$(yq -r "$pg_sts | .spec.template.spec.securityContext.runAsNonRoot" "$out")" "true"
+  assert_eq "$case_name postgresql seccompProfile" "$(yq -r "$pg_sts | .spec.template.spec.securityContext.seccompProfile.type" "$out")" "RuntimeDefault"
+  assert_eq "$case_name postgresql readOnlyRootFilesystem" "$(yq -r "$pg_c | .securityContext.readOnlyRootFilesystem" "$out")" "true"
+  assert_eq "$case_name postgresql allowPrivilegeEscalation" "$(yq -r "$pg_c | .securityContext.allowPrivilegeEscalation" "$out")" "false"
+  assert_eq "$case_name postgresql capabilities drop" "$(yq -r "$pg_c | .securityContext.capabilities.drop[0]" "$out")" "ALL"
+
+  assert_eq "$case_name postgresql POSTGRES_DB" "$(yq -r "$pg_c | .env[] | select(.name == \"POSTGRES_DB\") | .value" "$out")" "ocg"
+  assert_eq "$case_name postgresql POSTGRES_USER" "$(yq -r "$pg_c | .env[] | select(.name == \"POSTGRES_USER\") | .value" "$out")" "ocg"
+  assert_eq "$case_name postgresql POSTGRES_PASSWORD_FILE" "$(yq -r "$pg_c | .env[] | select(.name == \"POSTGRES_PASSWORD_FILE\") | .value" "$out")" "/run/secrets/postgresql/password"
+  assert_eq "$case_name postgresql PGDATA" "$(yq -r "$pg_c | .env[] | select(.name == \"PGDATA\") | .value" "$out")" "/var/lib/postgresql/data/pgdata"
+
+  assert_eq "$case_name postgresql pgdata mount" "$(yq -r "$pg_c | .volumeMounts[] | select(.name == \"pgdata\") | .mountPath" "$out")" "/var/lib/postgresql/data"
+  assert_eq "$case_name postgresql no pgdata pod volume" "$(yq ea -r "[$pg_sts | .spec.template.spec.volumes[] | select(.name == \"pgdata\")] | length" "$out")" "0"
+  assert_eq "$case_name postgresql PVC name" "$(yq -r "$pg_sts | .spec.volumeClaimTemplates[0].metadata.name" "$out")" "pgdata"
+  assert_eq "$case_name postgresql PVC size" "$(yq -r "$pg_sts | .spec.volumeClaimTemplates[0].spec.resources.requests.storage" "$out")" "8Gi"
+  assert_eq "$case_name postgresql dshm mount" "$(yq -r "$pg_c | .volumeMounts[] | select(.name == \"dshm\") | .mountPath" "$out")" "/dev/shm"
+  assert_eq "$case_name postgresql dshm medium" "$(yq -r "$pg_sts | .spec.template.spec.volumes[] | select(.name == \"dshm\") | .emptyDir.medium" "$out")" "Memory"
+  assert_eq "$case_name postgresql run mount" "$(yq -r "$pg_c | .volumeMounts[] | select(.name == \"run\") | .mountPath" "$out")" "/var/run/postgresql"
+  assert_eq "$case_name postgresql run volume" "$(yq -r "$pg_sts | .spec.template.spec.volumes[] | select(.name == \"run\") | .emptyDir | tag" "$out")" "!!map"
+  assert_eq "$case_name postgresql tmp mount" "$(yq -r "$pg_c | .volumeMounts[] | select(.name == \"tmp\") | .mountPath" "$out")" "/tmp"
+  assert_eq "$case_name postgresql tmp volume" "$(yq -r "$pg_sts | .spec.template.spec.volumes[] | select(.name == \"tmp\") | .emptyDir | tag" "$out")" "!!map"
+  assert_eq "$case_name postgresql secrets mount" "$(yq -r "$pg_c | .volumeMounts[] | select(.name == \"secrets\") | .mountPath" "$out")" "/run/secrets/postgresql"
+  assert_eq "$case_name postgresql secrets secretName" "$(yq -r "$pg_sts | .spec.template.spec.volumes[] | select(.name == \"secrets\") | .secret.secretName" "$out")" "$pg_name"
+
+  assert_eq "$case_name postgresql startupProbe failureThreshold" "$(yq -r "$pg_c | .startupProbe.failureThreshold" "$out")" "30"
+  assert_eq "$case_name postgresql startupProbe periodSeconds" "$(yq -r "$pg_c | .startupProbe.periodSeconds" "$out")" "10"
+  assert_eq "$case_name postgresql startupProbe command" "$(yq -r "$pg_c | .startupProbe.exec.command | join(\" \")" "$out")" "$expected_probe"
+  assert_eq "$case_name postgresql readinessProbe command" "$(yq -r "$pg_c | .readinessProbe.exec.command | join(\" \")" "$out")" "$expected_probe"
+  assert_eq "$case_name postgresql livenessProbe command" "$(yq -r "$pg_c | .livenessProbe.exec.command | join(\" \")" "$out")" "$expected_probe"
+  assert_eq "$case_name postgresql preStop fast shutdown" "$(yq -r "$pg_c | .lifecycle.preStop.exec.command | join(\" \") | contains(\"pg_ctl -D \\\"\$PGDATA\\\" -m fast\")" "$out")" "true"
+  assert_eq "$case_name postgresql memory limit" "$(yq -r "$pg_c | .resources.limits.memory" "$out")" "768Mi"
 }
 
 # Validate rendered manifests against Kubernetes and CRD JSON schemas.
@@ -248,6 +314,11 @@ validate_hardening() {
     assert_eq "$case_name $component topology spread" "$(yq -o json -I 0 "$deployment | .spec.template.spec.topologySpreadConstraints[0].labelSelector.matchLabels" "$out")" "{\"app.kubernetes.io/component\":\"${component}\",\"app.kubernetes.io/instance\":\"${RELEASE_NAME}\",\"app.kubernetes.io/name\":\"ocg\"}"
     assert_eq "$case_name $component startupProbe" "$(yq -r "$deployment | .spec.template.spec.containers[0].startupProbe | length > 0" "$out")" "true"
     assert_eq "$case_name $component livenessProbe" "$(yq -r "$deployment | .spec.template.spec.containers[0].livenessProbe | length > 0" "$out")" "true"
+    assert_eq "$case_name $component check-db-ready image" "$(yq -r "$deployment | .spec.template.spec.initContainers[] | select(.name == \"check-db-ready\") | .image" "$out")" "$EXPECTED_POSTGRES_IMAGE"
+
+    local component_service="select(.kind == \"Service\" and .metadata.name == \"${prefix}${component}\")"
+    assert_eq "$case_name $component Service type" "$(yq -r "$component_service | .spec.type" "$out")" "ClusterIP"
+    assert_eq "$case_name $component Service allocateLoadBalancerNodePorts" "$(yq -r "$component_service | .spec.allocateLoadBalancerNodePorts" "$out")" "null"
 
     # Every container (including init containers) must be locked down.
     containers="[$deployment | (.spec.template.spec.initContainers[], .spec.template.spec.containers[])]"
@@ -284,6 +355,7 @@ validate_hardening() {
   local job="select(.kind == \"Job\" and .metadata.name == \"${job_name}\")"
   local job_containers="[$job | (.spec.template.spec.initContainers[], .spec.template.spec.containers[])]"
   assert_eq "$case_name dbmigrator container count" "$(yq ea -r "$job_containers | length" "$out")" "2"
+  assert_eq "$case_name dbmigrator check-db-ready image" "$(yq -r "$job | .spec.template.spec.initContainers[] | select(.name == \"check-db-ready\") | .image" "$out")" "$EXPECTED_POSTGRES_IMAGE"
   assert_eq "$case_name dbmigrator backoffLimit" "$(yq -r "$job | .spec.backoffLimit" "$out")" "3"
   assert_eq "$case_name dbmigrator activeDeadlineSeconds" "$(yq -r "$job | .spec.activeDeadlineSeconds" "$out")" "$EXPECTED_ACTIVE_DEADLINE_SECONDS"
   assert_eq "$case_name dbmigrator runAsNonRoot" "$(yq -r "$job | .spec.template.spec.securityContext.runAsNonRoot" "$out")" "true"
@@ -382,6 +454,19 @@ assert_checksum_rollout() {
   fi
 }
 
+# Verify the PostgreSQL StatefulSet and all check-db-ready init containers resolve to the same image.
+assert_postgres_image_sync() {
+  local label="$1"
+  local expected="$2"
+  shift 2
+  local rendered
+  rendered=$(render --set redirector.enabled=true "$@")
+  assert_eq "$label StatefulSet image" "$(yq -r 'select(.kind == "StatefulSet") | .spec.template.spec.containers[0].image' - <<<"$rendered")" "$expected"
+  assert_eq "$label server check-db-ready image" "$(yq -r 'select(.kind == "Deployment" and .metadata.name == "server") | .spec.template.spec.initContainers[] | select(.name == "check-db-ready") | .image' - <<<"$rendered")" "$expected"
+  assert_eq "$label redirector check-db-ready image" "$(yq -r 'select(.kind == "Deployment" and .metadata.name == "redirector") | .spec.template.spec.initContainers[] | select(.name == "check-db-ready") | .image' - <<<"$rendered")" "$expected"
+  assert_eq "$label dbmigrator check-db-ready image" "$(yq -r 'select(.kind == "Job") | .spec.template.spec.initContainers[] | select(.name == "check-db-ready") | .image' - <<<"$rendered")" "$expected"
+}
+
 assert_template_fails() {
   local label="$1"
   local expected_substring="$2"
@@ -443,10 +528,115 @@ rendered=$(render --set server.addr=0.0.0.0:8000 --set server.metrics.enabled=tr
 assert_eq "server custom containerPort" "$(yq -r 'select(.kind == "Deployment" and .metadata.name == "server") | .spec.template.spec.containers[0].ports | map(.containerPort) | join(",")' - <<<"$rendered")" "8000,9191"
 assert_eq "metrics Service follows listener port" "$(yq -r 'select(.kind == "Service" and .metadata.name == "server-metrics") | .spec.ports[0].port' - <<<"$rendered")" "9191"
 
+# PostgreSQL image resolution (digest, digest-only, numeric tag including YAML float >= 1e6,
+# custom/empty registry) stays in sync across the StatefulSet and every check-db-ready init container.
+test_digest="sha256:1ac10b2551ba84ae05db8e7da477afcd0a3fede99bcb7705da2ee157390cb095"
+assert_postgres_image_sync "postgresql digest" "docker.io/postgis/postgis@${test_digest}" --set "postgresql.image.digest=${test_digest}"
+assert_postgres_image_sync "postgresql digest-only" "docker.io/postgis/postgis@${test_digest}" --set postgresql.image.tag="" --set "postgresql.image.digest=${test_digest}"
+assert_postgres_image_sync "postgresql numeric tag" "docker.io/postgis/postgis:17" --set postgresql.image.tag=17
+printf '%s\n' 'postgresql:' '  image:' '    tag: 20261204' >"$tmp_dir/numeric-tag-values.yaml"
+assert_postgres_image_sync "postgresql large numeric YAML tag" "docker.io/postgis/postgis:20261204" -f "$tmp_dir/numeric-tag-values.yaml"
+assert_postgres_image_sync "postgresql custom registry" "mirror.example.com/postgis/postgis:17-3.6" --set postgresql.image.registry=mirror.example.com/
+assert_postgres_image_sync "postgresql empty registry" "postgis/postgis:17-3.6" --set postgresql.image.registry=""
+
+# External-DB mode still honors postgresql.image overrides on check-db-ready and renders null password as empty.
+rendered=$(render --set postgresql.enabled=false --set db.host=db.example.com --set db.password=null --set postgresql.image.registry=mirror.example.com --set "postgresql.image.digest=${test_digest}")
+assert_eq "external-db check-db-ready image" "$(yq -r 'select(.kind == "Deployment" and .metadata.name == "server") | .spec.template.spec.initContainers[] | select(.name == "check-db-ready") | .image' - <<<"$rendered")" "mirror.example.com/postgis/postgis@${test_digest}"
+external_server_yml="$tmp_dir/external-null-pw-server.yml"
+yq -r 'select(.kind == "Secret" and .metadata.name == "server-config") | .stringData["server.yml"]' - <<<"$rendered" >"$external_server_yml"
+assert_eq "external-db null password renders empty" "$(yq -r '.db.password' "$external_server_yml")" ""
+
+# Custom db credentials/names (including YAML-special and Go-template characters) and db.port propagate
+# consistently across PostgreSQL, server.yml, redirector.yml, tern.conf, probes, and check-db-ready.
+custom_db_out="$tmp_dir/custom-db.yaml"
+render --set redirector.enabled=true --set "db.dbname=team's_db" --set 'db.user=custom"user' --set 'db.password=p@ss: #x{{1}}' --set db.port=5433 --set 'imagePullSecrets[0].name=regcred' >"$custom_db_out"
+yq eval '.' "$custom_db_out" >/dev/null
+validate_schemas "$custom_db_out"
+custom_server_yml="$tmp_dir/custom-db-server.yml"
+custom_redirector_yml="$tmp_dir/custom-db-redirector.yml"
+custom_tern_conf="$tmp_dir/custom-db-tern.conf"
+yq -r 'select(.kind == "Secret" and .metadata.name == "server-config") | .stringData["server.yml"]' "$custom_db_out" >"$custom_server_yml"
+yq -r 'select(.kind == "Secret" and .metadata.name == "redirector-config") | .stringData["redirector.yml"]' "$custom_db_out" >"$custom_redirector_yml"
+yq -r 'select(.kind == "Secret" and .metadata.name == "dbmigrator-config") | .stringData["tern.conf"]' "$custom_db_out" >"$custom_tern_conf"
+assert_eq "postgresql custom POSTGRES_DB" "$(yq -r 'select(.kind == "StatefulSet") | .spec.template.spec.containers[0].env[] | select(.name == "POSTGRES_DB") | .value' "$custom_db_out")" "team's_db"
+assert_eq "postgresql custom POSTGRES_USER" "$(yq -r 'select(.kind == "StatefulSet") | .spec.template.spec.containers[0].env[] | select(.name == "POSTGRES_USER") | .value' "$custom_db_out")" 'custom"user'
+assert_eq "postgresql custom Secret password" "$(yq -r "select(.kind == \"Secret\" and .metadata.name == \"${RELEASE_NAME}-postgresql\") | .stringData.password" "$custom_db_out")" 'p@ss: #x{{1}}'
+assert_eq "postgresql custom Service port" "$(yq -r "select(.kind == \"Service\" and .metadata.name == \"${RELEASE_NAME}-postgresql\") | .spec.ports[0].port" "$custom_db_out")" "5433"
+assert_eq "postgresql custom Service targetPort" "$(yq -r "select(.kind == \"Service\" and .metadata.name == \"${RELEASE_NAME}-postgresql\") | .spec.ports[0].targetPort" "$custom_db_out")" "postgresql"
+assert_eq "postgresql custom containerPort" "$(yq -r 'select(.kind == "StatefulSet") | .spec.template.spec.containers[0].ports[0].containerPort' "$custom_db_out")" "5432"
+assert_eq "postgresql custom probe command" "$(yq -r 'select(.kind == "StatefulSet") | .spec.template.spec.containers[0].readinessProbe.exec.command | join(" ")' "$custom_db_out")" 'pg_isready -h 127.0.0.1 -p 5432 -U custom"user -d team'\''s_db'
+assert_eq "server.yml custom dbname" "$(yq -r '.db.dbname' "$custom_server_yml")" "team's_db"
+assert_eq "server.yml custom user" "$(yq -r '.db.user' "$custom_server_yml")" 'custom"user'
+assert_eq "server.yml custom password" "$(yq -r '.db.password' "$custom_server_yml")" 'p@ss: #x{{1}}'
+assert_eq "server.yml custom port" "$(yq -r '.db.port' "$custom_server_yml")" "5433"
+assert_eq "redirector.yml custom dbname" "$(yq -r '.db.dbname' "$custom_redirector_yml")" "team's_db"
+assert_eq "redirector.yml custom user" "$(yq -r '.db.user' "$custom_redirector_yml")" 'custom"user'
+assert_eq "redirector.yml custom password" "$(yq -r '.db.password' "$custom_redirector_yml")" 'p@ss: #x{{1}}'
+assert_eq "redirector.yml custom port" "$(yq -r '.db.port' "$custom_redirector_yml")" "5433"
+assert_eq "tern.conf custom database" "$(grep '^database = ' "$custom_tern_conf" | sed 's/^database = //')" '{{ "team'\''s_db" }}'
+assert_eq "tern.conf custom user" "$(grep '^user = ' "$custom_tern_conf" | sed 's/^user = //')" '{{ "custom\"user" }}'
+assert_eq "tern.conf custom password" "$(grep '^password = ' "$custom_tern_conf" | sed 's/^password = //')" '{{ "p@ss: #x{{1}}" }}'
+assert_eq "tern.conf custom port" "$(grep '^port = ' "$custom_tern_conf" | sed 's/^port = //')" "5433"
+assert_eq "check-db-ready custom PGHOST" "$(yq -r 'select(.kind == "Deployment" and .metadata.name == "server") | .spec.template.spec.initContainers[] | select(.name == "check-db-ready") | .env[] | select(.name == "PGHOST") | .value' "$custom_db_out")" "${RELEASE_NAME}-postgresql.${NAMESPACE}"
+assert_eq "check-db-ready custom PGPORT" "$(yq -r 'select(.kind == "Deployment" and .metadata.name == "server") | .spec.template.spec.initContainers[] | select(.name == "check-db-ready") | .env[] | select(.name == "PGPORT") | .value' "$custom_db_out")" "5433"
+assert_eq "check-db-ready custom PGUSER" "$(yq -r 'select(.kind == "Deployment" and .metadata.name == "server") | .spec.template.spec.initContainers[] | select(.name == "check-db-ready") | .env[] | select(.name == "PGUSER") | .value' "$custom_db_out")" 'custom"user'
+assert_eq "postgresql imagePullSecrets" "$(yq -r 'select(.kind == "StatefulSet") | .spec.template.spec.imagePullSecrets[0].name' "$custom_db_out")" "regcred"
+
+# Long release names (53 chars, Helm maximum) keep the PostgreSQL StatefulSet name <= 52 chars
+# and consistent across Service, Secret, server.yml, tern.conf, and check-db-ready.
+long_release="ocg-release-name-at-maximum-helm-length-fiftythree123"
+long_rendered=$(helm template "$long_release" "$CHART_DIR" --namespace "$NAMESPACE" -f "$VALUES_FILE")
+long_pg_sts_name=$(yq -r 'select(.kind == "StatefulSet") | .metadata.name' - <<<"$long_rendered")
+long_expected_host="${long_pg_sts_name}.${NAMESPACE}"
+long_server_yml="$tmp_dir/long-release-server.yml"
+yq -r 'select(.kind == "Secret" and .metadata.name == "server-config") | .stringData["server.yml"]' - <<<"$long_rendered" >"$long_server_yml"
+assert_eq "long release postgresql StatefulSet length <= 52" "$([ "${#long_pg_sts_name}" -le 52 ] && echo true || echo false)" "true"
+assert_eq "long release postgresql suffix" "$([[ "$long_pg_sts_name" == *-postgresql ]] && echo true || echo false)" "true"
+assert_eq "long release postgresql Service" "$(count_resources <(printf '%s\n' "$long_rendered") Service "$long_pg_sts_name")" "1"
+assert_eq "long release postgresql Secret" "$(count_resources <(printf '%s\n' "$long_rendered") Secret "$long_pg_sts_name")" "1"
+assert_eq "long release postgresql serviceName" "$(yq -r 'select(.kind == "StatefulSet") | .spec.serviceName' - <<<"$long_rendered")" "$long_pg_sts_name"
+assert_eq "long release postgresql secrets secretName" "$(yq -r 'select(.kind == "StatefulSet") | .spec.template.spec.volumes[] | select(.name == "secrets") | .secret.secretName' - <<<"$long_rendered")" "$long_pg_sts_name"
+assert_eq "long release server.yml db.host" "$(yq -r '.db.host' "$long_server_yml")" "$long_expected_host"
+assert_eq "long release check-db-ready PGHOST" "$(yq -r 'select(.kind == "Deployment" and .metadata.name == "server") | .spec.template.spec.initContainers[] | select(.name == "check-db-ready") | .env[] | select(.name == "PGHOST") | .value' - <<<"$long_rendered")" "$long_expected_host"
+
+# Bundled PostgreSQL persistence can be customized (storageClass/size) or switched to ephemeral emptyDir.
+rendered=$(render --set postgresql.persistence.storageClass=fast-ssd --set postgresql.persistence.size=20Gi)
+assert_eq "postgresql custom storageClass" "$(yq -r 'select(.kind == "StatefulSet") | .spec.volumeClaimTemplates[0].spec.storageClassName' - <<<"$rendered")" "fast-ssd"
+assert_eq "postgresql custom PVC size" "$(yq -r 'select(.kind == "StatefulSet") | .spec.volumeClaimTemplates[0].spec.resources.requests.storage' - <<<"$rendered")" "20Gi"
+ephemeral_out="$tmp_dir/ephemeral-pg.yaml"
+render --set postgresql.persistence.enabled=false >"$ephemeral_out"
+validate_schemas "$ephemeral_out"
+assert_eq "postgresql ephemeral no PVC" "$(yq -r 'select(.kind == "StatefulSet") | .spec.volumeClaimTemplates' "$ephemeral_out")" "null"
+assert_eq "postgresql ephemeral pgdata emptyDir" "$(yq -r 'select(.kind == "StatefulSet") | .spec.template.spec.volumes[] | select(.name == "pgdata") | .emptyDir | tag' "$ephemeral_out")" "!!map"
+
+# Prod-safe defaults (cookie.secure and ClusterIP Services) remain overridable, including pinned nodePorts.
+svc_override_out="$tmp_dir/service-overrides.yaml"
+render --set redirector.enabled=true --set server.cookie.secure=false --set server.service.type=NodePort --set 'server.service.ports[0].name=http' --set 'server.service.ports[0].port=80' --set 'server.service.ports[0].nodePort=30080' --set redirector.service.type=LoadBalancer >"$svc_override_out"
+validate_schemas "$svc_override_out"
+override_server_yml="$tmp_dir/override-server.yml"
+yq -r 'select(.kind == "Secret" and .metadata.name == "server-config") | .stringData["server.yml"]' "$svc_override_out" >"$override_server_yml"
+assert_eq "server.cookie.secure override" "$(yq -r '.server.cookie.secure' "$override_server_yml")" "false"
+assert_eq "server Service NodePort override" "$(yq -r 'select(.kind == "Service" and .metadata.name == "server") | .spec.type' "$svc_override_out")" "NodePort"
+assert_eq "server Service pinned nodePort" "$(yq -r 'select(.kind == "Service" and .metadata.name == "server") | .spec.ports[0].nodePort' "$svc_override_out")" "30080"
+assert_eq "redirector Service LoadBalancer override" "$(yq -r 'select(.kind == "Service" and .metadata.name == "redirector") | .spec.type' "$svc_override_out")" "LoadBalancer"
+assert_eq "redirector Service allocateLoadBalancerNodePorts" "$(yq -r 'select(.kind == "Service" and .metadata.name == "redirector") | .spec.allocateLoadBalancerNodePorts' "$svc_override_out")" "true"
+
+# ClusterIP Services allow unset nodePort values (null or 0).
+clusterip_zero_out="$tmp_dir/clusterip-nodeport-zero.yaml"
+render --set 'server.service.ports[0].name=http' --set 'server.service.ports[0].port=80' --set 'server.service.ports[0].nodePort=0' >"$clusterip_zero_out"
+validate_schemas "$clusterip_zero_out"
+assert_eq "server Service ClusterIP nodePort=0" "$(yq -r 'select(.kind == "Service" and .metadata.name == "server") | .spec.type' "$clusterip_zero_out")" "ClusterIP"
+clusterip_null_out="$tmp_dir/clusterip-nodeport-null.yaml"
+render --set 'server.service.ports[0].name=http' --set 'server.service.ports[0].port=80' --set 'server.service.ports[0].nodePort=null' >"$clusterip_null_out"
+validate_schemas "$clusterip_null_out"
+assert_eq "server Service ClusterIP nodePort=null" "$(yq -r 'select(.kind == "Service" and .metadata.name == "server") | .spec.type' "$clusterip_null_out")" "ClusterIP"
+
 echo "==> Running helm template negative validation checks"
 assert_template_fails missing-signing-key "server.badges.signingKey is required"
 assert_template_fails invalid-db-tls-ssl-mode "db.sslMode must be require" \
   -f "$VALUES_FILE" \
+  --set postgresql.enabled=false \
+  --set db.host=db.example.com \
   --set db.tls.mode=verify-full \
   --set db.tls.caCert=dummy-ca
 assert_template_fails service-monitor-without-metrics "server.metrics.serviceMonitor.enabled requires server.metrics.enabled" \
@@ -488,5 +678,99 @@ assert_template_fails hpa-min-above-max "server.deploy.autoscaling.minReplicas c
   -f "$VALUES_FILE" \
   --set server.deploy.autoscaling.enabled=true \
   --set server.deploy.autoscaling.minReplicas=5
+assert_template_fails missing-postgres-tag-and-digest "postgresql.image.tag or postgresql.image.digest is required" \
+  -f "$VALUES_FILE" \
+  --set postgresql.image.tag=""
+assert_template_fails missing-postgres-repository "postgresql.image.repository is required" \
+  -f "$VALUES_FILE" \
+  --set postgresql.image.repository=""
+assert_template_fails invalid-postgres-digest "postgresql.image.digest must be a valid sha256 digest" \
+  -f "$VALUES_FILE" \
+  --set postgresql.image.digest=abc123
+assert_template_fails false-postgres-digest "postgresql.image.digest must be a valid sha256 digest" \
+  -f "$VALUES_FILE" \
+  --set postgresql.image.digest=false
+assert_template_fails server-unsupported-service-type "server.service.type must be one of ClusterIP, NodePort, or LoadBalancer" \
+  -f "$VALUES_FILE" \
+  --set server.service.type=ExternalName
+assert_template_fails server-bool-service-type "server.service.type must be one of ClusterIP, NodePort, or LoadBalancer" \
+  -f "$VALUES_FILE" \
+  --set server.service.type=false
+assert_template_fails redirector-unsupported-service-type "redirector.service.type must be one of ClusterIP, NodePort, or LoadBalancer" \
+  -f "$VALUES_FILE" \
+  --set redirector.enabled=true \
+  --set redirector.service.type=ExternalName
+assert_template_fails server-non-numeric-nodeport "server.service.ports[].nodePort must be a non-negative integer" \
+  -f "$VALUES_FILE" \
+  --set 'server.service.ports[0].name=http' \
+  --set 'server.service.ports[0].port=80' \
+  --set 'server.service.ports[0].nodePort=abc'
+assert_template_fails server-string-nodeport "server.service.ports[].nodePort must be a non-negative integer" \
+  -f "$VALUES_FILE" \
+  --set server.service.type=NodePort \
+  --set 'server.service.ports[0].name=http' \
+  --set 'server.service.ports[0].port=80' \
+  --set-string 'server.service.ports[0].nodePort=30080'
+assert_template_fails server-clusterip-nodeport "server.service.ports[].nodePort cannot be set when server.service.type is ClusterIP" \
+  -f "$VALUES_FILE" \
+  --set 'server.service.ports[0].name=http' \
+  --set 'server.service.ports[0].port=80' \
+  --set 'server.service.ports[0].nodePort=30080'
+assert_template_fails redirector-clusterip-nodeport "redirector.service.ports[].nodePort cannot be set when redirector.service.type is ClusterIP" \
+  -f "$VALUES_FILE" \
+  --set redirector.enabled=true \
+  --set 'redirector.service.ports[0].name=http' \
+  --set 'redirector.service.ports[0].port=80' \
+  --set 'redirector.service.ports[0].nodePort=30081'
+assert_template_fails removed-bitnami-auth "postgresql.auth, postgresql.primary, and postgresql.global were removed" \
+  -f "$VALUES_FILE" \
+  --set postgresql.auth.database=ocg
+assert_template_fails removed-bitnami-primary "postgresql.auth, postgresql.primary, and postgresql.global were removed" \
+  -f "$VALUES_FILE" \
+  --set postgresql.primary.resourcesPreset=small
+assert_template_fails removed-bitnami-global "postgresql.auth, postgresql.primary, and postgresql.global were removed" \
+  -f "$VALUES_FILE" \
+  --set postgresql.global.security.allowInsecureImages=true
+assert_template_fails missing-external-db-host "db.host is required when postgresql.enabled is false" \
+  -f "$VALUES_FILE" \
+  --set postgresql.enabled=false
+assert_template_fails bundled-db-with-host "db.host cannot be set when postgresql.enabled is true" \
+  -f "$VALUES_FILE" \
+  --set db.host=db.example.com
+assert_template_fails bundled-db-with-ssl-require "db.sslMode=require and db.tls.mode verification are not supported with the bundled PostgreSQL deployment" \
+  -f "$VALUES_FILE" \
+  --set db.sslMode=require
+assert_template_fails bundled-db-dbname-equals "db.dbname must not contain '=' or start with a postgres:// URI scheme" \
+  -f "$VALUES_FILE" \
+  --set db.dbname=a=b
+assert_template_fails invalid-db-port-high "db.port must be an integer between 1 and 65535" \
+  -f "$VALUES_FILE" \
+  --set db.port=70000
+assert_template_fails invalid-db-port-zero "db.port must be an integer between 1 and 65535" \
+  -f "$VALUES_FILE" \
+  --set db.port=0
+assert_template_fails invalid-db-port-string "db.port must be an integer between 1 and 65535" \
+  -f "$VALUES_FILE" \
+  --set db.port=abc
+printf '%s\n' 'db:' '  password: "line1\nline2"' >"$tmp_dir/newline-password-values.yaml"
+assert_template_fails newline-db-password "db.password must not contain newline characters" \
+  -f "$VALUES_FILE" \
+  -f "$tmp_dir/newline-password-values.yaml"
+printf '%s\n' 'postgresql:' '  enabled: false' 'db:' '  host: "db.example.com\nport = 1"' >"$tmp_dir/newline-host-values.yaml"
+assert_template_fails newline-db-host "db.host must not contain newline characters" \
+  -f "$VALUES_FILE" \
+  -f "$tmp_dir/newline-host-values.yaml"
+assert_template_fails missing-db-password "db.password is required when postgresql.enabled is true" \
+  -f "$VALUES_FILE" \
+  --set db.password=""
+assert_template_fails missing-db-user "db.user is required when postgresql.enabled is true" \
+  -f "$VALUES_FILE" \
+  --set db.user=""
+assert_template_fails missing-db-dbname "db.dbname is required when postgresql.enabled is true" \
+  -f "$VALUES_FILE" \
+  --set db.dbname=""
+assert_template_fails missing-postgres-persistence-size "postgresql.persistence.size is required when postgresql.persistence.enabled is true" \
+  -f "$VALUES_FILE" \
+  --set postgresql.persistence.size=""
 
 echo "All Helm chart checks passed."

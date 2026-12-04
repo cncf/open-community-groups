@@ -75,24 +75,78 @@ longest resource name ("db-migrator-install" = 19 chars).
 {{- end -}}
 
 {{/*
+Format a scalar value as a plain string without scientific notation for whole-number floats
+(Helm parses unquoted YAML integers >= 1e6 as float64), returning empty string for nil.
+*/}}
+{{- define "chart.scalarToString" -}}
+{{- if kindIs "invalid" . -}}
+{{- else if and (kindIs "float64" .) (eq . (float64 (int64 .))) -}}
+{{- printf "%.0f" . -}}
+{{- else -}}
+{{- toString . -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Resource name for the bundled PostgreSQL StatefulSet, Service, and Secret.
+Always scoped by the release name and capped at 52 characters so StatefulSet
+controller-revision-hash labels (<name>-<10-char-hash>) stay within Kubernetes' 63-char limit.
+*/}}
+{{- define "chart.postgresqlFullname" -}}
+{{- printf "%s-postgresql" (.Release.Name | trunc 41 | trimSuffix "-") -}}
+{{- end -}}
+
+{{/*
+Database host: bundled PostgreSQL Service DNS name when postgresql.enabled is true,
+otherwise db.host (validated non-empty by chart.validateDbConfig).
+*/}}
+{{- define "chart.dbHost" -}}
+{{- if .Values.postgresql.enabled -}}
+{{- printf "%s.%s" (include "chart.postgresqlFullname" .) .Release.Namespace -}}
+{{- else -}}
+{{- include "chart.scalarToString" .Values.db.host -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Resolve the PostgreSQL image reference (digest overrides tag when set).
+*/}}
+{{- define "chart.postgresqlImage" -}}
+{{- $image := .Values.postgresql.image | default dict }}
+{{- $registry := include "chart.scalarToString" $image.registry | trimSuffix "/" }}
+{{- $repository := include "chart.scalarToString" (required "postgresql.image.repository is required" $image.repository) }}
+{{- $imageRef := $repository }}
+{{- if $registry }}
+{{- $imageRef = printf "%s/%s" $registry $repository }}
+{{- end }}
+{{- $hasDigest := and (not (kindIs "invalid" $image.digest)) (ne (toString $image.digest) "") }}
+{{- if $hasDigest }}
+{{- $digest := include "chart.scalarToString" $image.digest }}
+{{- if not (regexMatch "^sha256:[a-f0-9]{64}$" $digest) }}
+{{- fail "postgresql.image.digest must be a valid sha256 digest (sha256:<64 lowercase hex chars>)" }}
+{{- end }}
+{{- printf "%s@%s" $imageRef $digest }}
+{{- else }}
+{{- $tag := include "chart.scalarToString" (required "postgresql.image.tag or postgresql.image.digest is required" $image.tag) }}
+{{- printf "%s:%s" $imageRef $tag }}
+{{- end }}
+{{- end -}}
+
+{{/*
 Provide an init container to verify the database is accessible
 */}}
 {{- define "chart.checkDbIsReadyInitContainer" -}}
 {{- $securityContext := default (dict) .Values.checkDbIsReadyInitContainer.securityContext }}
 name: check-db-ready
-{{ if .Values.postgresql.image.registry -}}
-image: {{ .Values.postgresql.image.registry }}/{{ .Values.postgresql.image.repository }}:{{ .Values.postgresql.image.tag }}
-{{- else -}}
-image: {{ .Values.postgresql.image.repository }}:{{ .Values.postgresql.image.tag }}
-{{- end }}
+image: {{ include "chart.postgresqlImage" . }}
 imagePullPolicy: {{ .Values.pullPolicy }}
 env:
   - name: PGHOST
-    value: {{ default (printf "%s-postgresql.%s" .Release.Name .Release.Namespace) .Values.db.host }}
+    value: {{ include "chart.dbHost" . | quote }}
   - name: PGPORT
-    value: "{{ .Values.db.port }}"
+    value: {{ include "chart.scalarToString" .Values.db.port | quote }}
   - name: PGUSER
-    value: "{{ .Values.db.user }}"
+    value: {{ include "chart.scalarToString" .Values.db.user | quote }}
 {{- if $securityContext }}
 securityContext:{{- toYaml $securityContext | nindent 2 }}
 {{- else }}
@@ -102,13 +156,19 @@ command: ['sh', '-c', 'until pg_isready; do echo waiting for database; sleep 2; 
 {{- end -}}
 
 {{/*
-Validate database TLS configuration consistency
+Validate database configuration consistency (TLS, port, bundled vs external mode)
 */}}
 {{- define "chart.validateDbConfig" -}}
 {{- $sslMode := lower (.Values.db.sslMode | default "") -}}
 {{- $tls := .Values.db.tls | default dict -}}
 {{- $tlsCaCert := $tls.caCert | default "" -}}
 {{- $tlsMode := $tls.mode | default "none" -}}
+{{- $pg := .Values.postgresql | default dict -}}
+{{- $pgPersistence := $pg.persistence | default dict -}}
+{{- $portStr := include "chart.scalarToString" (.Values.db.port | default "") -}}
+{{- if or (not (regexMatch "^[1-9][0-9]*$" $portStr)) (gt (atoi $portStr) 65535) -}}
+{{- fail "db.port must be an integer between 1 and 65535" -}}
+{{- end -}}
 {{- if not (has $sslMode (list "disable" "prefer" "require")) -}}
 {{- fail "db.sslMode must be one of disable, prefer or require" -}}
 {{- end -}}
@@ -123,6 +183,51 @@ Validate database TLS configuration consistency
 {{- end -}}
 {{- if and (ne $tlsMode "none") (ne $sslMode "require") -}}
 {{- fail "db.sslMode must be require when db.tls.mode enables certificate verification" -}}
+{{- end -}}
+{{- if or (hasKey $pg "auth") (hasKey $pg "primary") (hasKey $pg "global") -}}
+{{- fail "postgresql.auth, postgresql.primary, and postgresql.global were removed when replacing the Bitnami subchart; use db.{dbname,user,password}, postgresql.persistence, and postgresql.resources instead" -}}
+{{- end -}}
+{{- if $pg.enabled -}}
+{{- if .Values.db.host -}}
+{{- fail "db.host cannot be set when postgresql.enabled is true (set postgresql.enabled to false to use an external database)" -}}
+{{- end -}}
+{{- if eq $sslMode "require" -}}
+{{- fail "db.sslMode=require and db.tls.mode verification are not supported with the bundled PostgreSQL deployment (set postgresql.enabled to false for TLS-enabled external databases)" -}}
+{{- end -}}
+{{- $dbname := include "chart.scalarToString" (required "db.dbname is required when postgresql.enabled is true" .Values.db.dbname) -}}
+{{- if or (contains "=" $dbname) (hasPrefix "postgres://" $dbname) (hasPrefix "postgresql://" $dbname) -}}
+{{- fail "db.dbname must not contain '=' or start with a postgres:// URI scheme when postgresql.enabled is true" -}}
+{{- end -}}
+{{- $_ := required "db.user is required when postgresql.enabled is true" .Values.db.user -}}
+{{- $_ := required "db.password is required when postgresql.enabled is true" .Values.db.password -}}
+{{- if $pgPersistence.enabled -}}
+{{- $_ := required "postgresql.persistence.size is required when postgresql.persistence.enabled is true" $pgPersistence.size -}}
+{{- end -}}
+{{- else -}}
+{{- $_ := required "db.host is required when postgresql.enabled is false" .Values.db.host -}}
+{{- end -}}
+{{- range $field := list "host" "dbname" "user" "password" -}}
+{{- $val := index $.Values.db $field -}}
+{{- if and (not (kindIs "invalid" $val)) (regexMatch "[\r\n]" (include "chart.scalarToString" $val)) -}}
+{{- fail (printf "db.%s must not contain newline characters" $field) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Guard live upgrades against in-place Bitnami StatefulSet replacement before hooks run
+(lookup returns empty during offline helm template renders).
+*/}}
+{{- define "chart.validatePostgresqlUpgrade" -}}
+{{- if .Release.IsUpgrade -}}
+{{- $fullname := include "chart.postgresqlFullname" . -}}
+{{- $legacyName := ternary (.Release.Name | trunc 63 | trimSuffix "-") (printf "%s-postgresql" .Release.Name | trunc 63 | trimSuffix "-") (contains "postgresql" .Release.Name) -}}
+{{- range $candidate := uniq (list $fullname $legacyName) -}}
+{{- $existing := lookup "apps/v1" "StatefulSet" $.Release.Namespace $candidate -}}
+{{- if and $existing (eq (dig "spec" "selector" "matchLabels" "app.kubernetes.io/name" "" $existing) "postgresql") (eq (dig "spec" "selector" "matchLabels" "app.kubernetes.io/component" "" $existing) "primary") (eq (dig "spec" "selector" "matchLabels" "app.kubernetes.io/instance" "" $existing) $.Release.Name) -}}
+{{- fail (printf "in-place upgrade from the Bitnami postgresql StatefulSet (%s) is not supported; back up data, migrate to an external PostgreSQL 17 + PostGIS instance (postgresql.enabled=false) or uninstall and reinstall fresh (see CHANGELOG.md)" $candidate) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 
@@ -363,6 +468,30 @@ spec:
   egress:
     {{- include "chart.tplvalues.render" (dict "value" . "context" $.context) | nindent 4 }}
   {{- end }}
+{{- end -}}
+
+{{/*
+Validate that Service type is supported (ClusterIP, NodePort, LoadBalancer) and that
+ports[].nodePort entries are numeric integers and unset (omitted, null, or 0) on ClusterIP.
+Usage:
+{{ include "chart.validateServicePorts" (dict "component" "server" "serviceType" $serviceType "ports" .Values.server.service.ports) }}
+*/}}
+{{- define "chart.validateServicePorts" -}}
+{{- if not (and (kindIs "string" .serviceType) (has .serviceType (list "ClusterIP" "NodePort" "LoadBalancer"))) -}}
+{{- fail (printf "%s.service.type must be one of ClusterIP, NodePort, or LoadBalancer" .component) -}}
+{{- end -}}
+{{- range .ports -}}
+{{- if not (kindIs "invalid" .nodePort) -}}
+{{- $isNumber := or (kindIs "int" .nodePort) (kindIs "int64" .nodePort) (kindIs "float64" .nodePort) -}}
+{{- $npStr := include "chart.scalarToString" .nodePort -}}
+{{- if not (and $isNumber (regexMatch "^[0-9]+$" $npStr)) -}}
+{{- fail (printf "%s.service.ports[].nodePort must be a non-negative integer" $.component) -}}
+{{- end -}}
+{{- if and (eq $.serviceType "ClusterIP") (ne (atoi $npStr) 0) -}}
+{{- fail (printf "%s.service.ports[].nodePort cannot be set when %s.service.type is ClusterIP (remove nodePort or set type to NodePort)" $.component $.component) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 
 {{/*

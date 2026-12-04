@@ -1,0 +1,136 @@
+{{- if .Values.postgresql.enabled -}}
+{{- include "chart.validatePostgresqlUpgrade" . }}
+{{- $pg := .Values.postgresql }}
+{{- $persistence := $pg.persistence | default dict }}
+{{- $dbname := include "chart.scalarToString" .Values.db.dbname }}
+{{- $user := include "chart.scalarToString" .Values.db.user }}
+{{- $fullname := include "chart.postgresqlFullname" . }}
+{{- $pgIsReady := list "pg_isready" "-h" "127.0.0.1" "-p" "5432" "-U" $user "-d" $dbname }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $fullname }}
+  labels:
+    app.kubernetes.io/component: postgresql
+    {{- include "chart.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  serviceName: {{ $fullname }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: postgresql
+      {{- include "chart.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: postgresql
+        {{- include "chart.selectorLabels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with $pg.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: postgresql
+          image: {{ include "chart.postgresqlImage" . }}
+          imagePullPolicy: {{ .Values.pullPolicy }}
+          {{- with $pg.containerSecurityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+            - name: POSTGRES_DB
+              value: {{ $dbname | quote }}
+            - name: POSTGRES_PASSWORD_FILE
+              value: /run/secrets/postgresql/password
+            - name: POSTGRES_USER
+              value: {{ $user | quote }}
+          ports:
+            - name: postgresql
+              containerPort: 5432
+              protocol: TCP
+          {{- with $pg.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          # Kubernetes sends SIGTERM (PostgreSQL smart shutdown, which waits for idle client pools);
+          # trigger a fast shutdown in preStop to avoid waiting out terminationGracePeriodSeconds.
+          lifecycle:
+            preStop:
+              exec:
+                command:
+                  - /bin/sh
+                  - -c
+                  - pg_ctl -D "$PGDATA" -m fast -w stop || true
+          startupProbe:
+            exec:
+              command:
+                {{- toYaml $pgIsReady | nindent 16 }}
+            failureThreshold: 30
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            exec:
+              command:
+                {{- toYaml $pgIsReady | nindent 16 }}
+            failureThreshold: 6
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            exec:
+              command:
+                {{- toYaml $pgIsReady | nindent 16 }}
+            failureThreshold: 6
+            periodSeconds: 10
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: pgdata
+              mountPath: /var/lib/postgresql/data
+            - name: dshm
+              mountPath: /dev/shm
+            - name: run
+              mountPath: /var/run/postgresql
+            - name: secrets
+              mountPath: /run/secrets/postgresql
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: dshm
+          emptyDir:
+            medium: Memory
+        - name: run
+          emptyDir: {}
+        - name: secrets
+          secret:
+            secretName: {{ $fullname }}
+        - name: tmp
+          emptyDir: {}
+        {{- if not $persistence.enabled }}
+        - name: pgdata
+          emptyDir: {}
+        {{- end }}
+  {{- if $persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: pgdata
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        {{- if $persistence.storageClass }}
+        storageClassName: {{ $persistence.storageClass | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ include "chart.scalarToString" $persistence.size | quote }}
+  {{- end }}
+{{- end }}
