@@ -136,37 +136,46 @@ impl PgNotificationsManager {
 
         // Setup and run workers to enqueue due notifications
         for _ in 1..=NUM_ENQUEUE_WORKERS {
-            let worker = EnqueueWorker {
+            let worker = Arc::new(EnqueueWorker {
                 cancellation_token: background_tasks.cancellation_token(),
                 db: db.clone(),
-            };
-            background_tasks.spawn("notifications-enqueue", async move {
-                worker.run().await;
+            });
+            background_tasks.spawn("notifications-enqueue", move || {
+                let worker = worker.clone();
+                async move {
+                    worker.run().await;
+                }
             });
         }
 
         // Setup and run workers to recover abandoned notification delivery claims
         for _ in 1..=NUM_DELIVERY_RECOVERY_WORKERS {
-            let worker = DeliveryRecoveryWorker {
+            let worker = Arc::new(DeliveryRecoveryWorker {
                 cancellation_token: background_tasks.cancellation_token(),
                 db: db.clone(),
-            };
-            background_tasks.spawn("notifications-delivery-recovery", async move {
-                worker.run().await;
+            });
+            background_tasks.spawn("notifications-delivery-recovery", move || {
+                let worker = worker.clone();
+                async move {
+                    worker.run().await;
+                }
             });
         }
 
         // Setup and run workers to deliver notifications
         for _ in 1..=NUM_DELIVERY_WORKERS {
-            let worker = DeliveryWorker {
+            let worker = Arc::new(DeliveryWorker {
                 base_url: base_url.clone(),
                 cancellation_token: background_tasks.cancellation_token(),
                 cfg: cfg.clone(),
                 db: db.clone(),
                 email_sender: email_sender.clone(),
-            };
-            background_tasks.spawn("notifications-delivery", async move {
-                worker.run().await;
+            });
+            background_tasks.spawn("notifications-delivery", move || {
+                let worker = worker.clone();
+                async move {
+                    worker.run().await;
+                }
             });
         }
 

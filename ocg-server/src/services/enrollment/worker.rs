@@ -1,5 +1,7 @@
 //! Background reconciliation for due event enrollment reservations.
 
+use std::sync::Arc;
+
 use tokio_util::sync::CancellationToken;
 use tracing::error;
 
@@ -26,13 +28,16 @@ pub(crate) fn start_enrollment_workers(
 ) {
     // Start independent workers with shared graceful-shutdown coordination
     for _ in 0..NUM_ENROLLMENT_WORKERS {
-        let worker = EnrollmentWorker {
+        let worker = Arc::new(EnrollmentWorker {
             cancellation_token: background_tasks.cancellation_token(),
             db: db.clone(),
             payment_provider,
-        };
-        background_tasks.spawn("enrollment", async move {
-            worker.run().await;
+        });
+        background_tasks.spawn("enrollment", move || {
+            let worker = worker.clone();
+            async move {
+                worker.run().await;
+            }
         });
     }
 }

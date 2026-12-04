@@ -1,6 +1,9 @@
 //! Background processing for provider-mediated payment jobs.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 
 use anyhow::Result;
 use tokio_util::sync::CancellationToken;
@@ -47,15 +50,18 @@ pub(in crate::services::payments) fn start(
 
     // Start provider workers even when this deployment has no configured provider
     for _ in 0..NUM_WORKERS {
-        let worker = Worker {
+        let worker = Arc::new(Worker {
             cancellation_token: background_tasks.cancellation_token(),
             db: db.clone(),
             next_kind_index: AtomicUsize::new(0),
             notification_composer: notification_composer.clone(),
             payments_provider: payments_provider.cloned(),
-        };
-        background_tasks.spawn("payments-jobs", async move {
-            worker.run().await;
+        });
+        background_tasks.spawn("payments-jobs", move || {
+            let worker = worker.clone();
+            async move {
+                worker.run().await;
+            }
         });
     }
 }

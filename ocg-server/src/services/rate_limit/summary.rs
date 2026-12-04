@@ -70,12 +70,15 @@ macro_rules! event_at {
 
 /// Starts the rate limiting summary worker.
 pub(super) fn start(rate_limiter: Arc<RateLimiter>, background_tasks: &BackgroundTasks) {
-    let reporter = Reporter {
+    let reporter = Arc::new(Reporter {
         cancellation_token: background_tasks.cancellation_token(),
         rate_limiter,
-    };
-    background_tasks.spawn("rate-limit-summary", async move {
-        reporter.run().await;
+    });
+    background_tasks.spawn("rate-limit-summary", move || {
+        let reporter = reporter.clone();
+        async move {
+            reporter.run().await;
+        }
     });
 }
 

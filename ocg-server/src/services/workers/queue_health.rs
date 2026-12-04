@@ -2,10 +2,10 @@
 //!
 //! The reporter reads the backlog and dead-letter counts of durable job
 //! queues, meeting synchronization and auto-end backlogs, overdue enrollment
-//! holds, and the running instances and unexpected exits of every worker,
-//! emitting them through tracing and Prometheus gauges.
+//! holds, and the running, exhausted, and unexpected-exit counts of every
+//! worker, emitting them through tracing and Prometheus gauges.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
@@ -37,13 +37,16 @@ pub(crate) fn start(
     worker_registry: WorkerRegistry,
     background_tasks: &BackgroundTasks,
 ) {
-    let reporter = Reporter {
+    let reporter = Arc::new(Reporter {
         cancellation_token: background_tasks.cancellation_token(),
         db: db.clone(),
         worker_registry,
-    };
-    background_tasks.spawn("queue-health", async move {
-        reporter.run().await;
+    });
+    background_tasks.spawn("queue-health", move || {
+        let reporter = reporter.clone();
+        async move {
+            reporter.run().await;
+        }
     });
 }
 
@@ -125,12 +128,13 @@ impl Reporter {
             }
         }
 
-        // Log the running instances and unexpected exits of every worker
+        // Log the running, exhausted, and unexpected exit counts of every worker
         for (worker, status) in self.worker_registry.snapshot() {
             info!(
                 worker,
+                exhausted = status.exhausted,
                 running = status.running,
-                unexpected_exits = status.unexpected_exits.len(),
+                unexpected_exits = status.unexpected_exits_total,
                 "worker health"
             );
         }

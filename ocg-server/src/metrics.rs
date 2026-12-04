@@ -85,6 +85,9 @@ const METRIC_RATE_LIMIT_VERDICTS_TOTAL: &str = "ocg_rate_limit_verdicts_total";
 /// Counter tracking background workers that returned before graceful shutdown.
 const METRIC_WORKER_EARLY_RETURNS_TOTAL: &str = "ocg_worker_early_returns_total";
 
+/// Gauge reporting background worker instances that exhausted their restart budget.
+const METRIC_WORKER_EXHAUSTED: &str = "ocg_worker_exhausted";
+
 /// Counter tracking background worker panics by worker name.
 const METRIC_WORKER_PANICS_TOTAL: &str = "ocg_worker_panics_total";
 
@@ -331,6 +334,11 @@ pub(crate) fn record_worker_early_return(worker: &'static str) {
     counter!(METRIC_WORKER_EARLY_RETURNS_TOTAL, "worker" => worker).increment(1);
 }
 
+/// Updates the exhausted instance gauge for a named background worker.
+pub(crate) fn record_worker_exhausted(worker: &'static str, exhausted: usize) {
+    gauge!(METRIC_WORKER_EXHAUSTED, "worker" => worker).set(count_as_f64(exhausted));
+}
+
 /// Records a background worker panic.
 pub(crate) fn record_worker_panic(worker: &'static str) {
     counter!(METRIC_WORKER_PANICS_TOTAL, "worker" => worker).increment(1);
@@ -390,10 +398,11 @@ pub(crate) fn record_worker_queue_health(health: &WorkerQueueHealth) {
     gauge!(METRIC_WORKER_QUEUE_HEALTH_LAST_SUCCESS_TIMESTAMP_SECONDS).set(timestamp_secs);
 }
 
-/// Initializes counter series for a newly registered worker and sets its running count.
-pub(crate) fn record_worker_registered(worker: &'static str, running: usize) {
+/// Initializes counter and gauge series for a newly registered worker.
+pub(crate) fn record_worker_registered(worker: &'static str, running: usize, exhausted: usize) {
     counter!(METRIC_WORKER_EARLY_RETURNS_TOTAL, "worker" => worker).increment(0);
     counter!(METRIC_WORKER_PANICS_TOTAL, "worker" => worker).increment(0);
+    record_worker_exhausted(worker, exhausted);
     record_worker_running(worker, running);
 }
 
@@ -521,6 +530,11 @@ fn describe_metrics() {
         METRIC_WORKER_EARLY_RETURNS_TOTAL,
         Unit::Count,
         "Total background worker tasks that returned before graceful shutdown."
+    );
+    describe_gauge!(
+        METRIC_WORKER_EXHAUSTED,
+        Unit::Count,
+        "Number of instances of each named background worker that exhausted their restart budget."
     );
     describe_counter!(
         METRIC_WORKER_PANICS_TOTAL,

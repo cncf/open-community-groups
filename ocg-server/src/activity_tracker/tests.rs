@@ -245,12 +245,15 @@ async fn test_drains_queued_activities_on_stop() {
 
     // Start the aggregator and stop it immediately to force a drain
     let aggregator = Aggregator {
+        activities_rx: Mutex::new(activities_rx),
         batches_tx,
         cancellation_token: cancellation_token.clone(),
+        reported_dropped_events: AtomicU64::new(0),
+        reported_dropped_utm_attributions: AtomicU64::new(0),
         stats: Arc::new(ActivityTrackerStats::default()),
     };
     let aggregator_handle = tokio::spawn(async move {
-        aggregator.run(activities_rx).await;
+        aggregator.run().await;
     });
     cancellation_token.cancel();
     aggregator_handle.await.unwrap();
@@ -431,12 +434,15 @@ async fn test_keeps_aggregating_when_flusher_is_busy() {
     let cancellation_token = CancellationToken::new();
     let stats = Arc::new(ActivityTrackerStats::default());
     let aggregator = Aggregator {
+        activities_rx: Mutex::new(activities_rx),
         batches_tx,
         cancellation_token: cancellation_token.clone(),
+        reported_dropped_events: AtomicU64::new(0),
+        reported_dropped_utm_attributions: AtomicU64::new(0),
         stats: stats.clone(),
     };
     let aggregator_handle = tokio::spawn(async move {
-        aggregator.run(activities_rx).await;
+        aggregator.run().await;
     });
 
     // Track an activity and let a flush tick pass while the flusher is busy
@@ -518,9 +524,76 @@ async fn test_flusher_continues_after_database_failure() {
 
     // Run the flusher until the channel closes
     let flusher = Flusher {
+        batches_rx: Mutex::new(batches_rx),
         db: Arc::new(mock_db),
     };
-    flusher.run(batches_rx).await;
+    flusher.run().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn test_flusher_restarts_after_panic_and_keeps_consuming_batches() {
+    // Setup a database that panics on the first batch and persists the second batch
+    let day = current_day();
+    let second_batch_persisted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let second_batch_persisted_for_db = second_batch_persisted.clone();
+    let mut seq = mockall::Sequence::new();
+    let mut mock_db = MockDBActivityTracker::new();
+    mock_db
+        .expect_update_community_views()
+        .with(eq(vec![(*COMMUNITY1_ID, day.clone(), 1)]))
+        .times(1)
+        .in_sequence(&mut seq)
+        .returning(|_| panic!("transient flusher panic"));
+    mock_db
+        .expect_update_community_views()
+        .with(eq(vec![(*COMMUNITY2_ID, day, 1)]))
+        .times(1)
+        .in_sequence(&mut seq)
+        .returning(move |_| {
+            second_batch_persisted_for_db.store(true, Ordering::SeqCst);
+            Ok(())
+        });
+    let mock_db = Arc::new(mock_db);
+
+    // Start the tracker and trigger a first flush that panics the flusher
+    let background_tasks = BackgroundTasks::new(Duration::from_secs(5));
+    let registry = background_tasks.registry();
+    let tracker = ActivityTrackerDB::new(mock_db.clone(), &background_tasks);
+    tracker
+        .track(Activity::CommunityView {
+            community_id: *COMMUNITY1_ID,
+        })
+        .await
+        .unwrap();
+    sleep(FLUSH_FREQUENCY * 2).await;
+    assert_eq!(
+        registry.snapshot()["activity-flusher"].unexpected_exits_total,
+        1
+    );
+
+    // Wait past the restart backoff, queue another activity, and verify the restarted flusher persists it
+    sleep(Duration::from_secs(2)).await;
+    assert_eq!(registry.snapshot()["activity-flusher"].running, 1);
+    tracker
+        .track(Activity::CommunityView {
+            community_id: *COMMUNITY2_ID,
+        })
+        .await
+        .unwrap();
+    sleep(FLUSH_FREQUENCY * 2).await;
+
+    // Check the restarted flusher persisted the second batch with no further panics
+    assert!(second_batch_persisted.load(Ordering::SeqCst));
+    assert_eq!(
+        registry.snapshot()["activity-flusher"].unexpected_exits_total,
+        1
+    );
+    assert_eq!(registry.snapshot()["activity-flusher"].exhausted, 0);
+
+    // Shutdown cleanly so the test body drops the last Arc and verifies mockall expectations
+    background_tasks.shutdown().await;
+    assert_eq!(registry.snapshot()["activity-flusher"].running, 0);
+    drop(mock_db);
 }
 
 #[tokio::test]
@@ -562,9 +635,10 @@ async fn test_flusher_writes_event_views_utm() {
 
     // Run the flusher until the channel closes
     let flusher = Flusher {
+        batches_rx: Mutex::new(batches_rx),
         db: Arc::new(mock_db),
     };
-    flusher.run(batches_rx).await;
+    flusher.run().await;
 }
 
 /// Test that shutdown completes within the grace period while the flusher is congested.
@@ -578,13 +652,19 @@ async fn test_shutdown_under_congestion_exits_within_grace_period() {
     // Start the aggregator under shutdown coordination with a five second grace period
     let background_tasks = BackgroundTasks::new(Duration::from_secs(5));
     let stats = Arc::new(ActivityTrackerStats::default());
-    let aggregator = Aggregator {
+    let aggregator = Arc::new(Aggregator {
+        activities_rx: Mutex::new(activities_rx),
         batches_tx,
         cancellation_token: background_tasks.cancellation_token(),
+        reported_dropped_events: AtomicU64::new(0),
+        reported_dropped_utm_attributions: AtomicU64::new(0),
         stats: stats.clone(),
-    };
-    background_tasks.spawn("activity-aggregator", async move {
-        aggregator.run(activities_rx).await;
+    });
+    background_tasks.spawn("activity-aggregator", move || {
+        let aggregator = aggregator.clone();
+        async move {
+            aggregator.run().await;
+        }
     });
 
     // Queue an activity so the shutdown flush has a batch to hand over
