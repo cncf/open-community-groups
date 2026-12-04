@@ -1,6 +1,6 @@
 //! Background processing for durable badge award jobs.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use anyhow::Result;
 use tokio_util::sync::CancellationToken;
@@ -46,23 +46,29 @@ const PROCESSING_TIMEOUT: Duration = Duration::from_mins(15);
 pub(crate) fn start_badge_award_workers(db: &DynDB, background_tasks: &BackgroundTasks) {
     // Start bounded award processors
     for _ in 0..NUM_AWARD_WORKERS {
-        let worker = BadgeAwardWorker {
+        let worker = Arc::new(BadgeAwardWorker {
             cancellation_token: background_tasks.cancellation_token(),
             db: db.clone(),
-        };
-        background_tasks.spawn("badges-award", async move {
-            worker.run().await;
+        });
+        background_tasks.spawn("badges-award", move || {
+            let worker = worker.clone();
+            async move {
+                worker.run().await;
+            }
         });
     }
 
     // Start recovery and cleanup maintenance
     for _ in 0..NUM_AWARD_RECOVERY_WORKERS {
-        let worker = BadgeAwardRecoveryWorker {
+        let worker = Arc::new(BadgeAwardRecoveryWorker {
             cancellation_token: background_tasks.cancellation_token(),
             db: db.clone(),
-        };
-        background_tasks.spawn("badges-award-recovery", async move {
-            worker.run().await;
+        });
+        background_tasks.spawn("badges-award-recovery", move || {
+            let worker = worker.clone();
+            async move {
+                worker.run().await;
+            }
         });
     }
 }

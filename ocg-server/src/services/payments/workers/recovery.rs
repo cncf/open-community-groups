@@ -1,6 +1,6 @@
 //! Background recovery for payment claims abandoned by interrupted workers.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use anyhow::Result;
 use tokio_util::sync::CancellationToken;
@@ -24,12 +24,15 @@ const PAUSE_ON_RECOVERY: Duration = Duration::from_mins(1);
 pub(in crate::services::payments) fn start(db: &DynDB, background_tasks: &BackgroundTasks) {
     // Start recovery workers under shared graceful-shutdown coordination
     for _ in 0..NUM_WORKERS {
-        let worker = Worker {
+        let worker = Arc::new(Worker {
             cancellation_token: background_tasks.cancellation_token(),
             db: db.clone(),
-        };
-        background_tasks.spawn("payments-recovery", async move {
-            worker.run().await;
+        });
+        background_tasks.spawn("payments-recovery", move || {
+            let worker = worker.clone();
+            async move {
+                worker.run().await;
+            }
         });
     }
 }

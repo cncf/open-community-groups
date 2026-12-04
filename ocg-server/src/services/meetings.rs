@@ -216,37 +216,46 @@ impl MeetingsManager {
     ) -> Self {
         // Setup and run workers to auto-end overdue meetings
         for _ in 1..=NUM_AUTO_END_WORKERS {
-            let worker = MeetingsAutoEndWorker {
+            let worker = Arc::new(MeetingsAutoEndWorker {
                 cancellation_token: background_tasks.cancellation_token(),
                 db: db.clone(),
                 providers: providers.clone(),
-            };
-            background_tasks.spawn("meetings-auto-end", async move {
-                worker.run().await;
+            });
+            background_tasks.spawn("meetings-auto-end", move || {
+                let worker = worker.clone();
+                async move {
+                    worker.run().await;
+                }
             });
         }
 
         // Setup and run workers to recover abandoned meeting processing claims
         for _ in 1..=NUM_CLAIM_RECOVERY_WORKERS {
-            let worker = MeetingsClaimRecoveryWorker {
+            let worker = Arc::new(MeetingsClaimRecoveryWorker {
                 cancellation_token: background_tasks.cancellation_token(),
                 db: db.clone(),
-            };
-            background_tasks.spawn("meetings-claim-recovery", async move {
-                worker.run().await;
+            });
+            background_tasks.spawn("meetings-claim-recovery", move || {
+                let worker = worker.clone();
+                async move {
+                    worker.run().await;
+                }
             });
         }
 
         // Setup and run workers to synchronize meetings
         for _ in 1..=NUM_SYNC_WORKERS {
-            let worker = MeetingsSyncWorker {
+            let worker = Arc::new(MeetingsSyncWorker {
                 cancellation_token: background_tasks.cancellation_token(),
                 db: db.clone(),
                 providers: providers.clone(),
                 zoom_cfg: zoom_cfg.clone(),
-            };
-            background_tasks.spawn("meetings-sync", async move {
-                worker.run().await;
+            });
+            background_tasks.spawn("meetings-sync", move || {
+                let worker = worker.clone();
+                async move {
+                    worker.run().await;
+                }
             });
         }
 

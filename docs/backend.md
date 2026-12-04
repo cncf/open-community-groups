@@ -464,12 +464,23 @@ Workers are built on `services/workers.rs`: `run_worker` drives
 cancellation-aware iterations, `claim_loop` claims and releases jobs, and
 `BackgroundTasks` spawns and observes workers.
 
-- `BackgroundTasks::spawn` takes a worker name; several instances may share
-  one. A tracked monitor records how each worker ended in the shared
-  `WorkerRegistry`: a return after cancellation or an abort during shutdown
-  is an expected stop, anything else is an unexpected exit logged with the
-  worker name. Workers are not restarted automatically; a dead worker stays
-  dead until the process restarts, and the error log line is the alert.
+- `BackgroundTasks::spawn` takes a worker name and a worker factory so the
+  supervisor can rebuild the worker after a panic; several instances may share
+  a name. Any state that must survive a panic (such as shared channel
+  receivers) must live outside the spawned future. A tracked monitor records
+  how each worker ended in the shared `WorkerRegistry`: a return after
+  cancellation or an abort during shutdown is an expected stop, while a return
+  before cancellation or a panic is an unexpected exit logged with the worker
+  name and recorded in `/metrics`.
+- Panicked workers (including synchronous panics in the worker factory) are
+  restarted automatically with bounded exponential backoff up to a per-worker
+  consecutive restart budget (reset after a sustained healthy run), healing
+  transient panics without restarting the process. Backoff sleeps are
+  cancellation-aware so shutdown never waits on them. A worker that panics
+  during shutdown, returns early before cancellation, or exhausts its restart
+  budget is not restarted; an exhausted worker stays stopped until the process
+  restarts, logs an error, and raises `ocg_worker_exhausted` so alerts fire
+  without impacting HTTP serving capacity.
 - Worker and database state are deliberately kept out of the HTTP probes,
   and both probes sit outside session loading so a request carrying a session
   cookie never touches PostgreSQL. `/health-check` is strictly the readiness
@@ -488,9 +499,10 @@ cancellation-aware iterations, `claim_loop` claims and releases jobs, and
   stops immediately. Worker shutdown starts after the HTTP server stops.
 - `BackgroundTasks::shutdown` cancels every worker and waits up to
   `server.shutdown_grace_period_secs` for them to finish their in-flight
-  unit; workers still running when the grace period expires are aborted. A
-  job left in `processing` by an aborted worker is recovered by the
-  stale-claim recovery workers on the next start. Idle workers stop as soon
+  unit; workers still running when the grace period expires are aborted,
+  always targeting whichever instance is currently live (including restarted
+  instances). A job left in `processing` by an aborted worker is recovered by
+  the stale-claim recovery workers on the next start. Idle workers stop as soon
   as they observe cancellation, and pauses between retries are
   cancellation-aware, releasing the claim instead of recording an outcome.
 
@@ -508,9 +520,10 @@ activity-tracker signals record at their owning boundaries.
 The `queue-health` worker (`services/workers/queue_health.rs`) periodically
 logs and exports Prometheus gauges for durable job queue backlogs and dead
 letters, meeting synchronization and auto-end backlogs, overdue enrollment
-holds, snapshot freshness, and per-worker running instances and unexpected
-exits. Other workers that scan domain rows without a dedicated backlog query
-have no backlog signal.
+holds, and snapshot freshness, and periodically logs per-worker running,
+exhausted, and unexpected-exit counts from `WorkerRegistry` (whose Prometheus
+worker metrics update directly on lifecycle transitions). Other workers that
+scan domain rows without a dedicated backlog query have no backlog signal.
 
 Stable identifiers make a failure reconstructible across spans: every request
 gets an `x-request-id` (generated when the client sends none, echoed in the

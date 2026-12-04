@@ -185,7 +185,7 @@ async fn test_metrics_server_serves_over_tcp_and_bounds_shutdown() {
     // Setup an isolated recorder and start the listener on an ephemeral loopback port
     let recorder = build_test_recorder();
     metrics::with_local_recorder(&recorder, || {
-        record_worker_registered("notifications", 2);
+        record_worker_registered("notifications", 2, 0);
     });
     let server = MetricsServer::start_with_handle(
         "127.0.0.1:0".parse().unwrap(),
@@ -303,9 +303,10 @@ fn test_worker_and_queue_health_metrics() {
 
     // Record worker lifecycle events and queue health
     metrics::with_local_recorder(&recorder, || {
-        record_worker_registered("notifications", 2);
+        record_worker_registered("notifications", 2, 0);
         record_worker_panic("notifications");
         record_worker_running("notifications", 1);
+        record_worker_exhausted("notifications", 1);
         record_worker_early_return("enrollment");
         record_worker_queue_health(&health);
     });
@@ -313,6 +314,7 @@ fn test_worker_and_queue_health_metrics() {
     // Check worker and queue metrics are exported accurately
     let rendered = recorder.handle().render();
     for expected in [
+        r#"ocg_worker_exhausted{worker="notifications"} 1"#,
         r#"ocg_worker_running{worker="notifications"} 1"#,
         r#"ocg_worker_panics_total{worker="notifications"} 1"#,
         r#"ocg_worker_early_returns_total{worker="enrollment"} 1"#,

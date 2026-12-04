@@ -1,6 +1,6 @@
 //! Periodic cleanup of expired authentication records.
 
-use std::{future::Future, time::Duration};
+use std::{future::Future, sync::Arc, time::Duration};
 
 use anyhow::Result;
 use tokio_util::sync::CancellationToken;
@@ -28,12 +28,15 @@ const PAUSE_ON_ERROR: Duration = Duration::from_mins(1);
 
 /// Starts the periodic auth cleanup worker.
 pub(crate) fn start(db: &DynDB, background_tasks: &BackgroundTasks) {
-    let worker = Worker {
+    let worker = Arc::new(Worker {
         cancellation_token: background_tasks.cancellation_token(),
         db: db.clone(),
-    };
-    background_tasks.spawn("auth-cleanup", async move {
-        worker.run().await;
+    });
+    background_tasks.spawn("auth-cleanup", move || {
+        let worker = worker.clone();
+        async move {
+            worker.run().await;
+        }
     });
 }
 

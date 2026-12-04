@@ -24,7 +24,10 @@ use time::{
     format_description::{self, FormatItem},
 };
 use tokio::{
-    sync::mpsc::{self, error::TrySendError},
+    sync::{
+        Mutex,
+        mpsc::{self, error::TrySendError},
+    },
     time::{Instant, MissedTickBehavior},
 };
 use tokio_util::sync::CancellationToken;
@@ -138,19 +141,31 @@ impl ActivityTrackerDB {
         crate::metrics::init_activity_tracker_metrics();
 
         // Setup and run the worker to aggregate tracked activities
-        let aggregator = Aggregator {
+        let aggregator = Arc::new(Aggregator {
+            activities_rx: Mutex::new(activities_rx),
             batches_tx,
             cancellation_token: background_tasks.cancellation_token(),
+            reported_dropped_events: AtomicU64::new(0),
+            reported_dropped_utm_attributions: AtomicU64::new(0),
             stats: stats.clone(),
-        };
-        background_tasks.spawn("activity-aggregator", async move {
-            aggregator.run(activities_rx).await;
+        });
+        background_tasks.spawn("activity-aggregator", move || {
+            let aggregator = aggregator.clone();
+            async move {
+                aggregator.run().await;
+            }
         });
 
         // Setup and run the worker to flush activity batches
-        let flusher = Flusher { db };
-        background_tasks.spawn("activity-flusher", async move {
-            flusher.run(batches_rx).await;
+        let flusher = Arc::new(Flusher {
+            batches_rx: Mutex::new(batches_rx),
+            db,
+        });
+        background_tasks.spawn("activity-flusher", move || {
+            let flusher = flusher.clone();
+            async move {
+                flusher.run().await;
+            }
         });
 
         Self {
@@ -227,24 +242,29 @@ impl ActivityTrackerStats {
 
 /// Worker responsible for aggregating queued activities into batches.
 struct Aggregator {
+    /// Channel delivering tracked activities, kept across panic restarts.
+    activities_rx: Mutex<mpsc::Receiver<Activity>>,
     /// Channel used to hand aggregated batches to the flusher.
     batches_tx: mpsc::Sender<Batches>,
     /// Token used to signal worker shutdown.
     cancellation_token: CancellationToken,
+    /// Dropped event total already reported in logs, preserved across restarts.
+    reported_dropped_events: AtomicU64,
+    /// Dropped UTM attribution total already reported in logs, preserved across restarts.
+    reported_dropped_utm_attributions: AtomicU64,
     /// Counters describing tracking loss, shared with the tracker handle.
     stats: Arc<ActivityTrackerStats>,
 }
 
 impl Aggregator {
     /// Main worker loop: aggregates tracked activities until cancelled.
-    async fn run(&self, mut activities_rx: mpsc::Receiver<Activity>) {
+    async fn run(&self) {
+        let mut activities_rx = self.activities_rx.lock().await;
         let first_flush = Instant::now() + FLUSH_FREQUENCY;
         let mut flush_interval = tokio::time::interval_at(first_flush, FLUSH_FREQUENCY);
         flush_interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
         let mut batches = Batches::new();
-        let mut reported_dropped_events = 0;
-        let mut reported_dropped_utm_attributions = 0;
         loop {
             tokio::select! {
                 biased;
@@ -254,9 +274,8 @@ impl Aggregator {
                     if !batches.is_empty() {
                         batches = self.hand_over_batches(batches);
                     }
-                    reported_dropped_events = self.report_dropped_events(reported_dropped_events);
-                    reported_dropped_utm_attributions =
-                        self.report_dropped_utm_attributions(reported_dropped_utm_attributions);
+                    self.report_dropped_events();
+                    self.report_dropped_utm_attributions();
                 }
 
                 // Aggregate the next queued activity under the current day
@@ -271,8 +290,8 @@ impl Aggregator {
                     if !batches.is_empty() {
                         _ = self.batches_tx.send(batches).await;
                     }
-                    self.report_dropped_events(reported_dropped_events);
-                    self.report_dropped_utm_attributions(reported_dropped_utm_attributions);
+                    self.report_dropped_events();
+                    self.report_dropped_utm_attributions();
                     break;
                 }
             }
@@ -308,43 +327,48 @@ impl Aggregator {
         }
     }
 
-    /// Logs the activities dropped since the last report and returns the new total.
-    fn report_dropped_events(&self, reported_dropped_events: u64) -> u64 {
+    /// Logs the activities dropped since the last report.
+    fn report_dropped_events(&self) {
         let dropped_events = self.stats.dropped_events();
-        if dropped_events > reported_dropped_events {
+        let previously_reported =
+            self.reported_dropped_events.swap(dropped_events, Ordering::Relaxed);
+        if dropped_events > previously_reported {
             warn!(
-                dropped_events = dropped_events - reported_dropped_events,
+                dropped_events = dropped_events - previously_reported,
                 total_dropped_events = dropped_events,
                 "activity events dropped since the last flush"
             );
         }
-        dropped_events
     }
 
-    /// Logs the UTM attributions dropped since the last report and returns the new total.
-    fn report_dropped_utm_attributions(&self, reported_dropped_utm_attributions: u64) -> u64 {
+    /// Logs the UTM attributions dropped since the last report.
+    fn report_dropped_utm_attributions(&self) {
         let dropped_utm_attributions = self.stats.dropped_utm_attributions();
-        if dropped_utm_attributions > reported_dropped_utm_attributions {
+        let previously_reported = self
+            .reported_dropped_utm_attributions
+            .swap(dropped_utm_attributions, Ordering::Relaxed);
+        if dropped_utm_attributions > previously_reported {
             warn!(
-                dropped_utm_attributions =
-                    dropped_utm_attributions - reported_dropped_utm_attributions,
+                dropped_utm_attributions = dropped_utm_attributions - previously_reported,
                 total_dropped_utm_attributions = dropped_utm_attributions,
                 "activity utm attributions dropped since the last flush"
             );
         }
-        dropped_utm_attributions
     }
 }
 
 /// Worker responsible for flushing batches into the database.
 struct Flusher {
+    /// Channel delivering aggregated batches, kept across panic restarts.
+    batches_rx: Mutex<mpsc::Receiver<Batches>>,
     /// Database handle used for activity tracker writes.
     db: DynDBActivityTracker,
 }
 
 impl Flusher {
     /// Main worker loop: flushes aggregated batches until the channel closes.
-    async fn run(&self, mut batches_rx: mpsc::Receiver<Batches>) {
+    async fn run(&self) {
+        let mut batches_rx = self.batches_rx.lock().await;
         while let Some(batches) = batches_rx.recv().await {
             // Process community views
             if !batches.community_views.is_empty() {
