@@ -1,11 +1,11 @@
 //! This module provides a trait-based abstraction layer over database operations.
 
-use std::{borrow::Borrow, future::Future, hash::Hash, pin::Pin, sync::Arc};
+use std::{borrow::Borrow, future::Future, hash::Hash, pin::Pin, sync::Arc, time::Instant};
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use cached::{Cached, async_sync::RwLock};
-use deadpool_postgres::{Client, Pool};
+use deadpool_postgres::{Client, Pool, Status as PoolStatus};
 use serde::de::DeserializeOwned;
 use tokio_postgres::{
     Statement,
@@ -168,6 +168,25 @@ impl PgDB {
     pub(crate) fn new(pool: Pool) -> Self {
         Self { pool }
     }
+
+    /// Returns a snapshot of the underlying connection pool state.
+    pub(crate) fn pool_status(&self) -> PoolStatus {
+        self.pool.status()
+    }
+
+    /// Checks out a pooled connection, recording wait latency when metrics are enabled.
+    async fn checkout(&self) -> Result<Client> {
+        // Avoid timing and metric calls when no metrics recorder is installed
+        if !crate::metrics::is_enabled() {
+            return Ok(self.pool.get().await?);
+        }
+
+        // Time the pool checkout and record wait latency and error outcome
+        let started_at = Instant::now();
+        let result = self.pool.get().await;
+        crate::metrics::record_db_pool_checkout(started_at.elapsed(), result.is_ok());
+        Ok(result?)
+    }
 }
 
 #[async_trait]
@@ -178,7 +197,7 @@ impl DB for PgDB {
         // so a call cancelled mid-flight rolls back instead of returning the
         // client to the pool inside it
         let uow = PgUnitOfWork {
-            client: Some(self.pool.get().await?),
+            client: Some(self.checkout().await?),
         };
         let client = uow.client.as_ref().context("unit of work has already completed")?;
         client.batch_execute("begin").await?;
@@ -307,7 +326,7 @@ pub(crate) trait PgExecutor {
 impl PgExecutor for PgDB {
     /// [`PgExecutor::client`].
     async fn client(&self) -> Result<PgClient<'_>> {
-        Ok(PgClient::Pooled(Box::new(self.pool.get().await?)))
+        Ok(PgClient::Pooled(Box::new(self.checkout().await?)))
     }
 
     /// [`PgExecutor::use_cache`].

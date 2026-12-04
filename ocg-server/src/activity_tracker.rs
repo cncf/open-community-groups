@@ -135,6 +135,7 @@ impl ActivityTrackerDB {
         let (activities_tx, activities_rx) = mpsc::channel(ACTIVITIES_QUEUE_CAPACITY);
         let (batches_tx, batches_rx) = mpsc::channel(BATCHES_QUEUE_CAPACITY);
         let stats = Arc::new(ActivityTrackerStats::default());
+        crate::metrics::init_activity_tracker_metrics();
 
         // Setup and run the worker to aggregate tracked activities
         let aggregator = Aggregator {
@@ -210,6 +211,7 @@ impl ActivityTrackerStats {
         match outcome {
             AggregationOutcome::AttributionDropped => {
                 self.dropped_utm_attributions.fetch_add(1, Ordering::Relaxed);
+                crate::metrics::record_activity_tracker_dropped_utm_attribution();
             }
             AggregationOutcome::Counted => {}
             AggregationOutcome::Dropped => self.record_dropped(),
@@ -219,6 +221,7 @@ impl ActivityTrackerStats {
     /// Records one dropped activity.
     fn record_dropped(&self) {
         self.dropped_events.fetch_add(1, Ordering::Relaxed);
+        crate::metrics::record_activity_tracker_dropped_event();
     }
 }
 

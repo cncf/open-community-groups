@@ -461,13 +461,15 @@ async fn db_contracts_get_worker_queue_health_deserializes() -> Result<()> {
     let uow = contract_unit_of_work().await?;
     let before = uow.get_worker_queue_health().await?;
 
-    // Queue one old pending and one processing notification
+    // Queue one old pending, one processing, one failed, and one unknown notification
     uow.execute(
         "
         insert into notification (created_at, delivery_status, kind, user_id)
         values
             (current_timestamp - interval '100 years', 'pending', 'event-welcome', $1::uuid),
-            (current_timestamp, 'processing', 'event-welcome', $1::uuid)
+            (current_timestamp, 'processing', 'event-welcome', $1::uuid),
+            (current_timestamp, 'failed', 'event-welcome', $1::uuid),
+            (current_timestamp, 'delivery-unknown', 'event-welcome', $1::uuid)
         ",
         &[&organizer_id()],
     )
@@ -476,8 +478,9 @@ async fn db_contracts_get_worker_queue_health_deserializes() -> Result<()> {
     // Load the queue health through the Rust contract
     let after = uow.get_worker_queue_health().await?;
 
-    // Check only the notification queue counts the new jobs and reports the
-    // oldest pending age in seconds
+    // Check only the notification queue counts the new jobs and reports dead letters
+    // plus the oldest pending age in seconds
+    assert_eq!(after.notifications.failed, before.notifications.failed + 1);
     assert_eq!(
         after.notifications.pending,
         before.notifications.pending + 1
@@ -485,6 +488,10 @@ async fn db_contracts_get_worker_queue_health_deserializes() -> Result<()> {
     assert_eq!(
         after.notifications.processing,
         before.notifications.processing + 1
+    );
+    assert_eq!(
+        after.notifications.unknown,
+        before.notifications.unknown + 1
     );
     assert!(
         after
@@ -495,6 +502,8 @@ async fn db_contracts_get_worker_queue_health_deserializes() -> Result<()> {
         after.notifications.oldest_pending_age_secs
     );
     assert_eq!(after.badge_award_jobs, before.badge_award_jobs);
+    assert_eq!(after.enrollment, before.enrollment);
+    assert_eq!(after.meetings, before.meetings);
     assert_eq!(after.payment_jobs, before.payment_jobs);
 
     Ok(())

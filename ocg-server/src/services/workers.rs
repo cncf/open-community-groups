@@ -206,30 +206,37 @@ impl WorkerRegistry {
 
     /// Records how a running worker ended, logging unexpected exits.
     fn record_exit(&self, name: &'static str, exit: WorkerExit) {
-        // Log unexpected exits where they gain operational meaning
+        // Log unexpected exits and record exit metrics where they gain operational meaning
         match &exit {
             WorkerExit::Panicked(message) => {
+                crate::metrics::record_worker_panic(name);
                 error!(worker = name, panic = %message, "background worker panicked");
             }
             WorkerExit::ReturnedEarly => {
+                crate::metrics::record_worker_early_return(name);
                 warn!(worker = name, "background worker stopped before shutdown");
             }
             WorkerExit::Stopped => {}
         }
 
-        // Update the worker state
+        // Update the worker state and running gauge under the same lock so concurrent
+        // exits cannot publish stale counts out of order
         let mut workers = self.workers.lock().unwrap_or_else(PoisonError::into_inner);
         let state = workers.entry(name).or_default();
         state.running = state.running.saturating_sub(1);
         if exit != WorkerExit::Stopped {
             state.unexpected_exits.push(exit);
         }
+        crate::metrics::record_worker_running(name, state.running);
     }
 
     /// Registers one running instance of the named worker.
     fn register(&self, name: &'static str) {
+        // Serialize counter initialization and gauge updates with the running count
         let mut workers = self.workers.lock().unwrap_or_else(PoisonError::into_inner);
-        workers.entry(name).or_default().running += 1;
+        let state = workers.entry(name).or_default();
+        state.running += 1;
+        crate::metrics::record_worker_registered(name, state.running);
     }
 }
 

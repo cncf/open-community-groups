@@ -5,7 +5,7 @@
 -- ============================================================================
 
 begin;
-select plan(146);
+select plan(148);
 
 -- ============================================================================
 -- TESTS
@@ -88,8 +88,16 @@ select indexes_are('badge_award_job', array[
     'badge_award_job_claimed_at_idx',
     'badge_award_job_completed_at_idx',
     'badge_award_job_group_id_created_at_idx',
-    'badge_award_job_pending_idx'
+    'badge_award_job_pending_idx',
+    'badge_award_job_unfinished_idx'
 ]);
+
+-- Test: badge award job unfinished index should be partial on non-completed jobs
+select is(
+    (select indexdef from pg_indexes where indexname = 'badge_award_job_unfinished_idx'),
+    'CREATE INDEX badge_award_job_unfinished_idx ON public.badge_award_job USING btree (status, created_at) WHERE (status <> ''completed''::text)',
+    'badge award job unfinished index should be partial on non-completed jobs'
+);
 
 -- Test: durable badge award recipient indexes should match expected
 select indexes_are('badge_award_job_recipient', array[
@@ -689,6 +697,7 @@ select indexes_are('meeting_provider', array[
 -- Test: notification indexes should match expected
 select indexes_are('notification', array[
     'notification_pkey',
+    'notification_dead_letter_idx',
     'notification_delivery_claimed_at_idx',
     'notification_kind_idx',
     'notification_not_processed_idx',
@@ -696,6 +705,13 @@ select indexes_are('notification', array[
     'notification_template_data_id_idx',
     'notification_user_id_idx'
 ]);
+
+-- Test: notification dead-letter index should be partial on failed and unknown notifications
+select is(
+    (select indexdef from pg_indexes where indexname = 'notification_dead_letter_idx'),
+    'CREATE INDEX notification_dead_letter_idx ON public.notification USING btree (delivery_status) WHERE (delivery_status = ANY (ARRAY[''failed''::text, ''delivery-unknown''::text]))',
+    'notification dead-letter index should be partial on failed and unknown notifications'
+);
 
 -- Test: notification processing claim index should be partial on processing notifications
 select is(

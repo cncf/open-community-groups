@@ -9,7 +9,7 @@
 use std::{
     collections::{HashMap, HashSet},
     fmt,
-    net::IpAddr,
+    net::{IpAddr, SocketAddr},
     path::PathBuf,
     time::Duration,
 };
@@ -169,6 +169,8 @@ pub(crate) struct Config {
     pub external_payments: Option<ExternalPaymentsConfig>,
     /// Meetings configuration.
     pub meetings: Option<MeetingsConfig>,
+    /// Optional internal Prometheus metrics listener configuration.
+    pub metrics: Option<MetricsConfig>,
     /// Payments configuration.
     pub payments: Option<PaymentsConfig>,
 }
@@ -231,6 +233,13 @@ impl Config {
             zoom_cfg.validate()?;
         }
 
+        // Reject a metrics listener address that overlaps the public HTTP server address
+        if let Some(metrics_cfg) = &self.metrics
+            && metrics_addr_conflicts_with_server_addr(&self.server.addr, metrics_cfg.addr)
+        {
+            bail!("metrics.addr cannot conflict with server.addr");
+        }
+
         if let Some(payments_cfg) = &self.payments {
             payments_cfg.validate()?;
         }
@@ -249,6 +258,7 @@ impl fmt::Debug for Config {
             .field("server", &self.server)
             .field("external_payments", &self.external_payments)
             .field("meetings", &self.meetings)
+            .field("metrics", &self.metrics)
             .field("payments", &self.payments)
             .finish()
     }
@@ -536,6 +546,14 @@ impl MeetingsZoomConfig {
 
         Ok(())
     }
+}
+
+/// Configuration for the optional internal Prometheus metrics listener.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MetricsConfig {
+    /// Socket address the internal metrics listener binds to (for example `0.0.0.0:9090`).
+    pub addr: SocketAddr,
 }
 
 /// Payments configuration for the single active provider.
@@ -1279,6 +1297,35 @@ fn default_request_timeout_secs() -> u64 {
 /// Default shutdown grace period used when the config omits it.
 fn default_shutdown_grace_period_secs() -> u64 {
     DEFAULT_SHUTDOWN_GRACE_PERIOD_SECS
+}
+
+/// Returns whether a metrics listener address overlaps the configured public server address.
+fn metrics_addr_conflicts_with_server_addr(server_addr: &str, metrics_addr: SocketAddr) -> bool {
+    // Ephemeral ports never collide during static configuration validation
+    let metrics_port = metrics_addr.port();
+    if metrics_port == 0 {
+        return false;
+    }
+
+    // Compare parsed socket addresses directly for identical, wildcard, or loopback overlap
+    if let Ok(parsed_server_addr) = server_addr.parse::<SocketAddr>() {
+        if parsed_server_addr.port() != metrics_port {
+            return false;
+        }
+
+        let server_ip = parsed_server_addr.ip();
+        let metrics_ip = metrics_addr.ip();
+        return server_ip == metrics_ip
+            || server_ip.is_unspecified()
+            || metrics_ip.is_unspecified()
+            || (server_ip.is_loopback() && metrics_ip.is_loopback());
+    }
+
+    // For hostname-based server addresses (e.g. `localhost:9000`), reject a shared port
+    server_addr
+        .rsplit_once(':')
+        .and_then(|(_, port)| port.parse::<u16>().ok())
+        .is_some_and(|server_port| server_port == metrics_port)
 }
 
 /// Parse one trusted proxy entry into a network.

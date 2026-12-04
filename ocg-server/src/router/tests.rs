@@ -21,6 +21,7 @@ use uuid::Uuid;
 use crate::{
     db::mock::{MockDB, expect_site_settings},
     handlers::tests::*,
+    metrics::{build_test_recorder, with_local_recorder_future},
     services::{images::MockImagesManager, payments::MockPaymentsManager},
     types::{
         images::Image,
@@ -962,6 +963,105 @@ async fn test_health_check_returns_service_unavailable_while_draining() {
 }
 
 #[tokio::test]
+async fn test_http_metrics_middleware_bounds_unmatched_paths_to_fallback() {
+    // Setup an isolated Prometheus recorder and a router serving matched, parameterized, and fallback routes
+    let recorder = build_test_recorder();
+    let status_list_id = Uuid::new_v4();
+    let mut db = MockDB::new();
+    db.expect_get_badge_status_list()
+        .times(1)
+        .withf(move |id| *id == status_list_id)
+        .returning(|_| Ok(None));
+    db.expect_get_community_id_by_name()
+        .times(1)
+        .withf(|name| name == "metrics")
+        .returning(|_| Ok(None));
+    db.expect_get_site_settings()
+        .times(3)
+        .returning(|| Ok(sample_site_settings()));
+    let router = TestRouterBuilder::new(db).build().await;
+
+    // Send matched, parameterized, `/metrics` (never public), and unknown fallback paths
+    with_local_recorder_future(&recorder, async {
+        let (livez_parts, _) = send(
+            router.clone(),
+            request("GET", "/livez").body(Body::empty()).unwrap(),
+        )
+        .await;
+        assert_eq!(livez_parts.status, StatusCode::OK);
+
+        let (status_list_parts, _) = send(
+            router.clone(),
+            request("GET", &format!("/badges/status-lists/{status_list_id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status_list_parts.status, StatusCode::NOT_FOUND);
+
+        let (public_metrics_parts, _) = send(
+            router.clone(),
+            request("GET", "/metrics").body(Body::empty()).unwrap(),
+        )
+        .await;
+        assert_eq!(public_metrics_parts.status, StatusCode::NOT_FOUND);
+
+        let (missing_route_parts, _) = send(
+            router.clone(),
+            request("GET", "/no-such-route/alpha/12345")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(missing_route_parts.status, StatusCode::NOT_FOUND);
+
+        let (nested_unknown_parts, _) = send(
+            router.clone(),
+            request("GET", "/metrics/not-public").body(Body::empty()).unwrap(),
+        )
+        .await;
+        assert_eq!(nested_unknown_parts.status, StatusCode::NOT_FOUND);
+    })
+    .await;
+
+    // Check matched routes use their template and unknown paths collapse into "fallback"
+    let rendered = recorder.handle().render();
+    assert!(
+        rendered.contains(r#"ocg_http_requests_total{method="GET",path="/livez",status="200"} 1"#),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains(
+            r#"ocg_http_requests_total{method="GET",path="/badges/status-lists/{badge_status_list_id}",status="404"} 1"#
+        ),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains(
+            r#"ocg_http_requests_total{method="GET",path="/{community}",status="404"} 1"#
+        ),
+        "{rendered}"
+    );
+    assert!(
+        rendered
+            .contains(r#"ocg_http_requests_total{method="GET",path="fallback",status="404"} 2"#),
+        "{rendered}"
+    );
+    assert!(
+        !rendered.contains(&status_list_id.to_string()),
+        "raw path parameter leaked into metrics:\n{rendered}"
+    );
+    assert!(
+        !rendered.contains("/no-such-route/alpha/12345"),
+        "raw unmatched URI leaked into metrics:\n{rendered}"
+    );
+    assert!(
+        !rendered.contains("/metrics/not-public"),
+        "raw unmatched URI leaked into metrics:\n{rendered}"
+    );
+}
+
+#[tokio::test]
 async fn test_inbox_routes_require_inbox_write_permission() {
     // Setup a session with read and events access but without inbox access
     let ids = DashboardIds::new();
@@ -985,6 +1085,56 @@ async fn test_inbox_routes_require_inbox_write_permission() {
             "{uri} is not protected by the inbox write permission"
         );
     }
+}
+
+#[tokio::test]
+async fn test_livez_returns_ok_during_normal_operation_and_shutdown_drain() {
+    // Setup router with a drain token and a database mock forbidding session lookups
+    let mut db = MockDB::new();
+    db.expect_get_session().never();
+    let shutdown_drain = CancellationToken::new();
+    let router = TestRouterBuilder::new(db)
+        .with_shutdown_drain(shutdown_drain.clone())
+        .build()
+        .await;
+
+    // Check `/livez` and `/health-check` return 200 OK without touching the database,
+    // even when a request carries a session cookie
+    let cookie = format!("id={}", session::Id::default());
+    for path in ["/livez", "/health-check"] {
+        let (parts, bytes) = send(
+            router.clone(),
+            request("GET", path)
+                .header(COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_empty_response(&parts, &bytes, StatusCode::OK);
+    }
+
+    // Cancel drain and verify `/livez` stays 200 OK while `/health-check` reports 503,
+    // still without touching the database
+    shutdown_drain.cancel();
+    let (livez_parts, livez_bytes) = send(
+        router.clone(),
+        request("GET", "/livez")
+            .header(COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_empty_response(&livez_parts, &livez_bytes, StatusCode::OK);
+
+    let (health_parts, _) = send(
+        router,
+        request("GET", "/health-check")
+            .header(COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(health_parts.status, StatusCode::SERVICE_UNAVAILABLE);
 }
 
 #[tokio::test]

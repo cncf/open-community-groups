@@ -464,6 +464,117 @@ fn test_meetings_config_meeting_limits_by_provider_is_empty_without_providers() 
 }
 
 #[test]
+fn test_metrics_config_deserialization() {
+    // Check valid IPv4 and IPv6 socket addresses deserialize cleanly
+    for addr in ["0.0.0.0:9090", "127.0.0.1:0", "[::]:9090"] {
+        let cfg: MetricsConfig = serde_json::from_value(json!({ "addr": addr })).unwrap();
+        assert_eq!(cfg.addr, addr.parse::<SocketAddr>().unwrap(), "{addr}");
+    }
+
+    // Check empty, malformed, or unknown-field configurations fail deserialization
+    let cases = [
+        (
+            "empty address",
+            json!({ "addr": "" }),
+            "invalid socket address",
+        ),
+        (
+            "whitespace address",
+            json!({ "addr": "   " }),
+            "invalid socket address",
+        ),
+        (
+            "missing port",
+            json!({ "addr": "127.0.0.1" }),
+            "invalid socket address",
+        ),
+        (
+            "url instead of socket address",
+            json!({ "addr": "http://0.0.0.0:9090" }),
+            "invalid socket address",
+        ),
+        (
+            "unknown field",
+            json!({ "addr": "0.0.0.0:9090", "path": "/metrics" }),
+            "unknown field `path`",
+        ),
+    ];
+
+    for (case, value, expected) in cases {
+        let error = serde_json::from_value::<MetricsConfig>(value)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(expected), "{case}: {error}");
+    }
+
+    // Check root validation rejects overlapping metrics and public server addresses
+    let conflict_cases = [
+        ("exact match", "127.0.0.1:9000", "127.0.0.1:9000"),
+        (
+            "server wildcard with loopback",
+            "0.0.0.0:9000",
+            "127.0.0.1:9000",
+        ),
+        (
+            "metrics wildcard with loopback",
+            "127.0.0.1:9000",
+            "0.0.0.0:9000",
+        ),
+        (
+            "ipv6 wildcard with ipv4 wildcard",
+            "[::]:9000",
+            "0.0.0.0:9000",
+        ),
+        (
+            "ipv6 loopback with ipv4 loopback",
+            "[::1]:9000",
+            "127.0.0.1:9000",
+        ),
+        ("hostname sharing port", "localhost:9000", "127.0.0.1:9000"),
+    ];
+    for (case, server_addr, metrics_addr) in conflict_cases {
+        let mut cfg = sample_config();
+        cfg.server.addr = server_addr.to_string();
+        cfg.metrics = Some(MetricsConfig {
+            addr: metrics_addr.parse().unwrap(),
+        });
+        assert_eq!(
+            cfg.validate().unwrap_err().to_string(),
+            "metrics.addr cannot conflict with server.addr",
+            "{case}"
+        );
+    }
+
+    // Check distinct ports, distinct non-wildcard unicast IPs, and ephemeral ports pass
+    let allowed_cases = [
+        (
+            "different ports on wildcard",
+            "0.0.0.0:9000",
+            "0.0.0.0:9090",
+        ),
+        (
+            "different unicast ips same port",
+            "10.0.0.1:9000",
+            "10.0.0.2:9000",
+        ),
+        ("ephemeral metrics port", "0.0.0.0:9000", "127.0.0.1:0"),
+        (
+            "hostname with different port",
+            "localhost:9000",
+            "127.0.0.1:9090",
+        ),
+    ];
+    for (case, server_addr, metrics_addr) in allowed_cases {
+        let mut cfg = sample_config();
+        cfg.server.addr = server_addr.to_string();
+        cfg.metrics = Some(MetricsConfig {
+            addr: metrics_addr.parse().unwrap(),
+        });
+        assert!(cfg.validate().is_ok(), "{case}");
+    }
+}
+
+#[test]
 fn test_payments_config_accepts_maximum_platform_fee_bps() {
     // Setup a Stripe configuration with the maximum platform fee
     let Some(PaymentsConfig::Stripe(mut cfg)) = sample_config().payments else {
@@ -1242,6 +1353,9 @@ fn sample_config() -> Config {
 
                 http_client: HttpClientConfig::default(),
             }),
+        }),
+        metrics: Some(MetricsConfig {
+            addr: "127.0.0.1:9090".parse().unwrap(),
         }),
         payments: Some(PaymentsConfig::Stripe(PaymentsStripeConfig {
             connected_webhook_secret: "stripe-connect-webhook-sensitive-value".to_string(),

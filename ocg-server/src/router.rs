@@ -12,7 +12,7 @@ mod tests;
 
 #[cfg(any(ocg_dev_static, test))]
 use std::path::{Path, PathBuf};
-use std::{borrow::Cow, sync::Arc};
+use std::{borrow::Cow, sync::Arc, time::Instant};
 
 use anyhow::Result;
 use axum::{
@@ -482,7 +482,6 @@ pub(crate) async fn setup(deps: RouterDeps) -> Result<Router> {
             get(site::explore::group_card),
         )
         .route("/favicon.ico", get(favicon))
-        .route("/health-check", get(health_check))
         .route("/images/badges/{file_name}", get(images::serve_badge))
         .route("/images/og/{file_name}", get(images::serve_open_graph))
         .route("/images/{file_name}", get(images::serve))
@@ -603,6 +602,10 @@ pub(crate) async fn setup(deps: RouterDeps) -> Result<Router> {
 
     router = router
         .layer(middleware::from_fn(strip_cookies_from_public_responses))
+        // Mount readiness and liveness probes outside session loading, CSRF, and rate limiting
+        // so probe requests never touch PostgreSQL even when carrying a session cookie
+        .route("/health-check", get(health_check))
+        .route("/livez", get(livez))
         .layer(
             // Assign a request id, open the request span carrying it, and echo it in the response
             ServiceBuilder::new()
@@ -643,6 +646,8 @@ pub(crate) async fn setup(deps: RouterDeps) -> Result<Router> {
             state.clone(),
             redirect_old_hosts,
         ))
+        // Record HTTP request counts and latencies keyed strictly by matched route template
+        .layer(middleware::from_fn(record_http_metrics))
         // Enforce strict no-store, origin-only referrer, and report-uri-free CSP on every
         // /reset-password/* response, including 403/429/500 responses from outer layers
         .layer(middleware::from_fn_with_state(
@@ -714,6 +719,16 @@ async fn health_check(
         return StatusCode::SERVICE_UNAVAILABLE;
     }
 
+    StatusCode::OK
+}
+
+/// Process liveness endpoint handler.
+///
+/// Always returns 200 OK while the HTTP runtime can handle requests,
+/// deliberately decoupled from PostgreSQL, background workers, and shutdown
+/// drain state.
+#[instrument(skip_all)]
+async fn livez() -> impl IntoResponse {
     StatusCode::OK
 }
 
@@ -819,6 +834,31 @@ fn insert_commit_sha_header(headers: &mut axum::http::HeaderMap) {
         HeaderName::from_static(COMMIT_SHA_HEADER),
         HeaderValue::from_static(COMMIT_SHA),
     );
+}
+
+/// Middleware that records Prometheus HTTP request counts and latencies keyed
+/// strictly by Axum `MatchedPath` (or `"fallback"` when unmatched).
+async fn record_http_metrics(request: Request, next: Next) -> axum::response::Response {
+    // Skip label allocation and timing when no metrics recorder is installed
+    if !crate::metrics::is_enabled() {
+        return next.run(request).await;
+    }
+
+    // Capture bounded method and route labels before running inner layers
+    let method = request.method().clone();
+    let matched_path = request_matched_path(&request).to_string();
+    let started_at = Instant::now();
+
+    // Run the request and record count and duration metrics
+    let response = next.run(request).await;
+    crate::metrics::record_http_request(
+        &method,
+        matched_path,
+        response.status(),
+        started_at.elapsed(),
+    );
+
+    response
 }
 
 /// Middleware that redirects requests from old hosts to the base URL.

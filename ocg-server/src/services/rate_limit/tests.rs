@@ -663,6 +663,93 @@ fn test_rate_limiter_check_user_observe_allows_and_counts_over_limit() {
 }
 
 #[test]
+fn test_rate_limiter_emits_verdict_metrics_including_untracked() {
+    // Setup enforcing and observing limiters with a burst of one
+    let now = Instant::now();
+    let recorder = crate::metrics::build_test_recorder();
+    let enforce_limiter = limiter(
+        RateLimitBudgets {
+            image_uploads: budget(1, 60),
+            log_in: budget(1, 60),
+            log_in_failures: budget(1, 60),
+            ..RateLimitBudgets::default()
+        },
+        RateLimitMode::Enforce,
+        now,
+    );
+    let observe_limiter = limiter(
+        RateLimitBudgets {
+            log_in: budget(1, 60),
+            ..RateLimitBudgets::default()
+        },
+        RateLimitMode::Observe,
+        now,
+    );
+
+    // Exercise IP, per-user, failed log-in, observe-mode, and untracked decisions
+    metrics::with_local_recorder(&recorder, || {
+        assert_eq!(
+            enforce_limiter.check(IpLimit::LogIn, client(1), now),
+            Verdict::Allow
+        );
+        assert!(matches!(
+            enforce_limiter.check(IpLimit::LogIn, client(1), now),
+            Verdict::Reject { .. }
+        ));
+
+        let user_id = Uuid::new_v4();
+        assert_eq!(
+            enforce_limiter.check_user(UserLimit::ImageUploads, user_id, now),
+            Verdict::Allow
+        );
+        assert!(matches!(
+            enforce_limiter.check_user(UserLimit::ImageUploads, user_id, now),
+            Verdict::Reject { .. }
+        ));
+
+        let failures = enforce_limiter.log_in_failure_limit(client(2));
+        failures.reserve("alice", now).unwrap().record_failure();
+        assert!(failures.reserve("alice", now).is_err());
+
+        assert_eq!(
+            observe_limiter.check(IpLimit::LogIn, client(3), now),
+            Verdict::Allow
+        );
+        assert_eq!(
+            observe_limiter.check(IpLimit::LogIn, client(3), now),
+            Verdict::AllowOverLimit
+        );
+
+        assert_eq!(
+            enforce_limiter.apply_decision(
+                Limit::Views,
+                LimitKey::Client(client(4)),
+                super::store::Decision::Untracked,
+            ),
+            Verdict::Allow
+        );
+    });
+
+    // Check Prometheus counters record every verdict class distinctly
+    let rendered = recorder.handle().render();
+    for expected in [
+        r#"ocg_rate_limit_verdicts_total{limit="log_in",verdict="allow"} 2"#,
+        r#"ocg_rate_limit_verdicts_total{limit="log_in",verdict="allow_over_limit"} 1"#,
+        r#"ocg_rate_limit_verdicts_total{limit="log_in",verdict="reject"} 1"#,
+        r#"ocg_rate_limit_verdicts_total{limit="image_uploads",verdict="allow"} 1"#,
+        r#"ocg_rate_limit_verdicts_total{limit="image_uploads",verdict="reject"} 1"#,
+        r#"ocg_rate_limit_verdicts_total{limit="log_in_failures",verdict="allow"} 1"#,
+        r#"ocg_rate_limit_verdicts_total{limit="log_in_failures",verdict="reject"} 1"#,
+        r#"ocg_rate_limit_verdicts_total{limit="views",verdict="untracked"} 1"#,
+    ] {
+        assert!(
+            rendered.contains(expected),
+            "missing {expected} in:\n{rendered}"
+        );
+    }
+}
+
+#[test]
 fn test_rate_limiter_new_exposes_configuration() {
     // Setup a header source configuration with two trusted proxies
     let budgets = RateLimitBudgets {

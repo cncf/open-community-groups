@@ -41,11 +41,11 @@ insert into notification (
 -- TESTS
 -- ============================================================================
 
--- Should count no notifications and report no age when none is pending or processing
+-- Should count failed and unknown notifications and report no age when none is pending or processing
 select is(
     (get_worker_queue_health()->'notifications')::jsonb,
-    '{"pending": 0, "processing": 0, "oldest_pending_age_secs": null}'::jsonb,
-    'Should count no notifications and report no age when none is pending or processing'
+    '{"failed": 1, "pending": 0, "processing": 0, "unknown": 1, "oldest_pending_age_secs": null}'::jsonb,
+    'Should count failed and unknown notifications and report no age when none is pending or processing'
 );
 
 -- ============================================================================

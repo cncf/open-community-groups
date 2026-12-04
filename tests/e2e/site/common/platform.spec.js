@@ -161,6 +161,16 @@ test.describe("site platform request contracts", () => {
     await expect(response.text()).resolves.toBe("");
   });
 
+  test("livez is process liveness-only", async ({ request }) => {
+    // router.rs::livez returns only StatusCode::OK without touching the database.
+    const response = await request.get(buildE2eUrl("/livez"));
+
+    // Verify the liveness probe stays empty and successful.
+    expect(response.status()).toBe(200);
+    expect(response.headers()["content-type"]).toBeUndefined();
+    await expect(response.text()).resolves.toBe("");
+  });
+
   test("responses carry global security headers, CSP, and conditional HSTS", async ({ request }) => {
     const isHttps = new URL(buildE2eUrl("/")).protocol === "https:";
 

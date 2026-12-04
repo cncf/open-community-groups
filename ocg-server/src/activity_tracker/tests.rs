@@ -603,6 +603,35 @@ async fn test_shutdown_under_congestion_exits_within_grace_period() {
 }
 
 #[test]
+fn test_stats_emit_drop_metrics() {
+    // Setup an isolated Prometheus recorder and stats counters
+    let recorder = crate::metrics::build_test_recorder();
+    let stats = ActivityTrackerStats::default();
+
+    // Exercise zero initialization and both drop paths through ActivityTrackerStats
+    metrics::with_local_recorder(&recorder, || {
+        crate::metrics::init_activity_tracker_metrics();
+        stats.record_dropped();
+        stats.record_aggregation(AggregationOutcome::Dropped);
+        stats.record_aggregation(AggregationOutcome::AttributionDropped);
+        stats.record_aggregation(AggregationOutcome::Counted);
+    });
+
+    // Check internal atomics and Prometheus counters stay in sync
+    assert_eq!(stats.dropped_events(), 2);
+    assert_eq!(stats.dropped_utm_attributions(), 1);
+    let rendered = recorder.handle().render();
+    assert!(
+        rendered.contains(r#"ocg_activity_tracker_drops_total{kind="event"} 2"#),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains(r#"ocg_activity_tracker_drops_total{kind="utm_attribution"} 1"#),
+        "{rendered}"
+    );
+}
+
+#[test]
 fn test_stats_record_aggregation_counts_losses_separately() {
     // Record one aggregation outcome of each kind
     let stats = ActivityTrackerStats::default();

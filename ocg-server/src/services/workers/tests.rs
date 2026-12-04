@@ -94,6 +94,47 @@ async fn test_worker_registry_records_early_return() {
 }
 
 #[tokio::test]
+async fn test_worker_registry_records_metrics_for_lifecycle_transitions() {
+    // Setup an isolated Prometheus recorder and a fresh registry
+    let recorder = crate::metrics::build_test_recorder();
+    let registry = super::WorkerRegistry::new();
+
+    // Exercise registration, panic, early return, and clean stop directly through WorkerRegistry
+    metrics::with_local_recorder(&recorder, || {
+        registry.register("notifications");
+        registry.register("notifications");
+        registry.record_exit("notifications", WorkerExit::Panicked("boom".to_string()));
+        registry.record_exit("notifications", WorkerExit::Stopped);
+
+        registry.register("enrollment");
+        registry.record_exit("enrollment", WorkerExit::ReturnedEarly);
+    });
+
+    // Check running gauge and exit counters match every recorded transition
+    let rendered = recorder.handle().render();
+    assert!(
+        rendered.contains(r#"ocg_worker_running{worker="notifications"} 0"#),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains(r#"ocg_worker_panics_total{worker="notifications"} 1"#),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains(r#"ocg_worker_early_returns_total{worker="notifications"} 0"#),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains(r#"ocg_worker_running{worker="enrollment"} 0"#),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains(r#"ocg_worker_early_returns_total{worker="enrollment"} 1"#),
+        "{rendered}"
+    );
+}
+
+#[tokio::test]
 async fn test_worker_registry_records_panic_with_message() {
     // Setup a worker that panics and a healthy sibling instance
     let background_tasks = BackgroundTasks::new(Duration::from_secs(5));

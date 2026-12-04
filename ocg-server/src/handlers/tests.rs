@@ -1221,6 +1221,7 @@ pub(crate) struct TestRouterBuilder {
     payments_manager: Option<MockPaymentsManager>,
     rate_limiter: Option<Arc<RateLimiter>>,
     server_cfg: Option<HttpServerConfig>,
+    shutdown_drain: Option<CancellationToken>,
 }
 
 impl TestRouterBuilder {
@@ -1244,6 +1245,7 @@ impl TestRouterBuilder {
             payments_manager: None,
             rate_limiter: None,
             server_cfg: None,
+            shutdown_drain: None,
         }
     }
 
@@ -1287,7 +1289,7 @@ impl TestRouterBuilder {
             notifications_manager: nm,
             payments_manager,
             server_cfg,
-            shutdown_drain: CancellationToken::new(),
+            shutdown_drain: self.shutdown_drain.unwrap_or_default(),
 
             meetings_cfg: self.meetings_cfg,
             payments_cfg: self.payments_cfg,
@@ -1369,6 +1371,12 @@ impl TestRouterBuilder {
     /// Sets a custom server configuration.
     pub(crate) fn with_server_cfg(mut self, cfg: HttpServerConfig) -> Self {
         self.server_cfg = Some(cfg);
+        self
+    }
+
+    /// Sets a custom shutdown drain token.
+    pub(crate) fn with_shutdown_drain(mut self, shutdown_drain: CancellationToken) -> Self {
+        self.shutdown_drain = Some(shutdown_drain);
         self
     }
 }
