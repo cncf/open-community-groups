@@ -8,10 +8,7 @@ import {
 } from "/static/js/common/deployment-version.js";
 import { SCRIPT_HANDLES_ERROR_DATASET_KEY } from "/static/js/common/dom.js";
 import { PHONE_MEDIA_QUERY } from "/static/js/common/phone-viewport.js";
-import {
-  initializeScriptErrorHandling,
-  SCRIPT_LOAD_ERROR_MESSAGE,
-} from "/static/js/common/script-errors.js";
+import { initializeScriptErrorHandling } from "/static/js/common/script-errors.js";
 import { setDocsReloadHandler } from "/static/js/site/docs/interactions.js";
 import {
   createDeferred,
@@ -49,7 +46,6 @@ describe("site docs shell", () => {
   const docsHeadSelector = [
     DOCS_STYLE_SELECTOR,
     'script[src="/static/vendor/js/docsify.v4.13.1.min.js"]',
-    'script[src="/static/vendor/js/docsify-copy-code.v3.0.2.min.js"]',
   ].join(", ");
 
   // Clean up docs head state.
@@ -213,57 +209,6 @@ describe("site docs shell", () => {
         "We could not load the documentation. Please refresh and try again.",
       );
       expect(swal.calls).to.have.length(0);
-    } finally {
-      cleanupScriptErrors();
-      swal.restore();
-    }
-  });
-
-  it("alerts once without replacing docs when the optional copy-code script fails to load", async () => {
-    // Render the docs shell with working styles and Docsify, then fail only the copy-code plugin.
-    document.body.innerHTML = `
-      <div class="ocg-docs-root">
-        <div id="ocg-docs-app"></div>
-      </div>
-    `;
-    fetchMock.setImpl(async () => ({
-      ok: true,
-      status: 200,
-      async text() {
-        return "";
-      },
-    }));
-    const swal = mockSwal();
-    const cleanupScriptErrors = initializeScriptErrorHandling(document);
-    let copyCodeFailed = false;
-    document.head.appendChild = (node) => {
-      const result = originalAppendChild(node);
-      if (
-        node instanceof HTMLScriptElement &&
-        node.src.includes("docsify-copy-code")
-      ) {
-        copyCodeFailed = true;
-        queueMicrotask(() => node.dispatchEvent(new Event("error")));
-      } else {
-        scheduleScriptLoad(node);
-      }
-      return result;
-    };
-
-    try {
-      await importDocsShell();
-      await waitForMicrotask();
-      await waitForMicrotask();
-      await waitForAnimationFrames(2);
-
-      // Copy-code failure alerts once without wiping the docs container with the fatal inline error.
-      expect(copyCodeFailed).to.equal(true);
-      expect(document.querySelector("#ocg-docs-app [role='alert']")).to.equal(null);
-      expect(swal.calls).to.have.length(1);
-      expect(swal.calls[0]).to.include({
-        icon: "error",
-        text: SCRIPT_LOAD_ERROR_MESSAGE,
-      });
     } finally {
       cleanupScriptErrors();
       swal.restore();
@@ -467,7 +412,7 @@ describe("site docs shell", () => {
     await waitForAnimationFrames(3);
 
     // Confirm the docs assets were injected into the document head.
-    expect(document.head.querySelectorAll(docsHeadSelector).length).to.equal(5);
+    expect(document.head.querySelectorAll(docsHeadSelector).length).to.equal(4);
     expect(document.getElementById("ocg-docs-shell-style")?.tagName).to.equal("STYLE");
 
     // Run the docs head cleanup helper.
@@ -971,7 +916,7 @@ describe("site docs shell", () => {
     await waitForAnimationFrames(3);
 
     // Verify cleans up and remounts docs lifecycle on swap and page events.
-    expect(document.head.querySelectorAll(docsHeadSelector).length).to.equal(5);
+    expect(document.head.querySelectorAll(docsHeadSelector).length).to.equal(4);
 
     // Render the DOM fixture for cleaning up and remounts docs lifecycle on swap.
     document.body.innerHTML = "";
@@ -993,7 +938,7 @@ describe("site docs shell", () => {
     await waitForAnimationFrames(3);
 
     // Verify cleans up and remounts docs lifecycle on swap and page events.
-    expect(document.head.querySelectorAll(docsHeadSelector).length).to.equal(5);
+    expect(document.head.querySelectorAll(docsHeadSelector).length).to.equal(4);
     expect(window.$docsify?.basePath).to.equal("/static/docs/");
     expect(
       document.getElementById("remounted-link")?.getAttribute("hx-boost"),
