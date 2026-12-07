@@ -10,7 +10,9 @@ email:
   from_name: Test
   smtp:
     host: localhost
-    port: 1025
+    # Nothing listens here; a local mail catcher on its usual port (1025) would
+    # deliver the suite's emails and change the notification rows tests assert.
+    port: 19025
     username: ""
     password: ""
 external_payments:

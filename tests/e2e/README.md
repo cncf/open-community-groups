@@ -41,22 +41,34 @@ OCG_E2E_SERVER_BINARY=target/debug/ocg-server just e2e-tests-parallel \
 ```
 
 The recipe runs `scripts/parallel.sh`, which builds the server, then migrates
-and seeds a template database (`ocg_tests_parallel_e2e` by default) once and
-clones it per worker (`ocg_tests_parallel_N_e2e`). It starts one server per
-worker on ports `9101` and up and runs Playwright with one worker per stack.
-It does not touch the `just e2e-server` database or port. `stacks.js` binds
-each worker to its stack through `OCG_E2E_STACKS`, and the preflight checks
-every stack. The smoke projects (`firefox-smoke`, `webkit-smoke`,
-`webkit-mobile-smoke`) only run when selected with `--project`. Playwright
-runs with `fullyParallel`, so the tests of one file may run on different
-workers and stacks, in any order.
+a template database (`ocg_tests_parallel_e2e` by default), clones it per
+worker (`ocg_tests_parallel_N_e2e`) and loads the seed into every clone. It
+starts one server per worker on ports `9101` and up and runs Playwright with
+one worker per stack. It does not touch the `just e2e-server` database or
+port. `stacks.js` binds each worker to its stack through `OCG_E2E_STACKS`,
+and the preflight checks every stack. The smoke projects (`firefox-smoke`,
+`webkit-smoke`, `webkit-mobile-smoke`) only run when selected with
+`--project`. Playwright runs with `fullyParallel`, so the tests of one file
+may run on different workers and stacks, in any order.
 
 - Projects: without a `--project` argument the `chromium-deep` and
   `chromium-mobile-deep` projects run; any `--project` argument replaces that
   default.
-- Prebuilt server: `OCG_E2E_SERVER_BINARY` names an executable to run instead
-  of building one, absolute or relative to the repository root. Release builds
-  exclude `static/images/e2e/` unless compiled with `OCG_INCLUDE_E2E_ASSETS=1`.
+- Server build: the script runs `cargo build -p ocg-server` before every run
+  and starts the binary in `${CARGO_TARGET_DIR:-target}/debug`. Cargo decides
+  what is stale, so the build is a no-op when nothing changed and rebuilds the
+  assets after `just server-dev` switched the build mode.
+  `OCG_E2E_SERVER_BINARY` names an executable to run instead, absolute or
+  relative to the repository root, and skips the build. Release builds exclude
+  `static/images/e2e/` unless compiled with `OCG_INCLUDE_E2E_ASSETS=1`.
+- One run at a time: a run holds the lock file
+  `$TMPDIR/ocg-e2e-parallel.lock` until it exits, and a second
+  `just e2e-tests-parallel` waits for it (`OCG_E2E_LOCK_WAIT_SECS`, 1800 by
+  default) instead of sharing its databases and ports. A run that died
+  without releasing the lock is detected by its PID and its lock is taken
+  over; the new run stops if something still listens on one of its ports,
+  such as a server the dead run left behind. The lock sits next to the run
+  folder, so runs only take turns when they share `TMPDIR`.
 - Shutdown: after Playwright finishes or is interrupted, the servers are
   stopped with `SIGINT`, so they skip the drain delay and exit cleanly. The
   recipe exits with Playwright's status.
@@ -75,6 +87,47 @@ template plus one per worker of the largest run. To drop one, for example:
 ```sh
 OCG_E2E_DB_NAME=ocg_tests_parallel_1_e2e just db-drop-tests-e2e
 ```
+
+### Fast Check Loop
+
+`just e2e-check` runs specs on an isolated stack of its own, for checking a
+change while working on it. It needs no running server and can run next to
+`just e2e-server` or an in-flight `just e2e-tests-parallel`:
+
+```sh
+just e2e-check site/home/home.spec.js
+just e2e-check dashboard/group/events --project=chromium-deep
+OCG_E2E_PARALLEL_WORKERS=2 just e2e-check site/event site/group
+```
+
+It runs the same `scripts/parallel.sh` with one worker by default and these
+differences:
+
+- Names: the run is called `check`, so it uses the databases
+  `ocg_tests_check_e2e` (template) and `ocg_tests_check_N_e2e`, ports `9201`
+  and up, the run folder `$TMPDIR/ocg-e2e-check/` and the lock
+  `$TMPDIR/ocg-e2e-check.lock`, and Playwright writes to `test-results-check/`
+  and `playwright-report-check/`. Playwright empties its results folder when
+  it starts, so sharing `test-results/` would delete the route attribution
+  and JS coverage records of a parallel run in flight.
+- Template: the migrated template database is kept between runs. Its comment
+  stores a fingerprint of `database/migrations` and `config/tern.conf`
+  (`scripts/template-fingerprint.js`), and the template is migrated again
+  only when the fingerprint changes. The seed is loaded into each stack
+  database on every run, never into the template, because its rows are
+  relative to the time it is loaded; an edited seed file therefore shows up
+  in the next run without migrating.
+- Reports: the post-run route and DB coverage reports are skipped, since a
+  partial run gives no meaningful lists.
+
+Two overlapping `just e2e-check` runs take turns through the lock. Every run
+that builds the server shares the Cargo target folder and `ocg-server/dist`,
+so editing server code or assets while another run is in flight rebuilds the
+assets under its servers.
+
+`scripts/parallel.sh` documents every option, including the run name, the
+base port, the server configuration and extra background services, for runs
+that need a stack shaped differently.
 
 Other useful commands:
 
@@ -121,7 +174,18 @@ runs outside `just`.
 `OCG_E2E_DB_NAME` must end in `_e2e`; destructive recipes and
 `tests/e2e/database.js` refuse any other name. The server profile is
 `config/server.yml` (fake Stripe and Zoom credentials) and the tern
-configuration is `config/tern.conf`.
+configuration is `config/tern.conf`. The profile points SMTP at port `19025`,
+where nothing listens, so the suite's emails are never delivered: a local
+mail catcher on its usual port would deliver them and change the
+notification rows tests assert.
+
+Playwright only collects `*.spec.js` files (`testMatch` in
+`playwright.config.js`); the `*.test.js` files in `scripts/` are
+`node --test` suites (see [Script Tests](#script-tests)). While looking for
+specs it skips the generated folders listed in `tests/e2e/.gitignore`
+(`respectGitIgnore`), because another run may be emptying its results folder
+at that moment. A new generated folder goes in that file and in the root
+`.gitignore`, the only one Prettier reads.
 
 `OCG_E2E_BROWSER_HEALTH` sets what the `browserHealth` fixture does with
 unexpected page errors and server 5xx responses: `enforce` (default) fails the
@@ -242,7 +306,9 @@ not a log-in redirect (`2xx` or `3xx`). Every other route needs an entry in
 
 `coveredBy` is `e2e:<spec>` (relative to `tests/e2e`), `pgtap:<path>`
 (relative to the repository root), `rust:<test function>` or, for test names
-several modules share, `rust:<file>::<test function>`.
+several modules share, `rust:<file>::<test function>`. A Rust reference must
+name a function annotated with `#[test]` or `#[tokio::test]`; production
+functions, helpers and names that only appear in comments do not resolve.
 
 After the servers stop, `parallel.sh` prints the summary. To print the full
 lists for the last parallel run, or to fail like a blocking check:
@@ -253,12 +319,19 @@ just e2e-route-coverage --blocking
 just e2e-route-coverage --route-hits /tmp/route-hits.json --json /tmp/route-coverage.json
 ```
 
-`--blocking` fails on uncovered routes without an entry and on allowlist
-errors: entries not in the manifest, duplicates and `coveredBy` values that
-name no existing test. The check also warns, without failing, on allowlisted
-routes the run covered, on 5xx hits of routes without a `non-2xx-by-design`
-entry and on hit routes missing from the manifest. Only a complete run gives
-a meaningful uncovered list; partial runs leave most routes uncovered.
+`--blocking` fails on:
+
+- Uncovered routes without an entry.
+- Allowlist errors: entries not in the manifest, duplicates and `coveredBy`
+  values that name no existing test.
+- Stale allowlist entries: allowlisted routes the run covered, so the entry
+  must go. A `non-2xx-by-design` entry of a covered route is stale only when
+  the run saw none of the 5xx responses it explains.
+
+The check also warns, without failing, on 5xx hits of routes without a
+`non-2xx-by-design` entry and on hit routes missing from the manifest, in two
+separate lists. Only a complete run gives a meaningful uncovered list;
+partial runs leave most routes uncovered.
 
 ### DB Functions and Audit Actions
 
@@ -283,7 +356,7 @@ just e2e-db-coverage --blocking
 ```
 
 `--blocking` fails on uncalled `plpgsql` and trigger functions without an
-entry and on allowlist errors. Allowlist warnings never fail.
+entry, on allowlist errors and on stale allowlist entries.
 
 The report sums the stacks (or the merged runs) and lists:
 
@@ -298,12 +371,17 @@ The report sums the stacks (or the merged runs) and lists:
   so they are never counted.
 - Allowlist errors: entries naming no public function or an `sql` one,
   duplicates and `coveredBy` values that name no existing test.
-- Allowlist warnings: entries of functions the run called, unless the entry
-  is `intermittent`.
+- Stale allowlist entries: entries of functions the run called, unless the
+  entry is `intermittent`.
 - Audit actions written since `run-started-at` (a time filter, so no rows are
   deleted) compared with the actions the functions in
   `database/migrations/functions` can write. A single-server run counts every
   row, seed included, unless `--since` is given.
+
+The reports, `--merge` and the allowlist identify a function by its name, so
+the report refuses a database with overloaded public functions. Overloading
+one first needs the collection, the JSON reports and the allowlist moved to
+schema-qualified identity signatures.
 
 ### JS Coverage
 
@@ -374,6 +452,26 @@ node tests/e2e/scripts/rust-coverage-diff.js --e2e /tmp/e2e.lcov \
 
 The instrumented build compiles the dependencies again into its own target
 dir, so the first run is slow.
+
+## Script Tests
+
+The scripts that gate CI have `node --test` suites next to them
+(`scripts/*.test.js`): `changed-specs.js`, `check-locators.js`,
+`covered-by.js`, `db-coverage.js`, `route-coverage.js`,
+`template-fingerprint.js` and the module walker they share,
+`suite-modules.js`. Each script exports its pure functions and only
+runs its command line when executed directly, so the tests import the
+functions and also run the command line on fixtures (`route-coverage.js`
+and `db-coverage.js` take `--allowlist`, and the former `--manifest`, for
+that). Only a few cases read the committed files: that every allowlist
+reference resolves and that the committed manifest and allowlist load.
+
+```sh
+node --test tests/e2e/scripts/*.test.js
+```
+
+`just frontend-unit-tests` and the CI JavaScript format job run them. They
+only use Node built-ins, so they need no `npm ci`.
 
 ## Projects
 
@@ -519,7 +617,11 @@ Conventions, for public pages and dashboard tabs alike:
   as `coverage-reports`. When `functional` and `smoke` both
   succeeded, it then runs the route and DB function coverage checks with
   `--blocking` on the merged reports. A failed test job skips the checks:
-  its runs are partial, and the job is already red.
+  its runs are partial, and the job is already red. The checks first make
+  sure every run archive (`functional-1` to `functional-3` and `smoke`) holds
+  one server log per stack and its `db-coverage.json`, and fail otherwise, so
+  an archive that was not uploaded or a post-run report that failed never
+  passes as a complete merge.
 
 Each test run sets `OCG_E2E_RUN_ARCHIVE`, so `parallel.sh` also keeps the
 run's files in a folder named after the run (`functional-N`, `smoke`): the
@@ -555,12 +657,24 @@ node scripts/db-coverage.js --summary --blocking \
 ```
 
 On pull requests, CI enforces the repeat rule (see Writing Tests) on
-changed specs. `scripts/changed-specs.js` selects the changed specs plus the
-specs importing a changed spec-local helper (`helpers.js`, `*-helpers.js`;
-shared root modules such as `utils.js` do not expand) and the specs whose
-ARIA snapshot files changed, and splits them into at
-most eight chunks. Each chunk runs on one isolated stack with one worker, so
-every repetition of a file shares its database. To reproduce a chunk:
+changed specs. `scripts/changed-specs.js` selects:
+
+- The changed specs and the specs whose ARIA snapshot files changed.
+- The specs importing a changed spec-local helper (`helpers.js`,
+  `*-helpers.js`), directly or through other helpers.
+- The specs importing a changed shared module, a data graph
+  (`data-graphs/*.js`) or `site/common/public-pages.js`, directly or through
+  helpers and other data graphs. A shared module imported by more than 20
+  specs is not expanded and the script prints a warning: repeating most of
+  the suite is left to the functional shards, which still run those specs
+  once.
+
+Root modules such as `utils.js` and `fixtures.js` never expand and are never
+traversed. The script splits the selection into at most eight chunks,
+balanced by the number of tests each spec is estimated to register (its
+`test(` and `testAtBothWidths(` calls, multiplied by the loops around them).
+Each chunk runs on one isolated stack with one worker, so every repetition
+of a file shares its database. To reproduce a chunk:
 
 ```sh
 node tests/e2e/scripts/changed-specs.js '["tests/e2e/dashboard/group/events/helpers.js"]'
@@ -717,8 +831,9 @@ rewritten.
   `title` attributes are not locators; `scripts/check-locators.js` (run by
   `just frontend-fmt-and-lint` and CI) rejects escaped Tailwind variants
   (`md\\:hidden`), `contains(@class` and `[title=` selectors unless the line,
-  or the one above it, carries `// e2e-locator-allow: <reason>`. Assert a
-  class only for a JS or third-party state contract, with a comment.
+  or the one above it, carries `// e2e-locator-allow: <reason>`. It reports
+  every rule a line breaks and does not check `scripts/`. Assert a class only
+  for a JS or third-party state contract, with a comment.
 - Response waits use the `utils.js` matchers instead of raw
   `page.waitForResponse`: `waitForActionResponse` (one response, then HTMX
   settles; `settle: false` when the action navigates),
@@ -791,6 +906,13 @@ rewritten.
   `POST /log-in` redirects back to the login page.
 - Port `9001` busy: start the server with `OCG_SERVER__ADDR=127.0.0.1:9002`
   and set `OCG_E2E_BASE_URL` to match.
+- A run waits for another one: `just e2e-tests-parallel` and `just e2e-check`
+  each wait for a run of the same kind to release its lock file
+  (`$TMPDIR/ocg-e2e-parallel.lock`, `$TMPDIR/ocg-e2e-check.lock`). If no such
+  run exists and the wait does not end, remove the file and the `.reclaim`
+  file next to it, if any.
+- "port ... is already in use": a run that was killed can leave its servers
+  running. Stop them (`pkill -f 'ocg-server -c'`) and run again.
 - `OCG_E2E_START_SERVER=true` lets Playwright start the server itself
   (`OCG_E2E_SERVER_CMD`, `OCG_E2E_SERVER_TIMEOUT`, `OCG_E2E_REUSE_SERVER`).
 - Keep `package-lock.json` committed and use `npm ci` so browser versions stay

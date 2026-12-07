@@ -28,7 +28,8 @@ jobs:
       database_contracts: ${{ steps.filter.outputs.database_contracts }}
       dependencies: ${{ steps.filter.outputs.dependencies }}
       dockerfiles: ${{ steps.filter.outputs.dockerfiles }}
-      javascript: ${{ steps.filter.outputs.javascript }}
+      frontend_unit: ${{ steps.filter.outputs.frontend_unit }}
+      js_lint: ${{ steps.filter.outputs.js_lint }}
       markdown: ${{ steps.filter.outputs.markdown }}
       server: ${{ steps.filter.outputs.server }}
       templates: ${{ steps.filter.outputs.templates }}
@@ -78,27 +79,45 @@ jobs:
               - '.github/workflows/ci.yml'
               - '.hadolint.yaml'
               - '**/Dockerfile*'
-            javascript:
+            # Everything the browser unit tests load: the modules under test, the assets they
+            # read, the vendored bundles and the template that lists them.
+            frontend_unit:
+              - '.github/workflows/ci.yml'
+              - 'ocg-server/static/css/docs/**'
+              - 'ocg-server/static/css/styles.src.css'
+              - 'ocg-server/static/images/e2e/**'
+              - 'ocg-server/static/js/**'
+              - 'ocg-server/static/vendor/**'
+              - 'ocg-server/templates/common/base.html'
+              - 'ocg-server/templates/common/scripts/**'
+              - 'tests/unit/**'
+            # Everything Prettier, oxlint and the e2e locator check read, and the e2e scripts with
+            # their tests. The Rust and pgTAP tests the coverage allowlists reference are checked
+            # by the blocking coverage gates of e2e.yml, which those sources trigger.
+            js_lint:
               - '.github/actions/install-oxlint/**'
               - '.github/workflows/ci.yml'
               - '.oxlintrc.json'
-              - 'tests/e2e/**'
-              - 'tests/unit/**'
-              - 'ocg-server/static/css/docs/**'
               - 'ocg-server/static/js/**'
               - 'ocg-server/static/js/.prettierrc.yaml'
-              - 'tests/theme-lint/**'
               - 'ocg-server/templates/**/*.js'
-              - 'tests/unit/package-lock.json'
+              - 'tests/e2e/**'
+              - 'tests/theme-lint/**'
+              - 'tests/unit/**'
+            # Keep in sync with the globs of lint-markdown-files.
             markdown:
               - '.github/workflows/ci.yml'
-              - '**/*.md'
+              - 'docs/**/*.md'
+              - 'tests/e2e/README.md'
+              - 'tests/unit/README.md'
+            # docs/** is scanned by the static asset reference tests.
             server:
               - '.github/actions/**'
               - '.github/workflows/ci.yml'
               - '.rustfmt.toml'
               - 'Cargo.lock'
               - 'Cargo.toml'
+              - 'docs/**'
               - 'ocg-common/**'
               - 'ocg-redirector/**'
               - 'ocg-server/**'
@@ -138,7 +157,7 @@ jobs:
 
   check-js-files-format:
     needs: changes
-    if: needs.changes.outputs.javascript == 'true'
+    if: needs.changes.outputs.js_lint == 'true'
     runs-on: ubuntu-latest-4-cores
     steps:
       - name: Checkout code
@@ -160,6 +179,8 @@ jobs:
           node-version: "22"
       - name: Check e2e locators
         run: node tests/e2e/scripts/check-locators.js
+      - name: Run e2e script tests
+        run: node --test tests/e2e/scripts/*.test.js
 
   lint-theme-colors:
     needs: changes
@@ -314,7 +335,11 @@ jobs:
       - name: Run markdownlint
         uses: DavidAnson/markdownlint-cli2-action@07035fd053f7be764496c0f8d8f9f41f98305101 # v22.0.0
         with:
-          globs: 'docs/**/*.md'
+          # Keep in sync with the markdown path filter.
+          globs: |
+            docs/**/*.md
+            tests/e2e/README.md
+            tests/unit/README.md
 
   lint-templates:
     needs: changes
@@ -512,7 +537,7 @@ jobs:
 
   test-frontend:
     needs: changes
-    if: needs.changes.outputs.javascript == 'true'
+    if: needs.changes.outputs.frontend_unit == 'true'
     runs-on: ubuntu-latest-4-cores
     steps:
       - name: Checkout code

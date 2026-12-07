@@ -44,6 +44,19 @@ pub(super) const HEADERLESS_EXEMPT_ROUTES: [&str; 4] = [
     "/webhooks/zoom",
 ];
 
+/// Hyphenated SVG and `MathML` element names the HTML standard reserves, which
+/// are therefore never custom elements.
+const HYPHENATED_STANDARD_ELEMENTS: [&str; 8] = [
+    "annotation-xml",
+    "color-profile",
+    "font-face",
+    "font-face-format",
+    "font-face-name",
+    "font-face-src",
+    "font-face-uri",
+    "missing-glyph",
+];
+
 /// Response header the matched-path test layer echoes the matched path in.
 const MATCHED_PATH_TEST_HEADER: &str = "x-test-matched-path";
 
@@ -95,7 +108,20 @@ impl RouteManifestEntry {
     }
 }
 
-/// Source language used when stripping comments before scanning for vendor asset references.
+/// Source file scanned for references to static assets.
+struct AssetRefSource {
+    /// Raw file contents.
+    content: String,
+    /// Source language used for comment stripping.
+    kind: AssetSourceKind,
+    /// Path relative to the server crate directory, named in failure reports.
+    path: String,
+
+    /// Directory relative to `/static/` for resolving relative URLs, when served under `/static/`.
+    static_dir: Option<String>,
+}
+
+/// Source language used when stripping comments before scanning for asset references.
 #[derive(Clone, Copy)]
 enum AssetSourceKind {
     /// CSS stylesheet (`/* ... */` comments).
@@ -137,17 +163,6 @@ impl Drop for TempDirGuard {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.path);
     }
-}
-
-/// Source file scanned for references to vendored static assets.
-struct VendorRefSource {
-    /// Raw file contents.
-    content: String,
-    /// Source language used for comment stripping.
-    kind: AssetSourceKind,
-
-    /// Directory relative to `/static/` for resolving relative URLs, when served under `/static/`.
-    static_dir: Option<String>,
 }
 
 #[tokio::test]
@@ -1674,6 +1689,103 @@ async fn test_responses_carry_a_request_id_header() {
     );
 }
 
+#[test]
+fn test_static_asset_reference_scanner_reports_only_broken_references() {
+    // Setup a workspace with a module, images, a dotfile, the Tailwind source, and a docs page
+    let temp = TempDirGuard::new("ocg-static-asset-refs");
+    let manifest_dir = temp.path.join("ocg-server");
+    for file in [
+        "docs/index.html",
+        "ocg-server/static/css/styles.src.css",
+        "ocg-server/static/images/e2e/admin.png",
+        "ocg-server/static/images/favicon.svg",
+        "ocg-server/static/js/.prettierrc.yaml",
+        "ocg-server/static/js/common/dom.js",
+    ] {
+        let path = temp.path.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "").unwrap();
+    }
+
+    // Setup sources referencing existing, generated, docs, partial, templated, and missing assets
+    let sources = vec![
+        AssetRefSource {
+            content: concat!(
+                r#"<link rel="stylesheet" href="/static/css/styles.css?v=1" />"#,
+                r#"<section data-ocg-docs="/static/docs/index.html#/"></section>"#,
+                r#"<img src="/static/images/{{ image_name }}.svg">"#,
+                r#"<img src="/static/images/missing.svg?v={{ version }}">"#,
+                r#"<script type="module" src="/static/js/missing/page.js"></script>"#,
+                r#"<!-- <script src="/static/js/missing/commented.js"></script> -->"#,
+            )
+            .to_string(),
+            kind: AssetSourceKind::Html,
+            path: "templates/page.html".to_string(),
+            static_dir: None,
+        },
+        AssetRefSource {
+            content: concat!(
+                "import \"/static/js/common/dom.js\";\n",
+                "const stylesheet = document.querySelector('link[href^=\"/static/css/styles\"]');\n",
+                "const escaped = \"link[href^=\\\"/static/css/styles\\\"]\";\n",
+                "const image = \"<img src=\\\"/static/images/favicon.svg\\\">\";\n",
+                "const docs = { basePath: \"/static/docs/\" };\n",
+                "const icon = `/static/images/icons/${name}.svg`;\n",
+                "const dotfile = \"/static/js/.prettierrc.yaml\";\n",
+                "const doubled = \"/static//images/favicon.svg\";\n",
+                "const fixture = \"/static/images/e2e/admin.png\";\n",
+                "const worker = \"/static/vendor/js/missing-worker.min.js#worker\";\n",
+                "const missing = { basePath: \"/static/missing-dir/\" };\n",
+            )
+            .to_string(),
+            kind: AssetSourceKind::Js,
+            path: "static/js/module.js".to_string(),
+            static_dir: Some("js".to_string()),
+        },
+        AssetRefSource {
+            content: concat!(
+                "mask-image: url(/static/images/favicon.svg);",
+                "src: url('/static/vendor/fonts/missing.woff2') format('woff2');",
+            )
+            .to_string(),
+            kind: AssetSourceKind::Css,
+            path: "static/css/styles.src.css".to_string(),
+            static_dir: Some("css".to_string()),
+        },
+    ];
+
+    // Check only references the build would not serve are reported
+    assert_eq!(
+        find_broken_static_asset_refs(&manifest_dir, &sources),
+        vec![
+            "static/css/styles.src.css: /static/vendor/fonts/missing.woff2",
+            "static/js/module.js: /static//images/favicon.svg",
+            "static/js/module.js: /static/images/e2e/admin.png",
+            "static/js/module.js: /static/js/.prettierrc.yaml",
+            "static/js/module.js: /static/missing-dir/",
+            "static/js/module.js: /static/vendor/js/missing-worker.min.js",
+            "templates/page.html: /static/images/missing.svg",
+            "templates/page.html: /static/js/missing/page.js",
+        ]
+    );
+}
+
+#[test]
+fn test_static_asset_references_all_resolve() {
+    // Read templates, JS modules, source CSS, and docs assets that may reference static assets
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let sources = collect_static_asset_ref_sources(manifest_dir);
+    assert_ne!(sources.len(), 0);
+
+    // Check every /static/ reference names an existing source file or directory
+    let broken = find_broken_static_asset_refs(manifest_dir, &sources);
+    assert!(
+        broken.is_empty(),
+        "found /static/ references to missing assets (paths relative to ocg-server/):\n{}",
+        broken.join("\n")
+    );
+}
+
 #[cfg(not(ocg_dev_static))]
 #[test]
 fn test_static_assets_e2e_images_follow_build_profile() {
@@ -1758,6 +1870,92 @@ fn test_static_assets_styles_are_minified_and_hashed_in_templates() {
     assert!(
         StaticFile::get("css/styles.css").is_none(),
         "unhashed css/styles.css should not remain in embedded assets"
+    );
+}
+
+#[test]
+fn test_static_custom_element_scanner_reports_only_undefined_elements() {
+    // Setup templates using defined, undefined, commented, and standard hyphenated elements,
+    // and scripts with literal, commented, computed, and dynamic definitions
+    let templates = vec![
+        AssetRefSource {
+            content: concat!(
+                r#"<user-chip name="A"></user-chip><markdown-editor></markdown-editor>"#,
+                "<lazy-panel\n  open></lazy-panel><self-closing/>",
+                "<askama-attrs{% if open %} open{% endif %}></askama-attrs>",
+                "<templated-{{ kind }}-card></templated-{{ kind }}-card><templated-name{{ suffix }}>",
+                "<suffixed-chip></suffixed-chip>",
+                "<svg><font-face></font-face></svg>",
+                "<!-- <commented-out></commented-out> -->",
+                "{# <askama-commented></askama-commented> #}",
+            )
+            .to_string(),
+            kind: AssetSourceKind::Html,
+            path: "templates/page.html".to_string(),
+            static_dir: None,
+        },
+        AssetRefSource {
+            content: "<lazy-panel></lazy-panel><div><p>a - b</p></div>".to_string(),
+            kind: AssetSourceKind::Html,
+            path: "templates/other.html".to_string(),
+            static_dir: None,
+        },
+    ];
+    let scripts = vec![AssetRefSource {
+        content: concat!(
+            "customElements.define(\"user-chip\", UserChip);\n",
+            "if (!customElements.get('markdown-editor')) {\n",
+            "  customElements.define(\n    'markdown-editor',\n    MarkdownEditor,\n  );\n",
+            "}\n",
+            "// customElements.define(\"lazy-panel\", LazyPanel);\n",
+            "customElements.define(\"suffixed-chip\" + suffix, SuffixedChip);\n",
+            "customElements.define(tagName, Dynamic);\n",
+        )
+        .to_string(),
+        kind: AssetSourceKind::Js,
+        path: "static/js/elements.js".to_string(),
+        static_dir: Some("js".to_string()),
+    }];
+
+    // Check only tags without a matching customElements.define call are reported
+    assert_eq!(
+        find_undefined_custom_elements(&templates, &scripts),
+        vec![
+            "templates/other.html: <lazy-panel>",
+            "templates/page.html: <askama-attrs>",
+            "templates/page.html: <lazy-panel>",
+            "templates/page.html: <self-closing>",
+            "templates/page.html: <suffixed-chip>",
+        ]
+    );
+}
+
+#[test]
+fn test_static_custom_elements_are_all_defined() {
+    // Read the templates using custom elements and the JS modules defining them
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let templates = collect_asset_ref_sources(
+        manifest_dir,
+        &manifest_dir.join("templates"),
+        &["html"],
+        None,
+    );
+    let scripts = collect_asset_ref_sources(
+        manifest_dir,
+        &manifest_dir.join("static/js"),
+        &["js"],
+        Some("js"),
+    );
+    assert_ne!(templates.len(), 0);
+    assert_ne!(scripts.len(), 0);
+
+    // Check every custom element tag in a template is defined by a static JS module
+    let undefined = find_undefined_custom_elements(&templates, &scripts);
+    assert!(
+        undefined.is_empty(),
+        "found template custom elements without a customElements.define call under \
+         ocg-server/static/js/ (paths relative to ocg-server/):\n{}",
+        undefined.join("\n")
     );
 }
 
@@ -2092,50 +2290,7 @@ fn test_static_vendor_files_are_all_referenced() {
     }
 
     // Read templates, JS modules, source CSS, and docs assets that may reference vendor files
-    let generated_styles_css = manifest_dir.join("static/css/styles.css");
-    let source_roots = [
-        (manifest_dir.join("templates"), None, &["html", "js"][..]),
-        (manifest_dir.join("static/js"), Some("js"), &["js"][..]),
-        (manifest_dir.join("static/css"), Some("css"), &["css"][..]),
-        (
-            manifest_dir.join("../docs"),
-            Some("docs"),
-            &["css", "html", "js"][..],
-        ),
-    ];
-    let mut sources = Vec::new();
-    for (root, static_prefix, allowed_exts) in source_roots {
-        let mut files = Vec::new();
-        collect_non_dotfile_paths(&root, &mut files);
-        for file in files {
-            if file == generated_styles_css {
-                continue;
-            }
-            let Some(ext) = file.extension().and_then(|ext| ext.to_str()) else {
-                continue;
-            };
-            if !allowed_exts.contains(&ext) {
-                continue;
-            }
-            let Some(kind) = AssetSourceKind::from_extension(ext) else {
-                panic!("unexpected source extension: {ext}");
-            };
-            let static_dir = static_prefix.map(|prefix| {
-                let rel = file.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
-                let (rel_dir, _) = split_rel_path(&rel);
-                if rel_dir.is_empty() {
-                    prefix.to_string()
-                } else {
-                    format!("{prefix}/{rel_dir}")
-                }
-            });
-            sources.push(VendorRefSource {
-                content: fs::read_to_string(&file).unwrap(),
-                kind,
-                static_dir,
-            });
-        }
-    }
+    let sources = collect_static_asset_ref_sources(manifest_dir);
     assert_ne!(sources.len(), 0);
 
     // Check every vendored file is referenced directly, transitively, or as a companion license
@@ -2187,27 +2342,30 @@ fn test_static_vendor_reference_scanner_detects_unreferenced_files() {
         ("js/stale.min.js".to_string(), Some("stale".to_string())),
     ]);
     let sources = vec![
-        VendorRefSource {
+        AssetRefSource {
             content: concat!(
                 r#"<link href="/static/vendor/css/theme.v1.min.css">"#,
                 r#"<script src="/static/vendor/js/app.v1.min.js"></script>"#,
             )
             .to_string(),
             kind: AssetSourceKind::Html,
+            path: "templates/page.html".to_string(),
             static_dir: None,
         },
-        VendorRefSource {
+        AssetRefSource {
             content: concat!(
                 "import S from \"../../../../vendor/js/scanner.min.js\";\n",
                 "import \"/static/vendor/js/exact-license.min.js\";\n",
             )
             .to_string(),
             kind: AssetSourceKind::Js,
+            path: "static/js/module.js".to_string(),
             static_dir: Some("js/dashboard/group/check-in".to_string()),
         },
-        VendorRefSource {
+        AssetRefSource {
             content: "src: url(/static/vendor/fonts/font.woff2) format('woff2');".to_string(),
             kind: AssetSourceKind::Css,
+            path: "static/css/styles.src.css".to_string(),
             static_dir: Some("css".to_string()),
         },
     ];
@@ -2272,7 +2430,7 @@ fn test_static_vendor_reference_scanner_ignores_comments_and_preserves_js_litera
         ("js/stale.min.js".to_string(), Some("stale".to_string())),
     ]);
     let sources = vec![
-        VendorRefSource {
+        AssetRefSource {
             content: concat!(
                 r#"<script type="importmap">{"imports":{"lit":"/static/vendor/js/lit.min.js"}}</script>"#,
                 r#"<script type="module">// import "/static/vendor/js/commented-inline-script.min.js";</script>"#,
@@ -2283,9 +2441,10 @@ fn test_static_vendor_reference_scanner_ignores_comments_and_preserves_js_litera
             )
             .to_string(),
             kind: AssetSourceKind::Html,
+            path: "templates/page.html".to_string(),
             static_dir: None,
         },
-        VendorRefSource {
+        AssetRefSource {
             content: concat!(
                 "const api = \"https://example.test\";\n",
                 "const re = /[\"'\\n]/g;\n",
@@ -2298,11 +2457,13 @@ fn test_static_vendor_reference_scanner_ignores_comments_and_preserves_js_litera
             )
             .to_string(),
             kind: AssetSourceKind::Js,
+            path: "static/js/module.js".to_string(),
             static_dir: Some("js/common".to_string()),
         },
-        VendorRefSource {
+        AssetRefSource {
             content: "/* url(/static/vendor/fonts/commented.woff2) */".to_string(),
             kind: AssetSourceKind::Css,
+            path: "static/css/styles.src.css".to_string(),
             static_dir: Some("css".to_string()),
         },
     ];
@@ -2509,6 +2670,58 @@ fn assert_public_response_without_set_cookie(parts: &Parts) {
     );
 }
 
+/// Reads the non-dotfiles under `root` that have one of `extensions` as asset
+/// reference sources, served under `/static/<static_prefix>/` when given.
+fn collect_asset_ref_sources(
+    manifest_dir: &Path,
+    root: &Path,
+    extensions: &[&str],
+    static_prefix: Option<&str>,
+) -> Vec<AssetRefSource> {
+    // Collect the files under the root, leaving out the generated stylesheet
+    let generated_styles_css = manifest_dir.join("static/css/styles.css");
+    let mut files = Vec::new();
+    collect_non_dotfile_paths(root, &mut files);
+    files.sort();
+
+    // Read each file with a supported extension
+    let mut sources = Vec::new();
+    for file in files {
+        if file == generated_styles_css {
+            continue;
+        }
+        let Some(ext) = file.extension().and_then(|ext| ext.to_str()) else {
+            continue;
+        };
+        if !extensions.contains(&ext) {
+            continue;
+        }
+        let Some(kind) = AssetSourceKind::from_extension(ext) else {
+            panic!("unexpected source extension: {ext}");
+        };
+        let static_dir = static_prefix.map(|prefix| {
+            let rel = file.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+            let (rel_dir, _) = split_rel_path(&rel);
+            if rel_dir.is_empty() {
+                prefix.to_string()
+            } else {
+                format!("{prefix}/{rel_dir}")
+            }
+        });
+        sources.push(AssetRefSource {
+            content: fs::read_to_string(&file).unwrap(),
+            kind,
+            path: file
+                .strip_prefix(manifest_dir)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/"),
+            static_dir,
+        });
+    }
+    sources
+}
+
 /// Recursively collects regular non-dotfile paths under `dir`.
 fn collect_non_dotfile_paths(dir: &Path, files: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).unwrap() {
@@ -2541,6 +2754,26 @@ fn collect_relative_paths(root: &Path, dir: &Path, paths: &mut Vec<String>) {
             paths.push(rel);
         }
     }
+}
+
+/// Reads the templates, JS modules, source CSS, and docs assets that may
+/// reference static assets.
+fn collect_static_asset_ref_sources(manifest_dir: &Path) -> Vec<AssetRefSource> {
+    [
+        (manifest_dir.join("templates"), &["html", "js"][..], None),
+        (manifest_dir.join("static/js"), &["js"][..], Some("js")),
+        (manifest_dir.join("static/css"), &["css"][..], Some("css")),
+        (
+            manifest_dir.join("../docs"),
+            &["css", "html", "js"][..],
+            Some("docs"),
+        ),
+    ]
+    .into_iter()
+    .flat_map(|(root, extensions, static_prefix)| {
+        collect_asset_ref_sources(manifest_dir, &root, extensions, static_prefix)
+    })
+    .collect()
 }
 
 /// Replaces every `{...}` segment of a route path with a random UUID.
@@ -2654,6 +2887,51 @@ async fn echo_matched_path(request: Request, next: Next) -> axum::response::Resp
     response
 }
 
+/// Extracts the names registered through `customElements.define("name", ...)`
+/// calls whose first argument is a complete string literal.
+fn extract_custom_element_definitions(js: &str) -> Vec<&str> {
+    const DEFINE_CALL: &str = "customElements.define(";
+    js.match_indices(DEFINE_CALL)
+        .filter_map(|(start, _)| {
+            let args = js[start + DEFINE_CALL.len()..].trim_start();
+            let quote = args.chars().next().filter(|c| matches!(c, '"' | '\'' | '`'))?;
+            let (name, rest) = args[1..].split_once(quote)?;
+            rest.trim_start().starts_with(',').then_some(name)
+        })
+        .collect()
+}
+
+/// Extracts the hyphenated tag names opened in `html`, which are custom
+/// elements unless the HTML standard reserves the name.
+///
+/// A name ends at whitespace, `>`, `/`, or an Askama block
+/// (`<my-tag{% if open %} open{% endif %}>`). Names built from an Askama
+/// expression (`<my-{{ kind }}-card>`) name no single element, so they are
+/// left out.
+fn extract_custom_element_tags(html: &str) -> Vec<&str> {
+    let bytes = html.as_bytes();
+    html.match_indices('<')
+        .filter_map(|(start, _)| {
+            let name_start = start + 1;
+            let name_len = bytes[name_start..]
+                .iter()
+                .position(|b| !(b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-'))
+                .unwrap_or(bytes.len() - name_start);
+            let name = &html[name_start..name_start + name_len];
+            let rest = &bytes[name_start + name_len..];
+            let is_complete = rest.starts_with(b"{%")
+                || rest
+                    .first()
+                    .is_none_or(|b| b.is_ascii_whitespace() || matches!(b, b'>' | b'/'));
+            let is_custom_element = name.starts_with(|c: char| c.is_ascii_lowercase())
+                && name.contains('-')
+                && !name.ends_with('-')
+                && !HYPHENATED_STANDARD_ELEMENTS.contains(&name);
+            (is_complete && is_custom_element).then_some(name)
+        })
+        .collect()
+}
+
 /// Extracts the content-hashed `/static/css/styles.<8hex>.css` href from rendered HTML.
 #[cfg(not(ocg_dev_static))]
 fn extract_hashed_styles_href(html: &str) -> String {
@@ -2678,6 +2956,49 @@ fn extract_hashed_styles_href(html: &str) -> String {
     href.to_string()
 }
 
+/// Extracts the paths of the `/static/...` references that open a quoted
+/// string or a CSS `url(...)`, without their query and fragment.
+///
+/// References whose path is built from a template expression and the values
+/// of prefix, suffix, and substring attribute selectors
+/// (`[href^="/static/css/styles"]`) name no single asset, so they are left
+/// out. Quotes may be escaped, as in a selector inside a JS string.
+fn extract_static_asset_paths(content: &str) -> Vec<&str> {
+    let bytes = content.as_bytes();
+    content
+        .match_indices(STATIC_PATH_PREFIX)
+        .filter_map(|(start, _)| {
+            // Keep references opening a string or url(), except partial selector values
+            let quote = start.checked_sub(1)?;
+            if !matches!(bytes[quote], b'"' | b'\'' | b'`' | b'(') {
+                return None;
+            }
+            let before_quote = match quote.checked_sub(1) {
+                Some(i) if bytes[i] == b'\\' => &bytes[..i],
+                _ => &bytes[..quote],
+            };
+            if [&b"^="[..], b"$=", b"*="]
+                .iter()
+                .any(|operator| before_quote.ends_with(operator))
+            {
+                return None;
+            }
+
+            // Read up to the closing delimiter and leave out templated paths
+            let len = bytes[start..]
+                .iter()
+                .position(|b| {
+                    matches!(b, b'"' | b'\'' | b'`' | b')' | b'\\') || b.is_ascii_whitespace()
+                })
+                .unwrap_or(bytes.len() - start);
+            let reference = &content[start..start + len];
+            let path = reference.split(['?', '#']).next().unwrap_or(reference);
+            let is_templated = ["{{", "{%", "${"].iter().any(|marker| path.contains(marker));
+            (!is_templated).then_some(path)
+        })
+        .collect()
+}
+
 /// Finds the first ASCII case-insensitive occurrence of `needle_lower` in `haystack`.
 fn find_ascii_case_insensitive(haystack: &str, needle_lower: &str) -> Option<usize> {
     let hay = haystack.as_bytes();
@@ -2686,12 +3007,57 @@ fn find_ascii_case_insensitive(haystack: &str, needle_lower: &str) -> Option<usi
         .position(|window| window.eq_ignore_ascii_case(needle))
 }
 
+/// Returns the `/static/...` paths referenced in `sources` that the build
+/// would not serve, as sorted `source path: static path` lines.
+fn find_broken_static_asset_refs(manifest_dir: &Path, sources: &[AssetRefSource]) -> Vec<String> {
+    let mut broken = BTreeSet::new();
+    for source in sources {
+        // Strip comments so only active references are checked
+        let content = strip_asset_source_comments(&source.content, source.kind);
+        for path in extract_static_asset_paths(&content) {
+            if !static_asset_path_resolves(manifest_dir, path) {
+                broken.insert(format!("{}: {path}", source.path));
+            }
+        }
+    }
+    broken.into_iter().collect()
+}
+
+/// Returns the custom element tags in `templates` that no `scripts` module
+/// defines, as sorted `template path: <tag>` lines.
+fn find_undefined_custom_elements(
+    templates: &[AssetRefSource],
+    scripts: &[AssetRefSource],
+) -> Vec<String> {
+    // Collect the element names the scripts define outside comments
+    let stripped_scripts: Vec<String> = scripts
+        .iter()
+        .map(|script| strip_asset_source_comments(&script.content, script.kind))
+        .collect();
+    let defined: BTreeSet<&str> = stripped_scripts
+        .iter()
+        .flat_map(|script| extract_custom_element_definitions(script))
+        .collect();
+
+    // Report the tags used outside comments that have no definition
+    let mut undefined = BTreeSet::new();
+    for template in templates {
+        let content = strip_asset_source_comments(&template.content, template.kind);
+        for tag in extract_custom_element_tags(&content) {
+            if !defined.contains(tag) {
+                undefined.insert(format!("{}: <{tag}>", template.path));
+            }
+        }
+    }
+    undefined.into_iter().collect()
+}
+
 /// Returns vendor asset paths (relative to `static/vendor/`) that are not
 /// referenced directly by `sources`, transitively by a referenced vendor
 /// asset, or as a companion license for a referenced library.
 fn find_unreferenced_vendor_files(
     vendor_files: &BTreeMap<String, Option<String>>,
-    sources: &[VendorRefSource],
+    sources: &[AssetRefSource],
 ) -> Vec<String> {
     // Strip comments from application sources before scanning for active asset references
     let stripped_sources: Vec<(Option<&str>, String)> = sources
@@ -3168,6 +3534,37 @@ fn skip_quoted_literal(bytes: &[u8], start: usize, stop_at_newline: bool) -> usi
 /// Splits a forward-slash relative path into `(parent_dir, file_name)`.
 fn split_rel_path(path: &str) -> (&str, &str) {
     path.rsplit_once('/').unwrap_or(("", path))
+}
+
+/// Returns whether every build serves a `/static/...` path: its source file
+/// or directory exists and is not left out of the embedded assets.
+fn static_asset_path_resolves(manifest_dir: &Path, path: &str) -> bool {
+    let rel_path = path.strip_prefix(STATIC_PATH_PREFIX).unwrap_or(path);
+
+    // Dotfiles, parent and empty segments, and the e2e images release builds omit are not served
+    let is_unserved = has_dot_segment(rel_path)
+        || rel_path.starts_with('/')
+        || rel_path.contains("//")
+        || rel_path.starts_with("images/e2e/");
+    if is_unserved {
+        return false;
+    }
+
+    // The build generates the stylesheet from its Tailwind source and copies the docs folder
+    let source_path = if rel_path == "css/styles.css" {
+        manifest_dir.join("static/css/styles.src.css")
+    } else if let Some(docs_rel_path) = rel_path.strip_prefix("docs/") {
+        manifest_dir.join("../docs").join(docs_rel_path)
+    } else {
+        manifest_dir.join("static").join(rel_path)
+    };
+
+    // A path ending in a slash names a directory, any other a file
+    if path.ends_with('/') {
+        source_path.is_dir()
+    } else {
+        source_path.is_file()
+    }
 }
 
 /// Finds an embedded static asset path matching the given prefix and suffix.

@@ -1,21 +1,24 @@
-import { readFileSync, readdirSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { readFileSync, realpathSync } from "node:fs";
+import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { listModules } from "./suite-modules.js";
 
 // Rejects e2e locators that break on any restyle: escaped Tailwind variants (`.md\\:hidden`),
 // class-predicate XPath (`contains(@class, ...)`) and `title` attribute selectors. Locate
 // elements by role, label or text, then by an existing hook or component class (see the
 // README, 'Pages, Waits and Timeouts'). A line passes when it, or the line just above it,
-// carries `// e2e-locator-allow: <reason>` with a non-empty reason.
+// carries `// e2e-locator-allow: <reason>` with a non-empty reason. The `scripts/` folder is
+// not checked: it holds tooling and its test fixtures, not locators.
 //
-// Prints one `path:line: <pattern> locator; ...` line per hit and exits with status 1 when
-// there is any. Run by `just frontend-fmt-and-lint` and the CI JavaScript format job.
+// Prints one `path:line: <pattern> locator; ...` line per hit, so a line breaking several rules
+// is listed once per rule, and exits with status 1 when there is any. Run by
+// `just frontend-fmt-and-lint` and the CI JavaScript format job.
 //
 // Usage: check-locators.js
 
 const ALLOW_COMMENT_PATTERN = /\/\/\s*e2e-locator-allow:\s*\S/u;
 const E2E_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const IGNORED_FOLDERS = new Set(["coverage", "node_modules", "playwright-report", "test-results"]);
 const LOCATOR_PATTERNS = [
   { name: "escaped Tailwind variant", pattern: /\\\\:/u },
   { name: "class-predicate XPath", pattern: /contains\(\s*@class/u },
@@ -23,15 +26,16 @@ const LOCATOR_PATTERNS = [
 ];
 const REPO_DIR = resolve(E2E_DIR, "../..");
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
+const SCRIPTS_DIR = dirname(SCRIPT_PATH);
 
 /**
- * Checks every e2e module and prints the rejected locators.
+ * Checks every e2e module outside the scripts folder and prints the rejected locators.
  */
 const main = () => {
   const hits = listModules(E2E_DIR)
-    .filter((path) => path !== SCRIPT_PATH)
+    .filter((path) => !path.startsWith(`${SCRIPTS_DIR}${sep}`))
     .toSorted()
-    .flatMap(findHits);
+    .flatMap((path) => findHits(readFileSync(path, "utf8")).map((hit) => ({ ...hit, path })));
 
   for (const { line, name, path } of hits) {
     console.error(
@@ -44,39 +48,30 @@ const main = () => {
 };
 
 /**
- * Finds the rejected locators of a module, skipping lines covered by an allow comment.
- * @param {string} path - Absolute path of the module.
- * @returns {{line: number, name: string, path: string}[]} Hits with their 1-based line.
+ * Finds the rejected locators of a module source, skipping lines covered by an allow comment.
+ * @param {string} source - Module source.
+ * @returns {{line: number, name: string}[]} One hit per rule a line breaks, with its 1-based line.
  */
-const findHits = (path) => {
-  const lines = readFileSync(path, "utf8").split("\n");
+export const findHits = (source) => {
+  const lines = source.split("\n");
 
   return lines.flatMap((text, index) => {
-    const match = LOCATOR_PATTERNS.find(({ pattern }) => pattern.test(text));
-    if (!match || ALLOW_COMMENT_PATTERN.test(text) || ALLOW_COMMENT_PATTERN.test(lines[index - 1] ?? "")) {
+    if (ALLOW_COMMENT_PATTERN.test(text) || ALLOW_COMMENT_PATTERN.test(lines[index - 1] ?? "")) {
       return [];
     }
-    return [{ line: index + 1, name: match.name, path }];
+    return LOCATOR_PATTERNS.filter(({ pattern }) => pattern.test(text)).map(({ name }) => ({
+      line: index + 1,
+      name,
+    }));
   });
 };
 
-/**
- * Lists the JavaScript modules of a folder recursively, skipping generated and dependency folders.
- * @param {string} folder - Absolute folder path.
- * @returns {string[]} Absolute module paths.
- */
-const listModules = (folder) =>
-  readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(folder, entry.name);
-    if (entry.isDirectory()) {
-      return IGNORED_FOLDERS.has(entry.name) || entry.name.startsWith(".") ? [] : listModules(path);
-    }
-    return entry.isFile() && entry.name.endsWith(".js") ? [path] : [];
-  });
-
-try {
-  main();
-} catch (error) {
-  console.error(`error: ${error.message}`);
-  process.exitCode = 1;
+// Node resolves symlinks in the module URL, so the invoked path is resolved the same way.
+if (process.argv[1] && realpathSync(process.argv[1]) === SCRIPT_PATH) {
+  try {
+    main();
+  } catch (error) {
+    console.error(`error: ${error.message}`);
+    process.exitCode = 1;
+  }
 }
