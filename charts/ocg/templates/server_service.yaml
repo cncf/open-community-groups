@@ -1,3 +1,6 @@
+{{- $rawServiceType := .Values.server.service.type }}
+{{- $serviceType := ternary "ClusterIP" $rawServiceType (or (kindIs "invalid" $rawServiceType) (and (kindIs "string" $rawServiceType) (eq $rawServiceType ""))) }}
+{{- include "chart.validateServicePorts" (dict "component" "server" "serviceType" $serviceType "ports" .Values.server.service.ports) }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -10,7 +13,6 @@ metadata:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
-  {{- $serviceType := default "ClusterIP" .Values.server.service.type }}
   {{- if eq $serviceType "LoadBalancer" }}
   allocateLoadBalancerNodePorts: {{ .Values.server.service.allocateLoadBalancerNodePorts }}
   {{- end }}

@@ -7,6 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking (Helm chart `0.2.0`)**:
+  - `server.cookie.secure` now defaults to `true` (set `false` only for
+    plain-HTTP local/dev deployments).
+  - `server.service.type` and `redirector.service.type` now default to
+    `ClusterIP` instead of `NodePort` (set `service.type: NodePort` if you
+    expose node ports, pin `service.ports[].nodePort`, or use an Ingress
+    controller requiring NodePort backends). Supported Service types are now
+    validated to `ClusterIP`, `NodePort`, and `LoadBalancer`.
+  - Synced chart `appVersion` to `0.7.0`; set `imageTag` to a post-`v0.7.0`
+    image (or override the server `/livez` probes; `redirector` also requires a
+    post-`v0.7.0` image) when deploying this chart.
+  - Replaced the Bitnami `postgresql` subchart with a minimal built-in
+    PostgreSQL 17 + PostGIS deployment (`docker.io/postgis/postgis:17-3.6`,
+    UID/GID `999`) intended only as a quick try/install mechanism (use an
+    external managed PostgreSQL 17+ instance with PostGIS for production).
+    - Credentials and database name now come directly from
+      `db.{dbname,user,password}`; legacy Bitnami keys (`postgresql.auth.*`,
+      `postgresql.primary.*`, `postgresql.global.*`) were removed and are now
+      rejected at render time.
+    - External databases must set `postgresql.enabled=false` together with
+      `db.host`; setting `db.host` or `db.sslMode=require` / TLS verification
+      with `postgresql.enabled=true` is now rejected.
+    - `docker.io/postgis/postgis:17-3.6` is `linux/amd64`-only; ARM-only
+      clusters must override `postgresql.image` even with an external database
+      (`check-db-ready` uses the same image).
+    - In-place `helm upgrade` is unsupported when `postgresql.enabled` is
+      `true` (the StatefulSet selector, PVC template, PostgreSQL major version,
+      and UID all changed). Avoid `--reuse-values` when upgrading so old image
+      and security defaults are not carried forward.
+    - To migrate existing bundled data to an external database (recommended):
+      1. Scale down `server` (and `redirector`) to stop writes, then dump data
+         from the old release *before* upgrading.
+      2. Restore and verify it into an empty external PostgreSQL 17 + PostGIS
+         database.
+      3. Upgrade with `postgresql.enabled=false` and `db.host` set, retaining
+         the old PVC until cutover is verified.
+    - To reinstall with the bundled convenience database:
+      1. Scale down `server` (and `redirector`) to stop writes, dump data
+         *before* upgrading, uninstall, and install fresh (the new PVC is named
+         `pgdata-<release>-postgresql-0`, leaving the old Bitnami
+         `data-<release>-postgresql-0` PVC intact until you delete it).
+      2. Keep `server` (and `redirector`) scaled down, recreate the empty
+         database (or run `pg_restore --clean --create -d postgres`), restore
+         the dump, and run `helm upgrade` to reconcile migrations.
+
 ## [0.7.0] - 2026-02-12
 
 ### Added

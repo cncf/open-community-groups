@@ -1,0 +1,19 @@
+{{- if .Values.postgresql.enabled -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "chart.postgresqlFullname" . }}
+  labels:
+    app.kubernetes.io/component: postgresql
+    {{- include "chart.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: postgresql
+      port: {{ include "chart.scalarToString" .Values.db.port | atoi }}
+      protocol: TCP
+      targetPort: postgresql
+  selector:
+    app.kubernetes.io/component: postgresql
+    {{- include "chart.selectorLabels" . | nindent 4 }}
+{{- end }}

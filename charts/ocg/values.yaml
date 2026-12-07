@@ -1,6 +1,8 @@
 # Open Community Groups chart default configuration values
 
 imagePullSecrets: []
+# Defaults to v<appVersion>. The default server /livez probes and redirector image require a
+# post-v0.7.0 image (set imageTag to a newer tag, or override server.deploy.{livenessProbe,startupProbe})
 imageTag: ""
 nameOverride: ""
 pullPolicy: IfNotPresent
@@ -182,7 +184,7 @@ redirector:
         port: 80
         protocol: TCP
         targetPort: http
-    type: NodePort
+    type: ClusterIP
 
   # Deployment configuration
   deploy:
@@ -289,9 +291,9 @@ server:
   # Base URL
   baseUrl: "https://{YOUR_OCG_SERVER_HOSTNAME}"
 
-  # Cookie configuration
+  # Cookie configuration (set secure to false only for plain-HTTP local/dev deployments)
   cookie:
-    secure: false
+    secure: true
 
   # Allow ordinary stored images to be embedded by other origins. Purge image
   # caches after changing this value because responses are immutable.
@@ -401,7 +403,7 @@ server:
         port: 80
         protocol: TCP
         targetPort: http
-    type: NodePort
+    type: ClusterIP
 
   # Deployment configuration
   deploy:
@@ -512,26 +514,50 @@ server:
     metricsFrom:
       - namespaceSelector: {}
 
-# Values for postgresql chart dependency
+# Bundled PostgreSQL 17 + PostGIS deployment.
+# Intended only as a quick try/install mechanism — not for production deployments.
+# For production, set postgresql.enabled to false and configure an external managed
+# PostgreSQL 17+ instance with PostGIS under `db`.
+# When enabled, credentials and database name are read directly from `db.{dbname,user,password}`
+# (the configured user is created as the database superuser so migrations can install extensions).
+# Note: `db.{dbname,user,password}` only initialize an empty data directory (changing them after
+# install does not update the existing role or database), changing `db.port` on an existing bundled
+# release is not supported across upgrades (the pre-upgrade migrator runs before the Service updates),
+# and `postgresql.persistence.*` feeds immutable StatefulSet volumeClaimTemplates.
+# Note: docker.io/postgis/postgis:17-3.6 is linux/amd64-only; ARM-only clusters must override
+# `postgresql.image` even when `postgresql.enabled` is false (check-db-ready uses it too).
 postgresql:
   enabled: true
-  auth:
-    database: ocg
-    password: ocg
-    username: ocg
-  global:
-    security:
-      allowInsecureImages: true
+  # Helm merges overrides into the security context defaults: set unwanted keys to null
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    readOnlyRootFilesystem: true
   image:
     registry: docker.io
-    repository: artifacthub/postgres
-    tag: latest
+    repository: postgis/postgis
+    tag: "17-3.6"
+    # Optional immutable sha256 digest (overrides tag when set)
+    digest: ""
+  # Persistent storage for PGDATA (set enabled to false for an ephemeral emptyDir)
   persistence:
-    mountPath: /data
-  primary:
-    extraVolumes:
-      - name: run
-        emptyDir: {}
-    extraVolumeMounts:
-      - name: run
-        mountPath: /var/run/postgresql
+    enabled: true
+    size: 8Gi
+    storageClass: ""
+  # Upstream postgis/postgis runs as the built-in postgres user (UID/GID 999)
+  podSecurityContext:
+    fsGroup: 999
+    fsGroupChangePolicy: OnRootMismatch
+    runAsGroup: 999
+    runAsNonRoot: true
+    runAsUser: 999
+    seccompProfile:
+      type: RuntimeDefault
+  resources:
+    limits:
+      cpu: 750m
+      memory: 768Mi
+    requests:
+      cpu: 250m
+      memory: 512Mi
