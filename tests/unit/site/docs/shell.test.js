@@ -10,11 +10,7 @@ import { SCRIPT_HANDLES_ERROR_DATASET_KEY } from "/static/js/common/dom.js";
 import { PHONE_MEDIA_QUERY } from "/static/js/common/phone-viewport.js";
 import { initializeScriptErrorHandling } from "/static/js/common/script-errors.js";
 import { setDocsReloadHandler } from "/static/js/site/docs/interactions.js";
-import {
-  createDeferred,
-  waitForAnimationFrames,
-  waitForMicrotask,
-} from "/tests/unit/test-utils/async.js";
+import { createDeferred, waitForAnimationFrames, waitForMicrotask } from "/tests/unit/test-utils/async.js";
 import {
   mockScrollTo,
   resetDom,
@@ -50,14 +46,11 @@ describe("site docs shell", () => {
 
   // Clean up docs head state.
   const cleanupDocsHead = () => {
-    document.head
-      .querySelectorAll(docsHeadSelector)
-      .forEach((node) => node.remove());
+    document.head.querySelectorAll(docsHeadSelector).forEach((node) => node.remove());
   };
 
   // Prepare the module under test.
-  const importDocsShell = () =>
-    import(`/static/js/site/docs/shell.js?test=${Date.now()}-${Math.random()}`);
+  const importDocsShell = () => import(`/static/js/site/docs/shell.js?test=${Date.now()}-${Math.random()}`);
 
   // Schedule script load for the test.
   const scheduleScriptLoad = (...nodes) => {
@@ -156,9 +149,7 @@ describe("site docs shell", () => {
     await waitForAnimationFrames(2);
 
     // Verify renders a fallback error when docs assets fail to load.
-    expect(
-      document.querySelector("#ocg-docs-app [role='alert']")?.textContent,
-    ).to.equal(
+    expect(document.querySelector("#ocg-docs-app [role='alert']")?.textContent).to.equal(
       "We could not load the documentation. Please refresh and try again.",
     );
   });
@@ -182,10 +173,7 @@ describe("site docs shell", () => {
     let docsifyScript = null;
     document.head.appendChild = (node) => {
       const result = originalAppendChild(node);
-      if (
-        node instanceof HTMLScriptElement &&
-        node.src.includes("docsify.v4.13.1.min.js")
-      ) {
+      if (node instanceof HTMLScriptElement && node.src.includes("docsify.v4.13.1.min.js")) {
         docsifyScript = node;
         queueMicrotask(() => node.dispatchEvent(new Event("error")));
       } else {
@@ -203,9 +191,7 @@ describe("site docs shell", () => {
       // Docsify was appended with the opt-out marker, rendered the inline alert, and fired no Swal.
       expect(docsifyScript).to.not.equal(null);
       expect(docsifyScript.dataset[SCRIPT_HANDLES_ERROR_DATASET_KEY]).to.equal("true");
-      expect(
-        document.querySelector("#ocg-docs-app [role='alert']")?.textContent,
-      ).to.equal(
+      expect(document.querySelector("#ocg-docs-app [role='alert']")?.textContent).to.equal(
         "We could not load the documentation. Please refresh and try again.",
       );
       expect(swal.calls).to.have.length(0);
@@ -245,9 +231,7 @@ describe("site docs shell", () => {
     await waitForAnimationFrames(3);
 
     // Verify the styles load without deployment headers or reloads.
-    const styleCalls = fetchMock.calls.filter(([url]) =>
-      String(url).endsWith(".css"),
-    );
+    const styleCalls = fetchMock.calls.filter(([url]) => String(url).endsWith(".css"));
     expect(styleCalls.map(([url]) => url)).to.have.members([
       "/static/vendor/css/docsify-vue.v4.13.1.min.css",
       "/static/css/docs/theme.css",
@@ -256,15 +240,9 @@ describe("site docs shell", () => {
     styleCalls.forEach(([, init]) => {
       expect(new Headers(init?.headers).has(COMMIT_SHA_HEADER)).to.equal(false);
     });
-    expect(
-      document.getElementById("ocg-docsify-vue-scoped-style")?.textContent,
-    ).to.include("color: black");
-    expect(
-      document.getElementById("ocg-docs-theme-scoped-style")?.textContent,
-    ).to.include("color: black");
-    expect(document.getElementById("ocg-docs-shell-style")?.textContent).to.equal(
-      "body { color: black; }",
-    );
+    expect(document.getElementById("ocg-docsify-vue-scoped-style")?.textContent).to.include("color: black");
+    expect(document.getElementById("ocg-docs-theme-scoped-style")?.textContent).to.include("color: black");
+    expect(document.getElementById("ocg-docs-shell-style")?.textContent).to.equal("body { color: black; }");
     expect(isDeploymentReloadRequested()).to.equal(false);
     expect(reloadUrls).to.deep.equal([]);
   });
@@ -276,9 +254,7 @@ describe("site docs shell", () => {
         <div id="ocg-docs-app"></div>
       </div>
     `;
-    const initialStylesheetLinks = document.head.querySelectorAll(
-      'link[rel="stylesheet"]',
-    ).length;
+    const initialStylesheetLinks = document.head.querySelectorAll('link[rel="stylesheet"]').length;
 
     // Hold the shell stylesheet while the other stylesheets load at once.
     const shellCss = createDeferred();
@@ -315,17 +291,9 @@ describe("site docs shell", () => {
       "ocg-docs-theme-scoped-style",
       "ocg-docs-shell-style",
     ]);
-    expect(docsStyles.map((style) => style.tagName)).to.deep.equal([
-      "STYLE",
-      "STYLE",
-      "STYLE",
-    ]);
-    expect(docsStyles[2].textContent).to.equal(
-      ".ocg-docs-root { background: transparent; }",
-    );
-    expect(
-      document.head.querySelectorAll('link[rel="stylesheet"]').length,
-    ).to.equal(initialStylesheetLinks);
+    expect(docsStyles.map((style) => style.tagName)).to.deep.equal(["STYLE", "STYLE", "STYLE"]);
+    expect(docsStyles[2].textContent).to.equal(".ocg-docs-root { background: transparent; }");
+    expect(document.head.querySelectorAll('link[rel="stylesheet"]').length).to.equal(initialStylesheetLinks);
   });
 
   it("rewrites app links, mirrors body classes, and enhances markdown tables after mount", async () => {
@@ -490,12 +458,8 @@ describe("site docs shell", () => {
       behavior: "auto",
       top: 90,
     });
-    expect(
-      document.getElementById("guide-item")?.classList.contains("collapse"),
-    ).to.equal(false);
-    expect(
-      document.getElementById("section-item")?.classList.contains("active"),
-    ).to.equal(true);
+    expect(document.getElementById("guide-item")?.classList.contains("collapse")).to.equal(false);
+    expect(document.getElementById("section-item")?.classList.contains("active")).to.equal(true);
   });
 
   describe("after Docsify replaces the app node", () => {
@@ -719,9 +683,7 @@ describe("site docs shell", () => {
 
       describe("on markup that still has the app node", () => {
         const dispatchRestore = () => {
-          document.dispatchEvent(
-            new CustomEvent("htmx:historyRestore", { detail: { cacheMiss: true } }),
-          );
+          document.dispatchEvent(new CustomEvent("htmx:historyRestore", { detail: { cacheMiss: true } }));
         };
 
         /** Leaves the docs, then swaps fresh markup in with the events in the given order. */
@@ -940,8 +902,6 @@ describe("site docs shell", () => {
     // Verify cleans up and remounts docs lifecycle on swap and page events.
     expect(document.head.querySelectorAll(docsHeadSelector).length).to.equal(4);
     expect(window.$docsify?.basePath).to.equal("/static/docs/");
-    expect(
-      document.getElementById("remounted-link")?.getAttribute("hx-boost"),
-    ).to.equal("true");
+    expect(document.getElementById("remounted-link")?.getAttribute("hx-boost")).to.equal("true");
   });
 });

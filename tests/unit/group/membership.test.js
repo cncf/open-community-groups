@@ -52,8 +52,7 @@ describe("group membership", () => {
 
   it("shows the leave action after a successful membership check", () => {
     // Read controls after a successful membership join.
-    const { checker, leaveButton, signinButton, joinButton } =
-      renderMembershipDom();
+    const { checker, leaveButton, signinButton, joinButton } = renderMembershipDom();
 
     // Dispatch the HTMX after-request event.
     dispatchHtmxAfterRequest(checker, {
@@ -68,8 +67,7 @@ describe("group membership", () => {
 
   it("falls back to the sign-in action when the membership response is invalid", () => {
     // Keep references to the fixture controls under assertion.
-    const { checker, signinButton, joinButton, leaveButton } =
-      renderMembershipDom();
+    const { checker, signinButton, joinButton, leaveButton } = renderMembershipDom();
 
     // Dispatch the HTMX after-request event.
     dispatchHtmxAfterRequest(checker, {
@@ -154,9 +152,7 @@ describe("group membership", () => {
 
     // Assert the captured calls.
     expect(env.current.swal.calls[0].icon).to.equal("info");
-    expect(env.current.swal.calls[0].html).to.include(
-      "/log-in?next_url=%2Fgroups%2Ftest-group",
-    );
+    expect(env.current.swal.calls[0].html).to.include("/log-in?next_url=%2Fgroups%2Ftest-group");
 
     // Confirm the leave action.
     env.current.swal.setNextResult({ isConfirmed: true });
@@ -168,9 +164,7 @@ describe("group membership", () => {
       text: "Are you sure you want to leave this group?",
       icon: "warning",
     });
-    expect(env.current.htmx.triggerCalls).to.deep.equal([
-      ["#leave-btn", "confirmed"],
-    ]);
+    expect(env.current.htmx.triggerCalls).to.deep.equal([["#leave-btn", "confirmed"]]);
   });
 
   it("handles membership clicks after the page body is swapped", () => {
@@ -184,9 +178,7 @@ describe("group membership", () => {
 
     // Verify membership clicks work after the page body is swapped.
     expect(env.current.swal.calls[0].icon).to.equal("info");
-    expect(env.current.swal.calls[0].html).to.include(
-      "/log-in?next_url=%2Fgroups%2Ftest-group",
-    );
+    expect(env.current.swal.calls[0].html).to.include("/log-in?next_url=%2Fgroups%2Ftest-group");
   });
 
   it("escapes the sign-in return path in membership alerts", () => {

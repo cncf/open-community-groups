@@ -151,7 +151,9 @@ describe("team-add-member", () => {
     // Verify opening moves focus into the search field.
     expect(document.activeElement).to.equal(dialog.querySelector("[data-user-search-input]"));
     const pressKey = (key, shiftKey = false) => {
-      document.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true }));
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true }),
+      );
     };
 
     // Verify Shift+Tab on the first control wraps to the last one and Tab wraps back.

@@ -43,10 +43,7 @@ describe("dashboard selection", () => {
 
   it("persists the selection, swaps the dashboard body, and updates history", async () => {
     // Select a dashboard, swap body content, and update browser state.
-    await selectDashboardAndSwapBody(
-      "/dashboard/select/group-1",
-      "/dashboard/groups/group-1",
-    );
+    await selectDashboardAndSwapBody("/dashboard/select/group-1", "/dashboard/groups/group-1");
 
     // The selection request is persisted with the expected fetch options.
     expect(fetchMock.calls).to.have.length(1);
@@ -69,9 +66,7 @@ describe("dashboard selection", () => {
     ]);
 
     // Browser history points to the selected dashboard after the swap.
-    expect(pushStateMock.calls).to.deep.equal([
-      [{}, "", "/dashboard/groups/group-1"],
-    ]);
+    expect(pushStateMock.calls).to.deep.equal([[{}, "", "/dashboard/groups/group-1"]]);
   });
 
   it("throws when htmx is unavailable", async () => {
@@ -89,9 +84,7 @@ describe("dashboard selection", () => {
     }
 
     // The selection helper reports that HTMX is required.
-    expect(thrownError?.message).to.equal(
-      "HTMX is required for dashboard selection.",
-    );
+    expect(thrownError?.message).to.equal("HTMX is required for dashboard selection.");
   });
 
   it("stops when persisting the selection fails", async () => {
@@ -103,18 +96,13 @@ describe("dashboard selection", () => {
 
     // Attempt to select and swap a dashboard after persistence fails.
     try {
-      await selectDashboardAndSwapBody(
-        "/dashboard/select/group-1",
-        "/dashboard/groups/group-1",
-      );
+      await selectDashboardAndSwapBody("/dashboard/select/group-1", "/dashboard/groups/group-1");
     } catch (error) {
       thrownError = error;
     }
 
     // Failed persistence stops the body swap and history update.
-    expect(thrownError?.message).to.equal(
-      "Select dashboard entity failed: 500",
-    );
+    expect(thrownError?.message).to.equal("Select dashboard entity failed: 500");
     expect(htmx.ajaxCalls).to.deep.equal([]);
     expect(pushStateMock.calls).to.deep.equal([]);
   });

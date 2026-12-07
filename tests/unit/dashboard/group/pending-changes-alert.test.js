@@ -1,10 +1,7 @@
 import { expect } from "@open-wc/testing";
 
 import { initializePendingChangesAlert } from "/static/js/dashboard/group/pending-changes-alert.js";
-import {
-  waitForAnimationFrames,
-  waitForMicrotask,
-} from "/tests/unit/test-utils/async.js";
+import { waitForAnimationFrames, waitForMicrotask } from "/tests/unit/test-utils/async.js";
 import { resetDom } from "/tests/unit/test-utils/dom.js";
 import { mockHtmx, mockSwal } from "/tests/unit/test-utils/globals.js";
 
@@ -44,14 +41,10 @@ describe("pending changes alert", () => {
 
     // Form changes mark the page dirty and show the alert.
     expect(api.hasPendingChanges()).to.equal(false);
-    expect(
-      document.getElementById("pending-alert")?.classList.contains("hidden"),
-    ).to.equal(true);
+    expect(document.getElementById("pending-alert")?.classList.contains("hidden")).to.equal(true);
 
     // Read the form and alert state after the first change.
-    const titleInput = document.querySelector(
-      '#event-form input[name="title"]',
-    );
+    const titleInput = document.querySelector('#event-form input[name="title"]');
     titleInput.value = "Updated title";
     titleInput.dispatchEvent(new Event("input", { bubbles: true }));
 
@@ -60,9 +53,7 @@ describe("pending changes alert", () => {
 
     // Resetting the form clears dirty state and hides the alert.
     expect(api.hasPendingChanges()).to.equal(true);
-    expect(
-      document.getElementById("pending-alert")?.classList.contains("hidden"),
-    ).to.equal(false);
+    expect(document.getElementById("pending-alert")?.classList.contains("hidden")).to.equal(false);
   });
 
   it("marks tracked forms only while they have pending changes", async () => {
@@ -117,9 +108,7 @@ describe("pending changes alert", () => {
     await waitForAnimationFrames();
 
     // Read the forms and payment fields under dirty-state tracking.
-    const currencyInput = document.querySelector(
-      '#payments-form input[name="payment_currency_code"]',
-    );
+    const currencyInput = document.querySelector('#payments-form input[name="payment_currency_code"]');
     currencyInput.value = "USD";
     currencyInput.dispatchEvent(new Event("change", { bubbles: true }));
 
@@ -128,9 +117,7 @@ describe("pending changes alert", () => {
 
     // Dirty state includes payment-only changes across forms.
     expect(api.hasPendingChanges()).to.equal(true);
-    expect(
-      document.getElementById("pending-alert")?.classList.contains("hidden"),
-    ).to.equal(false);
+    expect(document.getElementById("pending-alert")?.classList.contains("hidden")).to.equal(false);
   });
 
   it("ignores fields inside pending-changes-ignore containers", async () => {
@@ -155,9 +142,7 @@ describe("pending changes alert", () => {
     await waitForAnimationFrames();
 
     // Read the ignored and tracked fields.
-    const ignoredInput = document.querySelector(
-      '#event-form input[name="temporary_note"]',
-    );
+    const ignoredInput = document.querySelector('#event-form input[name="temporary_note"]');
     ignoredInput.value = "updated";
     ignoredInput.dispatchEvent(new Event("input", { bubbles: true }));
 
@@ -166,9 +151,7 @@ describe("pending changes alert", () => {
 
     // Ignored fields do not mark the page dirty.
     expect(api.hasPendingChanges()).to.equal(false);
-    expect(
-      document.getElementById("pending-alert")?.classList.contains("hidden"),
-    ).to.equal(true);
+    expect(document.getElementById("pending-alert")?.classList.contains("hidden")).to.equal(true);
   });
 
   it("asks for confirmation when cancelling with pending changes", async () => {
@@ -194,9 +177,7 @@ describe("pending changes alert", () => {
     await waitForAnimationFrames();
 
     // Read the cancel button before confirming pending changes.
-    const titleInput = document.querySelector(
-      '#event-form input[name="title"]',
-    );
+    const titleInput = document.querySelector('#event-form input[name="title"]');
     titleInput.value = "Updated title";
     titleInput.dispatchEvent(new Event("input", { bubbles: true }));
 

@@ -802,16 +802,23 @@ describe("community explore widgets", () => {
       expect(trigger.getAttribute("aria-describedby")).to.equal("card-1");
 
       // Loading cards are marked busy.
-      syncExploreCardTooltip({ result: { status: CARD_STATUS.loading }, tooltip, tooltipId: "card-1", trigger });
+      syncExploreCardTooltip({
+        result: { status: CARD_STATUS.loading },
+        tooltip,
+        tooltipId: "card-1",
+        trigger,
+      });
       expect(tooltip.getAttribute("aria-busy")).to.equal("true");
     });
   });
 
   it("detects unmodified primary button clicks", () => {
     expect(isPlainLeftClick(new MouseEvent("click", { button: 0 }))).to.equal(true);
-    [{ altKey: true }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { button: 1 }].forEach((init) => {
-      expect(isPlainLeftClick(new MouseEvent("click", { button: 0, ...init }))).to.equal(false);
-    });
+    [{ altKey: true }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { button: 1 }].forEach(
+      (init) => {
+        expect(isPlainLeftClick(new MouseEvent("click", { button: 0, ...init }))).to.equal(false);
+      },
+    );
     expect(isPlainLeftClick(undefined)).to.equal(false);
   });
 });

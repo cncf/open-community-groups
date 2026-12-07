@@ -2,14 +2,8 @@ import { expect } from "@open-wc/testing";
 
 import { initializeSubmissionFilters } from "/static/js/dashboard/event/cfs/actions.js";
 import { useDashboardTestEnv } from "/tests/unit/test-utils/env.js";
-import {
-  dispatchHtmxAfterRequest,
-  dispatchHtmxLoad,
-} from "/tests/unit/test-utils/htmx.js";
-import {
-  mountLitComponent,
-  useMountedElementsCleanup,
-} from "/tests/unit/test-utils/lit.js";
+import { dispatchHtmxAfterRequest, dispatchHtmxLoad } from "/tests/unit/test-utils/htmx.js";
+import { mountLitComponent, useMountedElementsCleanup } from "/tests/unit/test-utils/lit.js";
 
 describe("review-submission-modal", () => {
   useDashboardTestEnv({
@@ -58,8 +52,7 @@ describe("review-submission-modal", () => {
   };
 
   // Wait for filter submission scheduled in the next animation frame.
-  const waitForFilterSubmit = () =>
-    new Promise((resolve) => window.requestAnimationFrame(resolve));
+  const waitForFilterSubmit = () => new Promise((resolve) => window.requestAnimationFrame(resolve));
 
   // Render the component fixture.
   const renderModal = async (properties = {}) => {
@@ -129,9 +122,7 @@ describe("review-submission-modal", () => {
 
     // Verify opens with the current reviewer state and syncs labels from the filter.
     expect(element._isOpen).to.equal(true);
-    expect(element.labels).to.deep.equal([
-      { event_label_id: "7", name: "Backend", color: "blue" },
-    ]);
+    expect(element.labels).to.deep.equal([{ event_label_id: "7", name: "Backend", color: "blue" }]);
     expect(element._message).to.equal("Please expand the abstract");
     expect(element._ratingComment).to.equal("Looks promising");
     expect(element._ratingStars).to.equal(4);
@@ -197,9 +188,7 @@ describe("review-submission-modal", () => {
     );
 
     // Verify opens from a review trigger after the dashboard body.
-    document
-      .querySelector('[data-action="open-cfs-submission-modal"]')
-      ?.click();
+    document.querySelector('[data-action="open-cfs-submission-modal"]')?.click();
     await element.updateComplete;
 
     // Verify opens from a review trigger after the dashboard body is swapped.
@@ -276,9 +265,7 @@ describe("review-submission-modal", () => {
     expect(input.getAttribute("aria-expanded")).to.equal("true");
 
     // Press Escape inside the dropdown.
-    input.dispatchEvent(
-      new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" }),
-    );
+    input.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" }));
     await selector.updateComplete;
     await element.updateComplete;
 
@@ -287,9 +274,7 @@ describe("review-submission-modal", () => {
     expect(element._isOpen).to.equal(true);
 
     // Press Escape again with the dropdown closed.
-    input.dispatchEvent(
-      new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" }),
-    );
+    input.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" }));
     await element.updateComplete;
 
     // Verify the second Escape closes the modal.
@@ -337,21 +322,16 @@ describe("review-submission-modal", () => {
     const receivedEvents = [];
 
     // Verify approved submission updates are emitted.
-    document.body.addEventListener(
-      "event-approved-submissions-updated",
-      (event) => {
-        receivedEvents.push(event.detail);
-      },
-    );
+    document.body.addEventListener("event-approved-submissions-updated", (event) => {
+      receivedEvents.push(event.detail);
+    });
 
     // Call build submission.
     element._submission = buildSubmission();
     element._statusId = "approved";
 
     // Assert the element state.
-    expect(element._buildSubmissionEndpoint()).to.equal(
-      "/dashboard/group/events/event-7/submissions/12",
-    );
+    expect(element._buildSubmissionEndpoint()).to.equal("/dashboard/group/events/event-7/submissions/12");
 
     // Call emit approved submissions update.
     element._emitApprovedSubmissionsUpdate();
@@ -378,12 +358,9 @@ describe("review-submission-modal", () => {
     const receivedEvents = [];
 
     // Verify binds HTMX afterRequest handlers that close.
-    document.body.addEventListener(
-      "event-approved-submissions-updated",
-      (event) => {
-        receivedEvents.push(event.detail);
-      },
-    );
+    document.body.addEventListener("event-approved-submissions-updated", (event) => {
+      receivedEvents.push(event.detail);
+    });
 
     // Open an approved submission before emitting the update.
     element.open(

@@ -2,10 +2,7 @@ import { expect } from "@open-wc/testing";
 
 import "/static/js/dashboard/group/members.js";
 import { useDashboardTestEnv } from "/tests/unit/test-utils/env.js";
-import {
-  dispatchHtmxAfterRequest,
-  dispatchHtmxLoad,
-} from "/tests/unit/test-utils/htmx.js";
+import { dispatchHtmxAfterRequest, dispatchHtmxLoad } from "/tests/unit/test-utils/htmx.js";
 
 describe("dashboard group members", () => {
   const env = useDashboardTestEnv({
@@ -62,10 +59,6 @@ describe("dashboard group members", () => {
     document.getElementById("open-notification-modal")?.click();
 
     // Verify opens the notification modal after the dashboard body is swapped.
-    expect(
-      document
-        .getElementById("notification-modal")
-        ?.classList.contains("hidden"),
-    ).to.equal(false);
+    expect(document.getElementById("notification-modal")?.classList.contains("hidden")).to.equal(false);
   });
 });

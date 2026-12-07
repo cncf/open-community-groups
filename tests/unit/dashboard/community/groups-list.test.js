@@ -120,10 +120,8 @@ describe("dashboard community groups list page", () => {
     document.querySelector(".btn-group-actions").click();
 
     // Verify the swapped action menu is initialized.
-    expect(
-      document
-        .getElementById("dropdown-group-actions-group-1")
-        .classList.contains("hidden"),
-    ).to.equal(false);
+    expect(document.getElementById("dropdown-group-actions-group-1").classList.contains("hidden")).to.equal(
+      false,
+    );
   });
 });

@@ -4,10 +4,7 @@ import "/static/js/common/modals/share-modal.js";
 import { PHONE_MEDIA_QUERY } from "/static/js/common/phone-viewport.js";
 import { resetDom } from "/tests/unit/test-utils/dom.js";
 import { mockSwal } from "/tests/unit/test-utils/globals.js";
-import {
-  mountLitComponent,
-  useMountedElementsCleanup,
-} from "/tests/unit/test-utils/lit.js";
+import { mountLitComponent, useMountedElementsCleanup } from "/tests/unit/test-utils/lit.js";
 import { stubMatchMedia } from "/tests/unit/test-utils/media.js";
 
 /** Close watcher double that records its instances. */
@@ -55,10 +52,7 @@ const mockNativeShare = ({ canShare = true, share = async () => {} } = {}) => {
 
 describe("share-modal", () => {
   const originalCanShareDescriptor = Object.getOwnPropertyDescriptor(navigator, "canShare");
-  const originalClipboardDescriptor = Object.getOwnPropertyDescriptor(
-    navigator,
-    "clipboard",
-  );
+  const originalClipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   const originalCloseWatcher = window.CloseWatcher;
   const originalShareDescriptor = Object.getOwnPropertyDescriptor(navigator, "share");
   const originalSharer = window.Sharer;
@@ -110,11 +104,7 @@ describe("share-modal", () => {
 
     // Restore the original clipboard descriptor after copy tests.
     if (originalClipboardDescriptor) {
-      Object.defineProperty(
-        navigator,
-        "clipboard",
-        originalClipboardDescriptor,
-      );
+      Object.defineProperty(navigator, "clipboard", originalClipboardDescriptor);
     } else {
       delete navigator.clipboard;
     }
@@ -135,9 +125,7 @@ describe("share-modal", () => {
     });
 
     // Normalized relative urls and renders the share trigger.
-    expect(element._getFullUrl()).to.equal(
-      `${window.location.origin}/groups/cncf`,
-    );
+    expect(element._getFullUrl()).to.equal(`${window.location.origin}/groups/cncf`);
     expect(element.textContent).to.include("Share");
   });
 
@@ -150,9 +138,7 @@ describe("share-modal", () => {
     });
 
     // The rendered text shows the scenario data.
-    expect(
-      element.querySelector("button")?.classList.contains("w-full"),
-    ).to.equal(true);
+    expect(element.querySelector("button")?.classList.contains("w-full")).to.equal(true);
     expect(element.textContent).to.include("Share");
   });
 
@@ -167,9 +153,7 @@ describe("share-modal", () => {
     const button = element.querySelector("button");
 
     expect(button?.classList.contains("btn-tertiary")).to.equal(true);
-    expect(button?.getAttribute("aria-label")).to.equal(
-      "Share Speaker badge credential",
-    );
+    expect(button?.getAttribute("aria-label")).to.equal("Share Speaker badge credential");
     expect(button?.getAttribute("title")).to.equal("Share Speaker badge credential");
     expect(button?.querySelector(".icon-share")?.classList.contains("size-3.5")).to.equal(true);
   });
@@ -466,7 +450,9 @@ describe("share-modal", () => {
        * @returns {void}
        */
       const press = (key, shiftKey = false) => {
-        document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key, shiftKey }));
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key, shiftKey }),
+        );
       };
 
       it("moves focus in and returns it to the tapped trigger, which never held it", async () => {
@@ -766,9 +752,7 @@ describe("share-modal", () => {
     await element.updateComplete;
 
     // Successful copy closes the modal and shows a success alert.
-    expect(clipboardCalls).to.deep.equal([
-      `${window.location.origin}/groups/cncf`,
-    ]);
+    expect(clipboardCalls).to.deep.equal([`${window.location.origin}/groups/cncf`]);
     expect(swal.calls).to.have.length(1);
     expect(swal.calls[0]).to.include({
       text: "Link copied to clipboard!",

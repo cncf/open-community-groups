@@ -10,10 +10,7 @@ export const mountLitComponent = async (tagName, properties = {}) => {
 };
 
 /** Mounts a Lit element with attribute and property initialization. */
-export const mountLitComponentWithAttributes = async (
-  tagName,
-  { attributes = {}, properties = {} } = {},
-) => {
+export const mountLitComponentWithAttributes = async (tagName, { attributes = {}, properties = {} } = {}) => {
   const element = document.createElement(tagName);
 
   Object.entries(attributes).forEach(([name, value]) => {

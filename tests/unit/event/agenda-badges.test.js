@@ -9,8 +9,7 @@ const BADGE_WIDTH = 50;
 const ROW_WIDTH = 110;
 
 /** Waits for a ResizeObserver callback and its layout to settle. */
-const settle = () =>
-  new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+const settle = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
 /**
  * Renders a clamped badge row with fixed-size badges that wrap predictably.

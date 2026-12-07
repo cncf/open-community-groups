@@ -1004,8 +1004,9 @@ describe("dashboard group attendees", () => {
         }),
       );
 
-      expect(document.getElementById("attendee-external-payment-modal")?.classList.contains("hidden"))
-        .to.equal(false);
+      expect(
+        document.getElementById("attendee-external-payment-modal")?.classList.contains("hidden"),
+      ).to.equal(false);
       expect(form.getAttribute("hx-post")).to.equal(
         "/dashboard/group/events/event-1/purchases/purchase-2/external-payment",
       );
@@ -1078,9 +1079,9 @@ describe("dashboard group attendees", () => {
       document.querySelector("[data-external-payment-open]")?.click();
 
       const form = document.getElementById("attendee-external-payment-form");
-      expect(document.getElementById("attendee-external-payment-modal")?.classList.contains("hidden")).to.equal(
-        false,
-      );
+      expect(
+        document.getElementById("attendee-external-payment-modal")?.classList.contains("hidden"),
+      ).to.equal(false);
       expect(form?.getAttribute("hx-post")).to.equal(
         "/dashboard/group/events/event-1/purchases/purchase-1/external-payment",
       );
@@ -1154,9 +1155,7 @@ describe("dashboard group attendees", () => {
       const approveExternalNote = document.getElementById("attendee-refund-approve-external-note");
       approveTrigger.dataset.refundExternal = "true";
       approveTrigger.click();
-      expect(approveForm?.dataset.successMessage).to.equal(
-        "Refund recorded. Attendance canceled.",
-      );
+      expect(approveForm?.dataset.successMessage).to.equal("Refund recorded. Attendance canceled.");
       expect(approveExternalNote?.hidden).to.equal(false);
       expect(approveExternalNote?.classList.contains("hidden")).to.equal(false);
 

@@ -31,9 +31,7 @@ describe("user-chip", () => {
     // The display name, title, and initials come from the parsed payload.
     expect(element.textContent).to.include("Ada Lovelace");
     expect(element.textContent).to.include("Mathematician");
-    expect(
-      element.querySelector("logo-image")?.getAttribute("placeholder"),
-    ).to.equal("AL");
+    expect(element.querySelector("logo-image")?.getAttribute("placeholder")).to.equal("AL");
 
     // The avatar repeats the visible name, so it is hidden from assistive tech.
     expect(element.querySelector("logo-image")?.getAttribute("aria-hidden")).to.equal("true");
@@ -218,7 +216,15 @@ describe("user-chip", () => {
     const title = [...element.querySelectorAll("div")].find((node) => node.textContent === "Rear Admiral");
 
     // Verify the phone tokens sit beside the unchanged desktop ones.
-    for (const token of ["px-4", "py-3", "gap-4", "phone:min-h-16", "phone:px-3", "phone:py-2.5", "phone:gap-3"]) {
+    for (const token of [
+      "px-4",
+      "py-3",
+      "gap-4",
+      "phone:min-h-16",
+      "phone:px-3",
+      "phone:py-2.5",
+      "phone:gap-3",
+    ]) {
       expect(card.classList.contains(token), token).to.equal(true);
     }
     expect(card.classList.contains("phone:active:border-primary-edge-soft")).to.equal(true);
@@ -256,7 +262,12 @@ describe("user-chip", () => {
     const chip = element.firstElementChild;
 
     // Verify the hit area comes from a phone pseudo-element, which moves no layout.
-    for (const token of ["phone:relative", "phone:after:absolute", "phone:after:inset-x-0", "phone:after:-inset-y-1.5"]) {
+    for (const token of [
+      "phone:relative",
+      "phone:after:absolute",
+      "phone:after:inset-x-0",
+      "phone:after:-inset-y-1.5",
+    ]) {
       expect(chip.classList.contains(token), token).to.equal(true);
     }
   });
@@ -281,14 +292,10 @@ describe("user-chip", () => {
     const regularCard = regularElement.firstElementChild;
     const featuredCard = featuredElement.firstElementChild;
 
-    expect(
-      regularCard?.classList.contains("hover:border-primary-edge-soft"),
-    ).to.equal(true);
+    expect(regularCard?.classList.contains("hover:border-primary-edge-soft")).to.equal(true);
     expect(regularCard?.classList.contains("hover:shadow-sm")).to.equal(true);
     expect(regularCard?.className).to.not.include("hover:bg-");
-    expect(
-      featuredCard?.classList.contains("hover:border-amber-500"),
-    ).to.equal(true);
+    expect(featuredCard?.classList.contains("hover:border-amber-500")).to.equal(true);
     expect(featuredCard?.classList.contains("hover:shadow-sm")).to.equal(true);
     expect(featuredCard?.className).to.not.include("hover:bg-");
     expect(featuredCard?.classList.contains("shadow-sm")).to.equal(false);

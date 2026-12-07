@@ -2,10 +2,7 @@ import { expect } from "@open-wc/testing";
 
 import "/static/js/dashboard/event/sessions/section.js";
 import { mockSwal } from "/tests/unit/test-utils/globals.js";
-import {
-  mountLitComponent,
-  useMountedElementsCleanup,
-} from "/tests/unit/test-utils/lit.js";
+import { mountLitComponent, useMountedElementsCleanup } from "/tests/unit/test-utils/lit.js";
 
 describe("session-form-modal", () => {
   useMountedElementsCleanup("session-form-modal");
@@ -80,14 +77,10 @@ describe("session-form-modal", () => {
     await sessionItem.updateComplete;
 
     // Missing max length properties omit maxlength instead of setting a negative value.
-    expect(
-      sessionItem.querySelector('input[data-name="name"]').hasAttribute("maxlength"),
-    ).to.equal(false);
-    expect(
-      sessionItem
-        .querySelector('input[data-name="location"]')
-        .hasAttribute("maxlength"),
-    ).to.equal(false);
+    expect(sessionItem.querySelector('input[data-name="name"]').hasAttribute("maxlength")).to.equal(false);
+    expect(sessionItem.querySelector('input[data-name="location"]').hasAttribute("maxlength")).to.equal(
+      false,
+    );
 
     // Visible form labels are associated with their controls.
     const nameLabel = sessionItem.querySelector('label[for="session-0-name"]');
@@ -597,9 +590,7 @@ describe("session-form-modal", () => {
       expect(input.getAttribute("aria-expanded")).to.equal("true");
 
       // Press Escape inside the dropdown.
-      input.dispatchEvent(
-        new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" }),
-      );
+      input.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" }));
       await settle(parts);
 
       // Verify only the dropdown closes.
@@ -607,9 +598,7 @@ describe("session-form-modal", () => {
       expect(parts.modal._isOpen).to.equal(true);
 
       // Press Escape again with the dropdown closed.
-      input.dispatchEvent(
-        new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" }),
-      );
+      input.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" }));
       await parts.modal.updateComplete;
 
       // Verify the second Escape closes the modal.

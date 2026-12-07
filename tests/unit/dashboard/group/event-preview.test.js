@@ -119,9 +119,7 @@ const mountPreviewPage = ({ testEvent = false } = {}) => {
     },
   ];
   const sessionsSection = pageRoot.querySelector("sessions-section");
-  sessionsSection.sessionKinds = [
-    { display_name: "Talk", session_kind_id: "talk" },
-  ];
+  sessionsSection.sessionKinds = [{ display_name: "Talk", session_kind_id: "talk" }];
   sessionsSection.sessions = [
     {
       kind: "talk",
@@ -158,14 +156,10 @@ describe("event preview", () => {
     expect(payload.get("cohosts_revision")).to.equal(null);
     expect(payload.get("organizers_present")).to.equal(null);
     expect(payload.get("ticket_types[0][title]")).to.equal(null);
-    expect(payload.get("ticket_types[0][price_windows][0][price]")).to.equal(
-      null,
-    );
+    expect(payload.get("ticket_types[0][price_windows][0][price]")).to.equal(null);
     expect(payload.get("starts_at")).to.equal("2026-06-01T18:30:00");
     expect(payload.get("timezone")).to.equal("PDT");
-    expect(payload.get("sessions[0][starts_at]")).to.equal(
-      "2026-06-01T19:00:00",
-    );
+    expect(payload.get("sessions[0][starts_at]")).to.equal("2026-06-01T19:00:00");
     expect(context.kind_label).to.equal("Hybrid");
     expect(context.category_label).to.equal("Meetup");
     expect(context.community.display_name).to.equal("Test Community");
@@ -331,9 +325,7 @@ describe("event preview", () => {
 
     // Assert the page root.
     try {
-      expect(pageRoot.querySelector("#event-preview-modal-root")).to.equal(
-        null,
-      );
+      expect(pageRoot.querySelector("#event-preview-modal-root")).to.equal(null);
 
       // Initialize event preview behavior.
       initializeEventPreview({
@@ -349,15 +341,13 @@ describe("event preview", () => {
       expect(fetchMock.calls[0][1].method).to.equal("POST");
       expect(fetchMock.calls[0][1].body.get("name")).to.equal("Draft Event");
       expect(document.querySelector("#event-preview-modal")).to.not.equal(null);
-      expect(
-        document.querySelector('[title="Meetup"]')?.getAttribute("href"),
-      ).to.equal("https://meetup.example/events/draft");
-      expect(
-        document.querySelector('[title="Luma"]')?.getAttribute("href"),
-      ).to.equal("https://luma.example/draft");
-      const socialContainers = [
-        ...document.querySelectorAll("[data-event-preview-social-links]"),
-      ];
+      expect(document.querySelector('[title="Meetup"]')?.getAttribute("href")).to.equal(
+        "https://meetup.example/events/draft",
+      );
+      expect(document.querySelector('[title="Luma"]')?.getAttribute("href")).to.equal(
+        "https://luma.example/draft",
+      );
+      const socialContainers = [...document.querySelectorAll("[data-event-preview-social-links]")];
       expect(socialContainers[0].classList.contains("hidden")).to.equal(true);
       expect(socialContainers[1].classList.contains("hidden")).to.equal(false);
       expect(document.body.dataset.modalOpenCount).to.equal("1");
@@ -449,9 +439,7 @@ describe("event preview", () => {
     );
 
     // Read the preview modal after rendering a test event.
-    const testBadge = modalRoot.querySelector(
-      "[data-event-preview-test-badge]",
-    );
+    const testBadge = modalRoot.querySelector("[data-event-preview-test-badge]");
     expect(testBadge.classList.contains("hidden")).to.equal(false);
     expect(testBadge.textContent.trim()).to.equal("Test");
 

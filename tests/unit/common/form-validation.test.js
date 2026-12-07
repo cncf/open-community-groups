@@ -240,9 +240,7 @@ describe("form validation helpers", () => {
         allowPastDates: true,
       }),
     ).to.equal(false);
-    expect(startsInput.validationMessage).to.equal(
-      "Start date is required when end date is set.",
-    );
+    expect(startsInput.validationMessage).to.equal("Start date is required when end date is set.");
 
     // An end date before the start date marks the end field invalid.
     startsInput.value = "2025-03-25T10:00";
@@ -254,9 +252,7 @@ describe("form validation helpers", () => {
         allowPastDates: true,
       }),
     ).to.equal(false);
-    expect(endsInput.validationMessage).to.equal(
-      "End date must be after start date.",
-    );
+    expect(endsInput.validationMessage).to.equal("End date must be after start date.");
 
     // An end date beyond the configured limit marks the end field invalid.
     startsInput.value = "2025-03-25T10:00";
@@ -270,9 +266,7 @@ describe("form validation helpers", () => {
         timezone: "UTC",
       }),
     ).to.equal(false);
-    expect(endsInput.validationMessage).to.equal(
-      "End date cannot be in the future.",
-    );
+    expect(endsInput.validationMessage).to.equal("End date cannot be in the future.");
 
     // A valid start and end range clears validation errors.
     endsInput.value = "2025-03-25T10:30";
@@ -315,9 +309,7 @@ describe("form validation helpers", () => {
         },
       }),
     ).to.equal(false);
-    expect(startsInput.validationMessage).to.equal(
-      "Start date cannot be in the past.",
-    );
+    expect(startsInput.validationMessage).to.equal("Start date cannot be in the past.");
     expect(dateSectionCalls).to.equal(1);
 
     // Move dates out of the past and clear stale validity messages.
@@ -338,9 +330,7 @@ describe("form validation helpers", () => {
         },
       }),
     ).to.equal(false);
-    expect(endsInput.validationMessage).to.equal(
-      "End date cannot be in the future.",
-    );
+    expect(endsInput.validationMessage).to.equal("End date cannot be in the future.");
     expect(dateSectionCalls).to.equal(2);
   });
 
@@ -371,9 +361,7 @@ describe("form validation helpers", () => {
         eventStartsInput,
       }),
     ).to.equal(false);
-    expect(eventStartsInput.validationMessage).to.equal(
-      "Event start date is required when CFS is enabled.",
-    );
+    expect(eventStartsInput.validationMessage).to.equal("Event start date is required when CFS is enabled.");
 
     // A closing date before opening marks the CFS close date invalid.
     eventStartsInput.value = "2025-03-25T12:00";
@@ -387,9 +375,7 @@ describe("form validation helpers", () => {
         eventStartsInput,
       }),
     ).to.equal(false);
-    expect(cfsEndsInput.validationMessage).to.equal(
-      "CFS close date must be after CFS open date.",
-    );
+    expect(cfsEndsInput.validationMessage).to.equal("CFS close date must be after CFS open date.");
 
     // A closing date at event start remains invalid.
     cfsEndsInput.value = "2025-03-25T12:00";
@@ -401,9 +387,7 @@ describe("form validation helpers", () => {
         eventStartsInput,
       }),
     ).to.equal(false);
-    expect(cfsEndsInput.validationMessage).to.equal(
-      "CFS close date must be before the event start date.",
-    );
+    expect(cfsEndsInput.validationMessage).to.equal("CFS close date must be before the event start date.");
 
     // A closing date before event start passes validation.
     cfsEndsInput.value = "2025-03-25T11:15";
@@ -446,9 +430,7 @@ describe("form validation helpers", () => {
         },
       }),
     ).to.equal(false);
-    expect(cfsStartsInput.validationMessage).to.equal(
-      "CFS open date must be before the event start date.",
-    );
+    expect(cfsStartsInput.validationMessage).to.equal("CFS open date must be before the event start date.");
     expect(cfsSectionCalls).to.equal(1);
   });
 
@@ -471,9 +453,7 @@ describe("form validation helpers", () => {
 
     // Clearing session validity removes stale messages.
     clearSessionDateBoundsValidity({ sessionForm });
-    expect(inputs.every((input) => input.validationMessage === "")).to.equal(
-      true,
-    );
+    expect(inputs.every((input) => input.validationMessage === "")).to.equal(true);
 
     // A session before the event start marks the session start invalid.
     expect(
@@ -483,9 +463,7 @@ describe("form validation helpers", () => {
         sessionForm,
       }),
     ).to.equal(false);
-    expect(inputs[0].validationMessage).to.equal(
-      "Session start cannot be before the event start.",
-    );
+    expect(inputs[0].validationMessage).to.equal("Session start cannot be before the event start.");
 
     // Move the session inside the event bounds but keep times invalid.
     inputs[0].value = "2025-03-25T10:30";
@@ -499,9 +477,7 @@ describe("form validation helpers", () => {
         sessionForm,
       }),
     ).to.equal(false);
-    expect(inputs[3].validationMessage).to.equal(
-      "Session end must be after the session start.",
-    );
+    expect(inputs[3].validationMessage).to.equal("Session end must be after the session start.");
 
     // Move the session fully inside the event bounds.
     inputs[2].value = "2025-03-25T13:00";
@@ -545,9 +521,7 @@ describe("form validation helpers", () => {
         },
       }),
     ).to.equal(false);
-    expect(inputs[1].validationMessage).to.equal(
-      "Session end cannot be after the event end.",
-    );
+    expect(inputs[1].validationMessage).to.equal("Session end cannot be after the event end.");
     expect(sessionsSectionCalls).to.equal(1);
   });
 });

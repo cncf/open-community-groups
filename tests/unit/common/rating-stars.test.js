@@ -18,9 +18,7 @@ describe("rating-stars", () => {
 
     // Collect the image and fill widths elements.
     const image = element.querySelector('[role="img"]');
-    const fillWidths = Array.from(element.querySelectorAll(".absolute")).map(
-      (node) => node.style.width,
-    );
+    const fillWidths = Array.from(element.querySelectorAll(".absolute")).map((node) => node.style.width);
 
     // The accessible label and partial star widths reflect the rating.
     expect(image?.getAttribute("aria-label")).to.equal("3.50 out of 5 stars");

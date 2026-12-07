@@ -3,10 +3,7 @@ import { expect } from "@open-wc/testing";
 import { focusUserSearchField } from "/static/js/common/users/user-search-field.js";
 import { waitForMicrotask } from "/tests/unit/test-utils/async.js";
 import { renderViewportBottomLayout } from "/tests/unit/test-utils/dom.js";
-import {
-  mountLitComponent,
-  useMountedElementsCleanup,
-} from "/tests/unit/test-utils/lit.js";
+import { mountLitComponent, useMountedElementsCleanup } from "/tests/unit/test-utils/lit.js";
 import { mockFetch } from "/tests/unit/test-utils/network.js";
 
 describe("user-search-field", () => {
@@ -66,9 +63,7 @@ describe("user-search-field", () => {
 
     // Searches users and excludes configured usernames.
     expect(fetchMock.calls[0][1].headers.get("X-OCG-Fetch")).to.equal("true");
-    expect(element._searchResults).to.deep.equal([
-      { user_id: "1", username: "ada", name: "Ada Lovelace" },
-    ]);
+    expect(element._searchResults).to.deep.equal([{ user_id: "1", username: "ada", name: "Ada Lovelace" }]);
   });
 
   it("emits the selected user and clears the search state", async () => {
@@ -246,9 +241,7 @@ describe("user-search-field", () => {
 
     // The request uses the latest query only.
     expect(fetchMock.calls).to.have.length(1);
-    expect(fetchMock.calls[0][0]).to.equal(
-      "/dashboard/group/users/search?q=grace",
-    );
+    expect(fetchMock.calls[0][0]).to.equal("/dashboard/group/users/search?q=grace");
   });
 
   it("searches local users by name or username without calling the API", async () => {
@@ -390,9 +383,7 @@ describe("user-search-field", () => {
     // The request is sent and its results are applied.
     expect(fetchMock.calls).to.have.length(1);
     expect(fetchMock.calls[0][0]).to.equal("/dashboard/group/users/search?q=ad");
-    expect(element._searchResults).to.deep.equal([
-      { user_id: "1", username: "ada", name: "Ada Lovelace" },
-    ]);
+    expect(element._searchResults).to.deep.equal([{ user_id: "1", username: "ada", name: "Ada Lovelace" }]);
     expect(element._isSearching).to.equal(false);
   });
 
@@ -558,8 +549,7 @@ describe("user-search-field", () => {
 
   it("clears pending debounce timers and removes the outside-pointer listener on disconnect", async () => {
     // Track listener removal and cleared debounce timers.
-    const originalDocumentRemoveEventListener =
-      document.removeEventListener.bind(document);
+    const originalDocumentRemoveEventListener = document.removeEventListener.bind(document);
     const removedListeners = [];
     const clearedTimerIds = [];
 
@@ -585,8 +575,7 @@ describe("user-search-field", () => {
       expect(clearedTimerIds).to.deep.equal([123]);
       expect(
         removedListeners.some(
-          ({ type, listener }) =>
-            type === "pointerdown" && listener === outsidePointerHandler,
+          ({ type, listener }) => type === "pointerdown" && listener === outsidePointerHandler,
         ),
       ).to.equal(true);
     } finally {

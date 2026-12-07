@@ -21,9 +21,7 @@ const DARK_STYLE_URL = "https://tiles.openfreemap.org/styles/fiord";
  */
 const switchTheme = (theme) => {
   localStorage.setItem(THEME_STORAGE_KEY, theme);
-  document.dispatchEvent(
-    new CustomEvent(THEME_CHANGE_EVENT, { detail: { theme } }),
-  );
+  document.dispatchEvent(new CustomEvent(THEME_CHANGE_EVENT, { detail: { theme } }));
 };
 
 describe("shared MapLibre map", () => {
@@ -61,10 +59,7 @@ describe("shared MapLibre map", () => {
     // Load one map in light and one in dark.
     const lightMap = await loadMap("location-map", 36.7213, -4.4214);
     localStorage.setItem(THEME_STORAGE_KEY, "dark");
-    document.body.insertAdjacentHTML(
-      "beforeend",
-      '<div id="dark-location-map"></div>',
-    );
+    document.body.insertAdjacentHTML("beforeend", '<div id="dark-location-map"></div>');
     const darkMap = await loadMap("dark-location-map", 36.7213, -4.4214);
 
     // Verify each first paint requests its theme's style.
@@ -104,10 +99,7 @@ describe("shared MapLibre map", () => {
     // Switch back to light and verify the second swap.
     switchTheme("light");
     await waitForAnimationFrames(2);
-    expect(map.setStyleCalls.map(({ url }) => url)).to.deep.equal([
-      DARK_STYLE_URL,
-      BRIGHT_STYLE_URL,
-    ]);
+    expect(map.setStyleCalls.map(({ url }) => url)).to.deep.equal([DARK_STYLE_URL, BRIGHT_STYLE_URL]);
   });
 
   it("applies only the last color theme of a burst", async () => {
@@ -220,9 +212,7 @@ describe("shared MapLibre map", () => {
     mapLibre.markers[0].togglePopup();
 
     // Verify the venue details become visible.
-    expect(document.querySelector(".maplibregl-popup").textContent).to.equal(
-      "Venue details",
-    );
+    expect(document.querySelector(".maplibregl-popup").textContent).to.equal("Venue details");
   });
 
   it("shows noninteractive popup content without close controls or an interactive pin", async () => {
@@ -234,16 +224,12 @@ describe("shared MapLibre map", () => {
 
     // Verify the content remains visible without interactive controls.
     expect(map.options.interactive).to.equal(false);
-    expect(document.querySelector(".maplibregl-popup").textContent).to.equal(
-      "Venue details",
-    );
+    expect(document.querySelector(".maplibregl-popup").textContent).to.equal("Venue details");
     expect(mapLibre.popups[0].options).to.include({
       closeButton: false,
       closeOnClick: false,
     });
-    expect(
-      mapLibre.markers[0].getElement().getAttribute("aria-hidden"),
-    ).to.equal("true");
+    expect(mapLibre.markers[0].getElement().getAttribute("aria-hidden")).to.equal("true");
   });
 
   it("omits the pin and popup when marker is false", async () => {

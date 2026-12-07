@@ -23,8 +23,7 @@ const originalRemoveEventListener = document.removeEventListener;
 const renderCarousel = ({ items = 3, rowAttributes = "", rowContent = "" } = {}) => {
   const tiles = Array.from(
     { length: items },
-    () =>
-      `<div style="flex: 0 0 ${ITEM_WIDTH}px; height: 20px"></div><div style="display: none"></div>`,
+    () => `<div style="flex: 0 0 ${ITEM_WIDTH}px; height: 20px"></div><div style="display: none"></div>`,
   ).join("");
   document.body.innerHTML = `
     <div>
@@ -127,9 +126,7 @@ describe("snap-dots", () => {
     media.setMatches(PHONE_MEDIA_QUERY, true);
     expect(activeStates(dots())).to.deep.equal([true, false, false]);
     expect(document.querySelector("[data-snap-counter]").textContent).to.equal("1 / 3");
-    expect(document.querySelector("[data-snap-dots]").lastElementChild.dataset.snapCounter).to.equal(
-      "",
-    );
+    expect(document.querySelector("[data-snap-dots]").lastElementChild.dataset.snapCounter).to.equal("");
   });
 
   it("follows scrollLeft", async () => {

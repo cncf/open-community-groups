@@ -49,9 +49,7 @@ describe("dashboard group sponsors", () => {
 
     // Verify updates sponsor featured toggles after the dashboard body is swapped.
     expect(fetchMock.calls).to.have.length(1);
-    expect(fetchMock.calls[0][0]).to.equal(
-      "/dashboard/group/sponsors/sponsor-7/featured",
-    );
+    expect(fetchMock.calls[0][0]).to.equal("/dashboard/group/sponsors/sponsor-7/featured");
     expect(checkbox.dataset.currentChecked).to.equal("true");
   });
 });

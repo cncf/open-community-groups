@@ -2,10 +2,7 @@ import { expect } from "@open-wc/testing";
 
 import "/static/js/common/label-selector.js";
 import { renderViewportBottomLayout } from "/tests/unit/test-utils/dom.js";
-import {
-  mountLitComponent,
-  useMountedElementsCleanup,
-} from "/tests/unit/test-utils/lit.js";
+import { mountLitComponent, useMountedElementsCleanup } from "/tests/unit/test-utils/lit.js";
 
 describe("label-selector", () => {
   useMountedElementsCleanup("label-selector");

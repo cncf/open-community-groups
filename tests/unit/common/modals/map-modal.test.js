@@ -3,10 +3,7 @@ import { expect } from "@open-wc/testing";
 import { initializeMapModals } from "/static/js/common/modals/map-modal.js";
 import { resetRestoredModalState } from "/static/js/common/modals/modal-lifecycle.js";
 import { THEME_STORAGE_KEY } from "/static/js/common/theme.js";
-import {
-  waitForAnimationFrames,
-  waitForMicrotask,
-} from "/tests/unit/test-utils/async.js";
+import { waitForAnimationFrames, waitForMicrotask } from "/tests/unit/test-utils/async.js";
 import { resetDom } from "/tests/unit/test-utils/dom.js";
 import { mockSwal } from "/tests/unit/test-utils/globals.js";
 import { mockMapLibre } from "/tests/unit/test-utils/maps.js";
@@ -73,9 +70,7 @@ describe("map modal", () => {
       "event-map",
       "event-map-modal-map",
     ]);
-    expect(
-      document.getElementById("event-map-modal")?.classList.contains("hidden"),
-    ).to.equal(false);
+    expect(document.getElementById("event-map-modal")?.classList.contains("hidden")).to.equal(false);
 
     expect(mapLibre.maps[0].options).to.include({
       style: BRIGHT_STYLE_URL,
@@ -87,9 +82,7 @@ describe("map modal", () => {
     expect(mapLibre.maps[1].keyboard.rotationDisabled).to.equal(true);
     expect(mapLibre.maps[1].touchZoomRotate.rotationDisabled).to.equal(true);
     expect(mapLibre.maps[0].controls[0].position).to.equal("top-right");
-    expect(mapLibre.maps[0].controls[0].control.options.compact).to.equal(
-      false,
-    );
+    expect(mapLibre.maps[0].controls[0].control.options.compact).to.equal(false);
     expect(mapLibre.maps[0].controls).to.have.length(1);
 
     // Only the modal map exposes zoom buttons.
@@ -101,9 +94,7 @@ describe("map modal", () => {
 
     // Close actions toggle the modal closed and return focus to the trigger.
     document.getElementById("close-event-map-modal").click();
-    expect(
-      document.getElementById("event-map-modal")?.classList.contains("hidden"),
-    ).to.equal(true);
+    expect(document.getElementById("event-map-modal")?.classList.contains("hidden")).to.equal(true);
     expect(document.activeElement?.id).to.equal("event-map-trigger");
 
     // Attribution clicks inside the preview do not open the modal.
@@ -111,16 +102,12 @@ describe("map modal", () => {
     attribution.className = "maplibregl-ctrl";
     document.getElementById("event-map").append(attribution);
     attribution.click();
-    expect(
-      document.getElementById("event-map-modal").classList.contains("hidden"),
-    ).to.equal(true);
+    expect(document.getElementById("event-map-modal").classList.contains("hidden")).to.equal(true);
 
     // HTMX cleanup releases the preview's map resources.
     document
       .getElementById("event-map")
-      .dispatchEvent(
-        new CustomEvent("htmx:beforeCleanupElement", { bubbles: true }),
-      );
+      .dispatchEvent(new CustomEvent("htmx:beforeCleanupElement", { bubbles: true }));
     expect(mapLibre.maps[0].removed).to.equal(true);
     expect(mapLibre.maps[1].removed).not.to.equal(true);
   });
@@ -134,10 +121,7 @@ describe("map modal", () => {
     await waitForAnimationFrames(2);
 
     // Verify both maps request the dark style.
-    expect(mapLibre.maps.map((map) => map.options.style)).to.deep.equal([
-      DARK_STYLE_URL,
-      DARK_STYLE_URL,
-    ]);
+    expect(mapLibre.maps.map((map) => map.options.style)).to.deep.equal([DARK_STYLE_URL, DARK_STYLE_URL]);
   });
 
   it("reports preview failures and retries a modal after initialization fails", async () => {
@@ -150,9 +134,7 @@ describe("map modal", () => {
     };
     initializeMapModals();
     await waitForMicrotask();
-    expect(swal.calls[0].text).to.equal(
-      "Unable to load the map. Reload the page to try again.",
-    );
+    expect(swal.calls[0].text).to.equal("Unable to load the map. Reload the page to try again.");
     document.getElementById("event-map-trigger").click();
     await waitForAnimationFrames(2);
     expect(swal.calls).to.have.length(2);
@@ -163,9 +145,7 @@ describe("map modal", () => {
     mapLibre.api.Map = MapConstructor;
     document.getElementById("event-map-trigger").click();
     await waitForAnimationFrames(2);
-    expect(mapLibre.maps.map((map) => map.options.container)).to.deep.equal([
-      "event-map-modal-map",
-    ]);
+    expect(mapLibre.maps.map((map) => map.options.container)).to.deep.equal(["event-map-modal-map"]);
     expect(swal.calls).to.have.length(2);
   });
 
@@ -204,9 +184,7 @@ describe("map modal", () => {
     initializeMapModals();
     await waitForMicrotask();
     expect(mapLibre.maps).to.have.length(0);
-    expect(document.getElementById("event-map").dataset.mapModalReady).to.equal(
-      undefined,
-    );
+    expect(document.getElementById("event-map").dataset.mapModalReady).to.equal(undefined);
   });
 });
 

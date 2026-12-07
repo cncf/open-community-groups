@@ -149,12 +149,8 @@ describe("attendance ticket state", () => {
     expect(option.dataset.ticketSoldOut).to.equal("true");
     expect(cardBody.classList.contains("cursor-not-allowed")).to.equal(true);
     expect(cardBody.classList.contains("hover:shadow-sm")).to.equal(false);
-    expect(card.querySelector('[data-attendance-role="ticket-type-status-dot"]')).to.have.class(
-      "bg-red-500",
-    );
-    expect(card.querySelector('[data-attendance-role="ticket-type-status-label"]')).to.have.text(
-      "Sold out",
-    );
+    expect(card.querySelector('[data-attendance-role="ticket-type-status-dot"]')).to.have.class("bg-red-500");
+    expect(card.querySelector('[data-attendance-role="ticket-type-status-label"]')).to.have.text("Sold out");
   });
 
   it("reads cached eligibility without re-deriving it", () => {

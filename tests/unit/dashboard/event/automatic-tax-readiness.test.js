@@ -48,22 +48,14 @@ const mountReadiness = ({ saved = true } = {}) => {
   shadowRoot.innerHTML = '<input name="venue_state_code">';
 
   return {
-    check: document.querySelector(
-      '[data-automatic-tax-readiness-action="check"]',
-    ),
+    check: document.querySelector('[data-automatic-tax-readiness-action="check"]'),
     locationField,
-    manualTaxHelp: document.querySelector(
-      '[data-automatic-tax-readiness-role="manual-tax-help"]',
-    ),
+    manualTaxHelp: document.querySelector('[data-automatic-tax-readiness-role="manual-tax-help"]'),
     mode: document.querySelector('[name="tax_calculation_mode"]'),
     panel: document.querySelector("[data-automatic-tax-readiness]"),
-    review: document.querySelector(
-      '[data-automatic-tax-readiness-action="review-state"]',
-    ),
+    review: document.querySelector('[data-automatic-tax-readiness-action="review-state"]'),
     stateCode: shadowRoot.querySelector('[name="venue_state_code"]'),
-    status: document.querySelector(
-      '[data-automatic-tax-readiness-role="status"]',
-    ),
+    status: document.querySelector('[data-automatic-tax-readiness-role="status"]'),
   };
 };
 
@@ -96,9 +88,7 @@ describe("automatic tax readiness", () => {
     expect(controls.check.textContent).to.equal("Check readiness");
     expect(controls.check.disabled).to.equal(true);
     expect(controls.check.getAttribute("aria-busy")).to.equal("true");
-    expect(controls.panel.classList.contains("border-stone-300")).to.equal(
-      true,
-    );
+    expect(controls.panel.classList.contains("border-stone-300")).to.equal(true);
     expect(controls.panel.classList.contains("bg-stone-50")).to.equal(true);
     expect(controls.panel.classList.contains("text-stone-700")).to.equal(true);
     await waitForMicrotask();
@@ -111,9 +101,7 @@ describe("automatic tax readiness", () => {
     expect(controls.check.hasAttribute("aria-busy")).to.equal(false);
     expect(controls.check.textContent).to.equal("Check readiness");
     expect(controls.panel.classList.contains("hidden")).to.equal(false);
-    expect(controls.panel.classList.contains("border-green-800")).to.equal(
-      true,
-    );
+    expect(controls.panel.classList.contains("border-green-800")).to.equal(true);
     expect(controls.panel.classList.contains("bg-green-100")).to.equal(true);
   });
 
@@ -166,16 +154,12 @@ describe("automatic tax readiness", () => {
     await waitForMicrotask();
     expect(controls.review.hidden).to.equal(false);
     expect(controls.check.textContent).to.equal("Check readiness");
-    expect(controls.status.textContent).to.equal(
-      "The state code ZZ is invalid for ES.",
-    );
+    expect(controls.status.textContent).to.equal("The state code ZZ is invalid for ES.");
 
     controls.review.click();
     await waitForMicrotask();
     expect(displayedSections).to.deep.equal(["date-venue"]);
-    expect(controls.locationField.shadowRoot.activeElement).to.equal(
-      controls.stateCode,
-    );
+    expect(controls.locationField.shadowRoot.activeElement).to.equal(controls.stateCode);
   });
 
   it("offers manual-tax guidance for unsupported venue countries", async () => {
@@ -200,9 +184,7 @@ describe("automatic tax readiness", () => {
     controls.check.click();
     await waitForMicrotask();
 
-    expect(controls.status.textContent).to.include(
-      "Select Manual Stripe Tax Rates instead",
-    );
+    expect(controls.status.textContent).to.include("Select Manual Stripe Tax Rates instead");
     expect(controls.manualTaxHelp.hidden).to.equal(false);
     expect(controls.manualTaxHelp.getAttribute("href")).to.equal(
       "/docs#/guides/event-operations?id=tickets-discounts-and-refunds",
@@ -228,9 +210,7 @@ describe("automatic tax readiness", () => {
     expect(controls.status.textContent).to.equal(
       "Automatic tax readiness could not be confirmed. Try again later.",
     );
-    expect(controls.panel.classList.contains("border-amber-600")).to.equal(
-      true,
-    );
+    expect(controls.panel.classList.contains("border-amber-600")).to.equal(true);
     expect(controls.panel.classList.contains("bg-amber-50")).to.equal(true);
     expect(controls.panel.classList.contains("text-amber-900")).to.equal(true);
     expect(controls.check.disabled).to.equal(false);

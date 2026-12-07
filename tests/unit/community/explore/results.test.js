@@ -133,9 +133,7 @@ describe("explore helpers", () => {
 
     // The results container receives text, not trusted markup.
     expect(document.getElementById("results")?.textContent).to.equal("<p>Updated</p>");
-    expect(document.getElementById("results")?.innerHTML).to.equal(
-      "&lt;p&gt;Updated&lt;/p&gt;",
-    );
+    expect(document.getElementById("results")?.innerHTML).to.equal("&lt;p&gt;Updated&lt;/p&gt;");
   });
 
   it("updates the results container from a declarative summary marker", () => {
@@ -164,9 +162,7 @@ describe("explore helpers", () => {
     `;
 
     // Dispatch the HTMX swap event from the swapped content root.
-    document.getElementById("cards-list").dispatchEvent(
-      new CustomEvent("htmx:afterSwap", { bubbles: true }),
-    );
+    document.getElementById("cards-list").dispatchEvent(new CustomEvent("htmx:afterSwap", { bubbles: true }));
 
     // The initialized explore module syncs the summary after swaps.
     expect(document.getElementById("results")?.textContent).to.equal("11-20 of 20");
@@ -188,12 +184,8 @@ describe("explore helpers", () => {
     syncNoResultsPlaceholders(document.getElementById("cards-list"));
 
     // The default placeholder is shown when the empty state is unfiltered.
-    expect(document.querySelector(".no-results-default")?.classList.contains("hidden")).to.equal(
-      false,
-    );
-    expect(document.querySelector(".no-results-filtered")?.classList.contains("hidden")).to.equal(
-      true,
-    );
+    expect(document.querySelector(".no-results-default")?.classList.contains("hidden")).to.equal(false);
+    expect(document.querySelector(".no-results-filtered")?.classList.contains("hidden")).to.equal(true);
   });
 
   it("shows the filtered no-results placeholder with active filters", () => {
@@ -215,12 +207,8 @@ describe("explore helpers", () => {
     syncNoResultsPlaceholders(document.getElementById("cards-list"));
 
     // The filtered placeholder is shown when the empty state has active filters.
-    expect(document.querySelector(".no-results-default")?.classList.contains("hidden")).to.equal(
-      true,
-    );
-    expect(document.querySelector(".no-results-filtered")?.classList.contains("hidden")).to.equal(
-      false,
-    );
+    expect(document.querySelector(".no-results-default")?.classList.contains("hidden")).to.equal(true);
+    expect(document.querySelector(".no-results-filtered")?.classList.contains("hidden")).to.equal(false);
   });
 
   it("leaves calendar no-results placeholders hidden for the calendar renderer", () => {
@@ -240,12 +228,8 @@ describe("explore helpers", () => {
     syncNoResultsPlaceholders(document.getElementById("calendar-results"));
 
     // Calendar placeholders remain owned by the async calendar renderer.
-    expect(document.querySelector(".no-results-default")?.classList.contains("hidden")).to.equal(
-      true,
-    );
-    expect(document.querySelector(".no-results-filtered")?.classList.contains("hidden")).to.equal(
-      true,
-    );
+    expect(document.querySelector(".no-results-default")?.classList.contains("hidden")).to.equal(true);
+    expect(document.querySelector(".no-results-filtered")?.classList.contains("hidden")).to.equal(true);
   });
 
   it("initializes calendar widgets from declarative payloads", async () => {
@@ -344,9 +328,7 @@ describe("explore helpers", () => {
     // The map receives the declarative payload and adds valid markers.
     expect(ExploreMap._instance.entity).to.equal("groups");
     expect(document.querySelector(".marker-malaga-js")).not.to.equal(null);
-    expect(mapLibre.maps[0].getSource("explore-locations").cluster).to.equal(
-      true,
-    );
+    expect(mapLibre.maps[0].getSource("explore-locations").cluster).to.equal(true);
     expect(ExploreMap._instance.state.status).to.equal("ready");
   });
 
@@ -409,9 +391,7 @@ describe("explore helpers", () => {
     `;
 
     // Change the delegated view mode selector.
-    document
-      .querySelector('input[name="view_mode"]')
-      .dispatchEvent(new Event("change", { bubbles: true }));
+    document.querySelector('input[name="view_mode"]').dispatchEvent(new Event("change", { bubbles: true }));
 
     // View mode changes clear kind and date filters before triggering the form.
     expect(document.querySelector('input[name="kind[]"]')?.checked).to.equal(false);
@@ -432,14 +412,12 @@ describe("explore helpers", () => {
     `;
 
     // Dispatch the filter event from the mobile form.
-    document.getElementById("mobile-filter").dispatchEvent(
-      new CustomEvent("filter-change", { bubbles: true }),
-    );
+    document
+      .getElementById("mobile-filter")
+      .dispatchEvent(new CustomEvent("filter-change", { bubbles: true }));
 
     // The mobile form is triggered, even though a desktop form is also present.
-    expect(htmx.triggerCalls).to.deep.equal([
-      [document.getElementById("events-form-mobile"), "change"],
-    ]);
+    expect(htmx.triggerCalls).to.deep.equal([[document.getElementById("events-form-mobile"), "change"]]);
   });
 
   it("delegates mobile filter drawer actions", () => {
@@ -453,7 +431,9 @@ describe("explore helpers", () => {
 
     // Open and close the mobile filters drawer through delegated clicks.
     document.getElementById("open-filters").click();
-    expect(document.getElementById("drawer-filters")?.classList.contains("-translate-x-full")).to.equal(false);
+    expect(document.getElementById("drawer-filters")?.classList.contains("-translate-x-full")).to.equal(
+      false,
+    );
     expect(document.getElementById("drawer-backdrop")?.classList.contains("hidden")).to.equal(false);
     document.getElementById("close-filters").click();
 
