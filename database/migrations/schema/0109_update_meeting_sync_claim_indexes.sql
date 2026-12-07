@@ -2,8 +2,8 @@
 
 ---- tern: disable-tx ----
 
--- Bound lock waits and concurrent index builds so rollout fails fast instead of stalling.
-set lock_timeout = '5s';
+-- Allow concurrent index lock waits to drain active queries without blocking reads or writes.
+set lock_timeout = '5min';
 set statement_timeout = '10min';
 
 -- Include meeting_next_sync_at so due claim scans skip backed-off events.
