@@ -7,6 +7,9 @@ multi-ecosystem-groups:
   infra:
     schedule:
       interval: "monthly"
+  tests:
+    schedule:
+      interval: "monthly"
 
 updates:
   - package-ecosystem: "cargo"
@@ -22,6 +25,24 @@ updates:
     multi-ecosystem-group: "infra"
 
   - package-ecosystem: "docker"
+    directory: "/database/tests"
+    patterns:
+      - "*"
+    multi-ecosystem-group: "infra"
+    ignore:
+      # Major PostgreSQL bumps must be coordinated with the postgresql-17-*
+      # packages and extension paths in Dockerfile-postgres-db-tests.
+      - dependency-name: "postgres"
+        update-types:
+          - "version-update:semver-major"
+
+  - package-ecosystem: "docker"
+    directory: "/ocg-redirector"
+    patterns:
+      - "*"
+    multi-ecosystem-group: "infra"
+
+  - package-ecosystem: "docker"
     directory: "/ocg-server"
     patterns:
       - "*"
@@ -32,3 +53,15 @@ updates:
     patterns:
       - "*"
     multi-ecosystem-group: "infra"
+
+  - package-ecosystem: "npm"
+    directory: "/tests/e2e"
+    patterns:
+      - "*"
+    multi-ecosystem-group: "tests"
+
+  - package-ecosystem: "npm"
+    directory: "/tests/unit"
+    patterns:
+      - "*"
+    multi-ecosystem-group: "tests"

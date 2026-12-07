@@ -1,3 +1,4 @@
+# Keep vulnerability ignores in sync with `deny.toml`.
 [advisories]
 ignore = [
     # `minify-html` currently pulls `bincode 2.0.1` through the `oxc` toolchain.

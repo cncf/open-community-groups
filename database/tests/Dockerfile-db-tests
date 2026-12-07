@@ -1,11 +1,14 @@
 # Build tern
-FROM golang:1.27.3-alpine3.24 AS tern
-RUN apk --no-cache add git
-RUN go install github.com/jackc/tern/v2@latest
+FROM golang:1.27.4-alpine3.24 AS tern
+RUN go install github.com/jackc/tern/v2@v2.4.3
 
 # Build final image
-FROM alpine:3.24.3
-RUN apk --no-cache add git perl-app-cpanminus postgresql16-client
-RUN cpanm --no-wget TAP::Parser::SourceHandler::pgTAP
-RUN addgroup -S db-tests && adduser -S db-tests -G db-tests
+FROM alpine:3.24.4
+SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
+RUN apk --no-cache add ca-certificates git perl-app-cpanminus perl-module-build postgresql17-client \
+    && wget -q -O /tmp/pgtap-perl.tar.gz https://cpan.metacpan.org/authors/id/D/DW/DWHEELER/TAP-Parser-SourceHandler-pgTAP-3.37.tar.gz \
+    && echo "6e928581442a1e687131f7b5d6f4ff44b7f8dcdf798d2d076bdcd07d8b7a597d  /tmp/pgtap-perl.tar.gz" | sha256sum -c - \
+    && cpanm --no-wget /tmp/pgtap-perl.tar.gz \
+    && rm -f /tmp/pgtap-perl.tar.gz \
+    && addgroup -S db-tests && adduser -S db-tests -G db-tests
 COPY --from=tern /go/bin/tern /usr/local/bin

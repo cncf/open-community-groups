@@ -5,16 +5,46 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
-  build-ocg-dbmigrator-image:
+  build-image:
+    name: Build ocg-${{ matrix.name }} image
     if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: dbmigrator
+            dockerfile: database/migrations/Dockerfile
+            build_commit_sha: false
+          - name: redirector
+            dockerfile: ocg-redirector/Dockerfile
+            build_commit_sha: false
+          - name: server
+            dockerfile: ocg-server/Dockerfile
+            build_commit_sha: true
     runs-on: ubuntu-latest-4-cores
+    env:
+      LOCAL_IMAGE: ocg/${{ matrix.name }}:${{ github.sha }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Build ocg-${{ matrix.name }} image
+        env:
+          BUILD_COMMIT_SHA: ${{ matrix.build_commit_sha }}
+          DOCKERFILE: ${{ matrix.dockerfile }}
+        run: |
+          set -eu
+          args=(-f "$DOCKERFILE" -t "$LOCAL_IMAGE")
+          if [ "$BUILD_COMMIT_SHA" = "true" ]; then
+            args+=(--build-arg "OCG_COMMIT_SHA=${GITHUB_SHA}")
+          fi
+          docker build "${args[@]}" .
       - name: Login to OCI Registry
         id: login-ocir
-        uses: oracle-actions/login-ocir@v1.3.0
+        uses: oracle-actions/login-ocir@d65011bf8c9300e51a98658388a0fb46d1ed54b1 # v1.3.0
         env:
           OCI_CLI_FINGERPRINT: ${{ secrets.OCI_CLI_FINGERPRINT }}
           OCI_CLI_KEY_CONTENT: ${{ secrets.OCI_CLI_KEY_CONTENT }}
@@ -23,9 +53,9 @@ jobs:
           OCI_CLI_USER: ${{ secrets.OCI_CLI_USER }}
         with:
           auth_token: ${{ secrets.OCI_AUTH_TOKEN }}
-      - name: Get ocg-dbmigrator OCIR repository
-        id: get-ocir-repository-dbmigrator
-        uses: oracle-actions/get-ocir-repository@v1.3.0
+      - name: Get ocg-${{ matrix.name }} OCIR repository
+        id: get-ocir-repository
+        uses: oracle-actions/get-ocir-repository@a6aaaa91d8949abe4317ef58e09121b8f00327e1 # v1.3.0
         env:
           OCI_CLI_FINGERPRINT: ${{ secrets.OCI_CLI_FINGERPRINT }}
           OCI_CLI_KEY_CONTENT: ${{ secrets.OCI_CLI_KEY_CONTENT }}
@@ -33,93 +63,12 @@ jobs:
           OCI_CLI_TENANCY: ${{ secrets.OCI_CLI_TENANCY }}
           OCI_CLI_USER: ${{ secrets.OCI_CLI_USER }}
         with:
-          name: ocg/dbmigrator
+          name: ocg/${{ matrix.name }}
           compartment: ${{ secrets.OCI_COMPARTMENT_OCID }}
-      - name: Build and push ocg-dbmigrator image
+      - name: Push ocg-${{ matrix.name }} image
         env:
-          OCIR_REPOSITORY: ${{ steps.get-ocir-repository-dbmigrator.outputs.repo_path }}
+          OCIR_REPOSITORY: ${{ steps.get-ocir-repository.outputs.repo_path }}
         run: |
-          docker build \
-            -f database/migrations/Dockerfile \
-            -t $OCIR_REPOSITORY:$GITHUB_SHA \
-            .
-          docker push $OCIR_REPOSITORY:$GITHUB_SHA
-
-  build-ocg-redirector-image:
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest-4-cores
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
-      - name: Login to OCI Registry
-        id: login-ocir
-        uses: oracle-actions/login-ocir@v1.3.0
-        env:
-          OCI_CLI_FINGERPRINT: ${{ secrets.OCI_CLI_FINGERPRINT }}
-          OCI_CLI_KEY_CONTENT: ${{ secrets.OCI_CLI_KEY_CONTENT }}
-          OCI_CLI_REGION: ${{ secrets.OCI_CLI_REGION }}
-          OCI_CLI_TENANCY: ${{ secrets.OCI_CLI_TENANCY }}
-          OCI_CLI_USER: ${{ secrets.OCI_CLI_USER }}
-        with:
-          auth_token: ${{ secrets.OCI_AUTH_TOKEN }}
-      - name: Get ocg-redirector OCIR repository
-        id: get-ocir-repository-redirector
-        uses: oracle-actions/get-ocir-repository@v1.3.0
-        env:
-          OCI_CLI_FINGERPRINT: ${{ secrets.OCI_CLI_FINGERPRINT }}
-          OCI_CLI_KEY_CONTENT: ${{ secrets.OCI_CLI_KEY_CONTENT }}
-          OCI_CLI_REGION: ${{ secrets.OCI_CLI_REGION }}
-          OCI_CLI_TENANCY: ${{ secrets.OCI_CLI_TENANCY }}
-          OCI_CLI_USER: ${{ secrets.OCI_CLI_USER }}
-        with:
-          name: ocg/redirector
-          compartment: ${{ secrets.OCI_COMPARTMENT_OCID }}
-      - name: Build and push ocg-redirector image
-        env:
-          OCIR_REPOSITORY: ${{ steps.get-ocir-repository-redirector.outputs.repo_path }}
-        run: |
-          docker build \
-            -f ocg-redirector/Dockerfile \
-            -t $OCIR_REPOSITORY:$GITHUB_SHA \
-            .
-          docker push $OCIR_REPOSITORY:$GITHUB_SHA
-
-  build-ocg-server-image:
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest-4-cores
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
-      - name: Login to OCI Registry
-        id: login-ocir
-        uses: oracle-actions/login-ocir@v1.3.0
-        env:
-          OCI_CLI_FINGERPRINT: ${{ secrets.OCI_CLI_FINGERPRINT }}
-          OCI_CLI_KEY_CONTENT: ${{ secrets.OCI_CLI_KEY_CONTENT }}
-          OCI_CLI_REGION: ${{ secrets.OCI_CLI_REGION }}
-          OCI_CLI_TENANCY: ${{ secrets.OCI_CLI_TENANCY }}
-          OCI_CLI_USER: ${{ secrets.OCI_CLI_USER }}
-        with:
-          auth_token: ${{ secrets.OCI_AUTH_TOKEN }}
-      - name: Get ocg-server OCIR repository
-        id: get-ocir-repository-server
-        uses: oracle-actions/get-ocir-repository@v1.3.0
-        env:
-          OCI_CLI_FINGERPRINT: ${{ secrets.OCI_CLI_FINGERPRINT }}
-          OCI_CLI_KEY_CONTENT: ${{ secrets.OCI_CLI_KEY_CONTENT }}
-          OCI_CLI_REGION: ${{ secrets.OCI_CLI_REGION }}
-          OCI_CLI_TENANCY: ${{ secrets.OCI_CLI_TENANCY }}
-          OCI_CLI_USER: ${{ secrets.OCI_CLI_USER }}
-        with:
-          name: ocg/server
-          compartment: ${{ secrets.OCI_COMPARTMENT_OCID }}
-      - name: Build and push ocg-server image
-        env:
-          OCIR_REPOSITORY: ${{ steps.get-ocir-repository-server.outputs.repo_path }}
-        run: |
-          docker build \
-            --build-arg OCG_COMMIT_SHA=$GITHUB_SHA \
-            -f ocg-server/Dockerfile \
-            -t $OCIR_REPOSITORY:$GITHUB_SHA \
-            .
-          docker push $OCIR_REPOSITORY:$GITHUB_SHA
+          set -eu
+          docker tag "$LOCAL_IMAGE" "${OCIR_REPOSITORY}:${GITHUB_SHA}"
+          docker push "${OCIR_REPOSITORY}:${GITHUB_SHA}"

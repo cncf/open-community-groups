@@ -1,20 +1,39 @@
 name: Install Tailwind CSS
-description: Install the pinned Tailwind CSS standalone binary required by the ocg-server build script.
+description: Install the pinned Tailwind CSS standalone binary required by the ocg-server build script after verifying its SHA-256 checksum.
 
 inputs:
   version:
     description: Tailwind CSS release tag to install.
     required: false
     default: v4.3.5
+  sha256:
+    description: Expected SHA-256 of the tailwindcss-linux-x64 release binary for the selected version; update together with version.
+    required: false
+    default: e47695cee3f0d90623a91f3939b08bdee610eb5ad99340adff9d4145b284d6cc
 
 runs:
   using: composite
   steps:
     - name: Install Tailwind CSS
       shell: bash
+      env:
+        TAILWIND_SHA256: ${{ inputs.sha256 }}
+        TAILWIND_VERSION: ${{ inputs.version }}
       run: |
+        set -euo pipefail
+        if [[ ! "$TAILWIND_VERSION" =~ ^v[0-9]+(\.[0-9]+)*$ ]]; then
+          echo "Invalid Tailwind CSS version: $TAILWIND_VERSION" >&2
+          exit 1
+        fi
+        if [[ ! "$TAILWIND_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+          echo "Invalid Tailwind CSS SHA-256: $TAILWIND_SHA256" >&2
+          exit 1
+        fi
+        tmp_dir=$(mktemp -d)
+        trap 'rm -rf "$tmp_dir"' EXIT
         curl -sSL --fail --retry 3 \
-          "https://github.com/tailwindlabs/tailwindcss/releases/download/${{ inputs.version }}/tailwindcss-linux-x64" \
-          -o tailwindcss
-        chmod +x tailwindcss
-        sudo mv tailwindcss /usr/local/bin/tailwindcss
+          "https://github.com/tailwindlabs/tailwindcss/releases/download/${TAILWIND_VERSION}/tailwindcss-linux-x64" \
+          -o "${tmp_dir}/tailwindcss"
+        echo "${TAILWIND_SHA256}  ${tmp_dir}/tailwindcss" | sha256sum -c -
+        chmod +x "${tmp_dir}/tailwindcss"
+        sudo mv "${tmp_dir}/tailwindcss" /usr/local/bin/tailwindcss
