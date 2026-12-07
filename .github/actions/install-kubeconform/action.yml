@@ -1,0 +1,33 @@
+name: Install kubeconform
+description: Install the pinned kubeconform release after verifying its SHA-256 checksum.
+
+inputs:
+  version:
+    description: kubeconform release version to install (without the leading v).
+    required: false
+    default: 0.8.0
+  sha256:
+    description: Expected SHA-256 of the kubeconform-linux-amd64 release archive.
+    required: false
+    default: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+
+runs:
+  using: composite
+  steps:
+    - name: Install kubeconform
+      shell: bash
+      env:
+        KUBECONFORM_SHA256: ${{ inputs.sha256 }}
+        KUBECONFORM_VERSION: ${{ inputs.version }}
+      run: |
+        set -eu
+        case "$KUBECONFORM_VERSION" in
+          ''|*[!0-9.]*) echo "Invalid kubeconform version: $KUBECONFORM_VERSION" >&2; exit 1 ;;
+        esac
+        curl -sSL --fail --retry 3 \
+          "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
+          -o kubeconform.tar.gz
+        echo "${KUBECONFORM_SHA256}  kubeconform.tar.gz" | sha256sum -c -
+        tar -xzf kubeconform.tar.gz kubeconform
+        sudo mv kubeconform /usr/local/bin/kubeconform
+        rm -f kubeconform.tar.gz

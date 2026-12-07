@@ -1,3 +1,4 @@
+{{- include "chart.validateDbMigratorJob" . }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -11,6 +12,17 @@ metadata:
     "helm.sh/hook-delete-policy": before-hook-creation
 {{- end }}
 spec:
+  {{- with .Values.dbmigrator.job }}
+  {{- if not (kindIs "invalid" .activeDeadlineSeconds) }}
+  activeDeadlineSeconds: {{ int64 .activeDeadlineSeconds }}
+  {{- end }}
+  {{- if not (kindIs "invalid" .backoffLimit) }}
+  backoffLimit: {{ int64 .backoffLimit }}
+  {{- end }}
+  {{- if and (not $.Release.IsInstall) (not (kindIs "invalid" .ttlSecondsAfterFinished)) }}
+  ttlSecondsAfterFinished: {{ int64 .ttlSecondsAfterFinished }}
+  {{- end }}
+  {{- end }}
   template:
     spec:
     {{- with .Values.dbmigrator.job.podSecurityContext }}

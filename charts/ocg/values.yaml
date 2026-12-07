@@ -18,9 +18,15 @@ fullnameOverride: ""
 # Directory path where the configuration files should be mounted
 configDir: "/home/ocg/.config/ocg"
 
-# Check database readiness init container configuration
+# Check database readiness init container configuration (also applied to the
+# check-dbmigrator-run init container rendered on install). Helm merges overrides into
+# these defaults: set unwanted keys to null instead of using an empty map
 checkDbIsReadyInitContainer:
-  securityContext: {}
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    readOnlyRootFilesystem: true
 
 # Database configuration
 db:
@@ -121,11 +127,32 @@ payments:
 # Database migrator configuration
 dbmigrator:
   job:
-    containerSecurityContext: {}
+    # Maximum Job run time in seconds (null disables it; values below 900 are rejected). The budget
+    # covers the database readiness wait, every retry, and the migrations themselves, some of which
+    # allow 30 minutes per concurrent index build. Run helm upgrade with a --timeout above it, since
+    # Helm waits for the pre-upgrade migrator Job
+    activeDeadlineSeconds: 7200
+    # Pod retries before the Job is marked as failed
+    backoffLimit: 3
+    # Helm merges overrides into the security context defaults: set unwanted keys to null
+    containerSecurityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+      readOnlyRootFilesystem: true
     image:
       # Database migrator image repository (without the tag)
       repository: ocg/dbmigrator
-    podSecurityContext: {}
+    podSecurityContext:
+      runAsGroup: 10001
+      runAsNonRoot: true
+      runAsUser: 10001
+      seccompProfile:
+        type: RuntimeDefault
+    # Seconds a finished pre-upgrade migrator Job is kept before deletion (null keeps it until
+    # the next upgrade). Never applied to the install Job: pods from the first release revision
+    # wait for it to complete and would fail if it had been deleted
+    ttlSecondsAfterFinished: 86400
 
 # Redirector configuration
 redirector:
@@ -154,18 +181,89 @@ redirector:
       - name: http
         port: 80
         protocol: TCP
-        targetPort: 9001
+        targetPort: http
     type: NodePort
 
   # Deployment configuration
   deploy:
-    containerSecurityContext: {}
+    # Note: Helm merges overrides into the map defaults below (security contexts, probes,
+    # strategy). Set unwanted default keys to null, for example livenessProbe.tcpSocket: null when
+    # switching to another probe handler, or runAsUser/runAsGroup: null on platforms that assign
+    # UIDs and GIDs
+
+    # Affinity rules (rendered with tpl)
+    affinity: {}
+    # Horizontal pod autoscaling (replaces replicaCount when enabled). Utilization targets
+    # require matching resources.requests. Enabling it on a running release drops spec.replicas,
+    # so Kubernetes resets the Deployment to 1 replica until the HPA scales it back up
+    autoscaling:
+      enabled: false
+      maxReplicas: 4
+      minReplicas: 2
+      targetCPUUtilizationPercentage: 80
+      targetMemoryUtilizationPercentage: null
+    containerSecurityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+      readOnlyRootFilesystem: true
     image:
       # Redirector image repository (without the tag)
       repository: ocg/redirector
-    podSecurityContext: {}
+    livenessProbe:
+      tcpSocket:
+        port: http
+      periodSeconds: 10
+      timeoutSeconds: 2
+      failureThreshold: 3
+    # Voluntary disruption budget (minAvailable takes precedence over maxUnavailable when set)
+    podDisruptionBudget:
+      enabled: true
+      maxUnavailable: 1
+      minAvailable: null
+    podSecurityContext:
+      runAsGroup: 10001
+      runAsNonRoot: true
+      runAsUser: 10001
+      seccompProfile:
+        type: RuntimeDefault
+    readinessProbe:
+      httpGet:
+        path: /health-check
+        port: http
+      periodSeconds: 2
     replicaCount: 1
     resources: {}
+    startupProbe:
+      tcpSocket:
+        port: http
+      periodSeconds: 2
+      failureThreshold: 30
+    strategy:
+      type: RollingUpdate
+      rollingUpdate:
+        maxSurge: 1
+        maxUnavailable: 0
+    # Pod topology spread constraints (rendered with tpl). The default softly spreads replicas
+    # across nodes; set to [] to disable
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/component: redirector
+            app.kubernetes.io/instance: "{{ .Release.Name }}"
+            app.kubernetes.io/name: '{{ include "chart.name" . }}'
+
+  # Network policy restricting ingress traffic to redirector pods
+  networkPolicy:
+    enabled: false
+    # Egress rules (rendered with tpl). When empty, egress traffic is not restricted. When set,
+    # they must also allow DNS, PostgreSQL, and the Kubernetes API (install-time init container)
+    egress: []
+    # Peers allowed to reach the HTTP port (rendered with tpl). When empty, all sources are allowed
+    ingressFrom: []
 
 # Server configuration
 server:
@@ -302,18 +400,117 @@ server:
       - name: http
         port: 80
         protocol: TCP
-        targetPort: 9000
+        targetPort: http
     type: NodePort
 
   # Deployment configuration
   deploy:
-    containerSecurityContext: {}
+    # Note: Helm merges overrides into the map defaults below (security contexts, probes,
+    # strategy). Set unwanted default keys to null, for example livenessProbe.httpGet: null when
+    # switching to another probe handler, or runAsUser/runAsGroup: null on platforms that assign
+    # UIDs and GIDs
+
+    # Affinity rules (rendered with tpl)
+    affinity: {}
+    # Horizontal pod autoscaling (replaces replicaCount when enabled). Utilization targets
+    # require matching resources.requests. Enabling it on a running release drops spec.replicas,
+    # so Kubernetes resets the Deployment to 1 replica until the HPA scales it back up
+    autoscaling:
+      enabled: false
+      maxReplicas: 4
+      minReplicas: 2
+      targetCPUUtilizationPercentage: 80
+      targetMemoryUtilizationPercentage: null
+    containerSecurityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+      readOnlyRootFilesystem: true
     image:
-      # Database migrator image repository (without the tag)
+      # Server image repository (without the tag)
       repository: ocg/server
-    podSecurityContext: {}
+    # The /livez probes require a server image that serves /livez (the first release after
+    # v0.7.0). For older images, switch both probes to tcpSocket (setting httpGet to null)
+    livenessProbe:
+      httpGet:
+        path: /livez
+        port: http
+      periodSeconds: 10
+      timeoutSeconds: 2
+      failureThreshold: 3
+    # Voluntary disruption budget (minAvailable takes precedence over maxUnavailable when set)
+    podDisruptionBudget:
+      enabled: true
+      maxUnavailable: 1
+      minAvailable: null
+    podSecurityContext:
+      runAsGroup: 10001
+      runAsNonRoot: true
+      runAsUser: 10001
+      seccompProfile:
+        type: RuntimeDefault
+    readinessProbe:
+      httpGet:
+        path: /health-check
+        port: http
+      periodSeconds: 2
     replicaCount: 1
     resources: {}
+    startupProbe:
+      httpGet:
+        path: /livez
+        port: http
+      periodSeconds: 2
+      failureThreshold: 60
+    strategy:
+      type: RollingUpdate
+      rollingUpdate:
+        maxSurge: 1
+        maxUnavailable: 0
+    # Pod topology spread constraints (rendered with tpl). The default softly spreads replicas
+    # across nodes; set to [] to disable
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/component: server
+            app.kubernetes.io/instance: "{{ .Release.Name }}"
+            app.kubernetes.io/name: '{{ include "chart.name" . }}'
+
+  # Internal Prometheus metrics listener. It is exposed only through a dedicated ClusterIP
+  # Service (never through the public Service or Ingress)
+  metrics:
+    enabled: false
+    # IP socket address the internal metrics listener binds to. It must not conflict with
+    # server.addr and must listen on the pod IP (for example 0.0.0.0 or [::]) to be scraped
+    addr: 0.0.0.0:9090
+    service:
+      annotations: {}
+      # Service port (null uses the metrics.addr port)
+      port: null
+    # Prometheus Operator ServiceMonitor (requires the monitoring.coreos.com CRDs)
+    serviceMonitor:
+      enabled: false
+      interval: 30s
+      # Extra labels used by Prometheus to select this ServiceMonitor
+      labels: {}
+      scrapeTimeout: 10s
+
+  # Network policy restricting ingress traffic to server pods
+  networkPolicy:
+    enabled: false
+    # Egress rules (rendered with tpl). When empty, egress traffic is not restricted. When set,
+    # they must also allow DNS, PostgreSQL, the Kubernetes API (install-time init container), and
+    # every external provider in use (SMTP, S3, OAuth2/OIDC, Stripe, Zoom)
+    egress: []
+    # Peers allowed to reach the HTTP port (rendered with tpl). When empty, all sources are allowed
+    ingressFrom: []
+    # Peers allowed to reach the metrics port (rendered with tpl). When empty, all sources are
+    # allowed
+    metricsFrom:
+      - namespaceSelector: {}
 
 # Values for postgresql chart dependency
 postgresql:

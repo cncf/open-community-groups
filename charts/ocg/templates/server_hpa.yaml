@@ -1,0 +1,3 @@
+{{- if .Values.server.deploy.autoscaling.enabled -}}
+{{- include "chart.horizontalPodAutoscaler" (dict "component" "server" "config" .Values.server.deploy.autoscaling "context" $) }}
+{{- end }}

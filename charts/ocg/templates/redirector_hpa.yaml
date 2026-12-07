@@ -1,0 +1,3 @@
+{{- if and .Values.redirector.enabled .Values.redirector.deploy.autoscaling.enabled -}}
+{{- include "chart.horizontalPodAutoscaler" (dict "component" "redirector" "config" .Values.redirector.deploy.autoscaling "context" $) }}
+{{- end }}

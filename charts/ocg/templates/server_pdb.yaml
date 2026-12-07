@@ -1,0 +1,3 @@
+{{- if .Values.server.deploy.podDisruptionBudget.enabled -}}
+{{- include "chart.podDisruptionBudget" (dict "component" "server" "config" .Values.server.deploy.podDisruptionBudget "context" $) }}
+{{- end }}

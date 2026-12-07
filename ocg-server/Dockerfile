@@ -16,7 +16,7 @@ RUN cargo build --locked --release
 
 # Final stage
 FROM alpine:3.24.4
-RUN apk --no-cache add ca-certificates postgresql17-client && addgroup -S ocg && adduser -S ocg -G ocg
-USER ocg
+RUN apk --no-cache add ca-certificates postgresql17-client && addgroup -S -g 10001 ocg && adduser -S -u 10001 -G ocg ocg
+USER 10001:10001
 WORKDIR /home/ocg
 COPY --from=builder /ocg/target/release/ocg-server /usr/local/bin

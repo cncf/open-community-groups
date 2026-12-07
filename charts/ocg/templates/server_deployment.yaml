@@ -1,3 +1,7 @@
+{{- $deploy := .Values.server.deploy }}
+{{- include "chart.validateProbes" (dict "component" "server" "deploy" $deploy) }}
+{{- $metrics := .Values.server.metrics }}
+{{- $httpPort := include "chart.addrPort" (dict "addr" .Values.server.addr "key" "server.addr") }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -6,24 +10,41 @@ metadata:
     app.kubernetes.io/component: server
     {{- include "chart.labels" . | nindent 4 }}
 spec:
-  replicas: {{ .Values.server.deploy.replicaCount }}
+  {{- if not $deploy.autoscaling.enabled }}
+  replicas: {{ $deploy.replicaCount }}
+  {{- end }}
+  {{- with $deploy.strategy }}
+  strategy:
+    {{- include "chart.deploymentStrategy" . | nindent 4 }}
+  {{- end }}
   selector:
     matchLabels:
       app.kubernetes.io/component: server
       {{- include "chart.selectorLabels" . | nindent 6 }}
   template:
     metadata:
+      annotations:
+        # Roll pods when the rendered server configuration changes
+        checksum/config: {{ include (print $.Template.BasePath "/server_secret.yaml") . | sha256sum }}
       labels:
         app.kubernetes.io/component: server
         {{- include "chart.selectorLabels" . | nindent 8 }}
     spec:
-    {{- with .Values.server.deploy.podSecurityContext }}
+    {{- with $deploy.podSecurityContext }}
       securityContext:
         {{- toYaml . | nindent 8 }}
     {{- end }}
     {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
+    {{- end }}
+    {{- with $deploy.affinity }}
+      affinity:
+        {{- include "chart.tplvalues.render" (dict "value" . "context" $) | nindent 8 }}
+    {{- end }}
+    {{- with $deploy.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- include "chart.tplvalues.render" (dict "value" . "context" $) | nindent 8 }}
     {{- end }}
       # Covers the 15s server drain, in-flight requests, and the 30s worker shutdown grace period
       terminationGracePeriodSeconds: 60
@@ -33,22 +54,13 @@ spec:
       initContainers:
         - {{- include "chart.checkDbIsReadyInitContainer" . | nindent 10 }}
         {{- if .Release.IsInstall }}
-        - name: check-dbmigrator-run
-          {{ $kubeVersion := include "chart.KubernetesVersion" . }}
-          {{ $kubectlImageVersion := ternary "1.33" $kubeVersion (semverCompare ">=1.34.0-0" (printf "%s.0" $kubeVersion)) }}
-          image: "docker.io/bitnamilegacy/kubectl:{{ $kubectlImageVersion }}"
-          imagePullPolicy: IfNotPresent
-          {{- with .Values.checkDbIsReadyInitContainer.securityContext }}
-          securityContext:
-            {{- toYaml . | nindent 12 }}
-          {{- end }}
-          command: ['kubectl', 'wait', '--namespace={{ .Release.Namespace }}', '--for=condition=complete', 'job/{{ include "chart.resourceNamePrefix" . }}dbmigrator-install', '--timeout=60s']
+        - {{- include "chart.checkDbMigratorRunInitContainer" . | nindent 10 }}
         {{- end }}
       containers:
         - name: server
-          image: {{ .Values.server.deploy.image.repository }}:{{ .Values.imageTag | default (printf "v%s" .Chart.AppVersion) }}
+          image: {{ $deploy.image.repository }}:{{ .Values.imageTag | default (printf "v%s" .Chart.AppVersion) }}
           imagePullPolicy: {{ .Values.pullPolicy }}
-          {{- with .Values.server.deploy.containerSecurityContext }}
+          {{- with $deploy.containerSecurityContext }}
           securityContext:
             {{- toYaml . | nindent 12 }}
           {{- end }}
@@ -58,17 +70,33 @@ spec:
               readOnly: true
           ports:
             - name: http
-              containerPort: 9000
+              containerPort: {{ $httpPort }}
               protocol: TCP
+            {{- if $metrics.enabled }}
+            - name: metrics
+              containerPort: {{ include "chart.serverMetricsPort" . }}
+              protocol: TCP
+            {{- end }}
           resources:
-            {{- toYaml .Values.server.deploy.resources | nindent 12 }}
+            {{- toYaml $deploy.resources | nindent 12 }}
+          {{- with $deploy.startupProbe }}
+          startupProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $deploy.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $deploy.readinessProbe }}
           readinessProbe:
-            httpGet:
-              path: /health-check
-              port: 9000
-            periodSeconds: 2
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           command: ['ocg-server', '-c', '{{ .Values.configDir }}/server.yml']
       volumes:
         - name: server-config
           secret:
             secretName: {{ include "chart.resourceNamePrefix" . }}server-config
+        {{- if .Release.IsInstall }}
+        - name: tmp
+          emptyDir: {}
+        {{- end }}

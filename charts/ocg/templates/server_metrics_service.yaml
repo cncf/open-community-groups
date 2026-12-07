@@ -1,0 +1,26 @@
+{{- if .Values.server.metrics.enabled -}}
+{{- $metricsPort := include "chart.serverMetricsPort" . }}
+# Dedicated ClusterIP Service so the internal metrics listener is never published
+# through the public server Service (NodePort/LoadBalancer) or Ingress.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "chart.resourceNamePrefix" . }}server-metrics
+  labels:
+    app.kubernetes.io/component: server-metrics
+    {{- include "chart.labels" . | nindent 4 }}
+  {{- with .Values.server.metrics.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: metrics
+      port: {{ .Values.server.metrics.service.port | default $metricsPort }}
+      protocol: TCP
+      targetPort: metrics
+  selector:
+    app.kubernetes.io/component: server
+    {{- include "chart.selectorLabels" . | nindent 4 }}
+{{- end }}
