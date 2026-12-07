@@ -1,9 +1,6 @@
 import { expect } from "@open-wc/testing";
 
-import {
-  passwordsMatch,
-  trimmedNonEmpty,
-} from "/static/js/common/validators.js";
+import { passwordsMatch, trimmedNonEmpty } from "/static/js/common/validators.js";
 
 describe("validators", () => {
   it("rejects empty and whitespace-only values", () => {
@@ -15,9 +12,7 @@ describe("validators", () => {
 
   it("validates password confirmation matches", () => {
     // Validated password confirmation matches.
-    expect(passwordsMatch("secret", "different")).to.equal(
-      "Passwords do not match",
-    );
+    expect(passwordsMatch("secret", "different")).to.equal("Passwords do not match");
     expect(passwordsMatch("secret", "secret")).to.equal(null);
   });
 });

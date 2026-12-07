@@ -3,10 +3,7 @@ import { expect } from "@open-wc/testing";
 import "/static/js/dashboard/user/submissions.js";
 import { waitForMicrotask } from "/tests/unit/test-utils/async.js";
 import { useDashboardTestEnv } from "/tests/unit/test-utils/env.js";
-import {
-  dispatchHtmxAfterRequest,
-  dispatchHtmxLoad,
-} from "/tests/unit/test-utils/htmx.js";
+import { dispatchHtmxAfterRequest, dispatchHtmxLoad } from "/tests/unit/test-utils/htmx.js";
 
 describe("dashboard user submissions", () => {
   const env = useDashboardTestEnv({
@@ -46,14 +43,10 @@ describe("dashboard user submissions", () => {
     const message = document.getElementById("action-required-modal-message");
 
     // Click the next control.
-    document
-      .querySelector('[data-action="open-action-required-modal"]')
-      ?.click();
+    document.querySelector('[data-action="open-action-required-modal"]')?.click();
 
     // Verify opens and closes the action required modal with the selected message.
-    expect(message.textContent).to.equal(
-      "Please update the abstract before resubmitting.",
-    );
+    expect(message.textContent).to.equal("Please update the abstract before resubmitting.");
     expect(modal.classList.contains("hidden")).to.equal(false);
     expect(document.body.style.overflow).to.equal("hidden");
 
@@ -86,19 +79,13 @@ describe("dashboard user submissions", () => {
 
     // Verify opens the action required modal after the dashboard.
     initializeSubmissionsUi();
-    document
-      .querySelector('[data-action="open-action-required-modal"]')
-      ?.click();
+    document.querySelector('[data-action="open-action-required-modal"]')?.click();
 
     // Verify opens the action required modal after the dashboard body is swapped.
-    expect(
-      document.getElementById("action-required-modal-message")?.textContent,
-    ).to.equal("Please update the bio before resubmitting.");
-    expect(
-      document
-        .getElementById("action-required-modal")
-        ?.classList.contains("hidden"),
-    ).to.equal(false);
+    expect(document.getElementById("action-required-modal-message")?.textContent).to.equal(
+      "Please update the bio before resubmitting.",
+    );
+    expect(document.getElementById("action-required-modal")?.classList.contains("hidden")).to.equal(false);
   });
 
   it("opens the action required modal when swapped triggers and modal are siblings", () => {
@@ -125,19 +112,13 @@ describe("dashboard user submissions", () => {
     dispatchHtmxLoad(document.getElementById("action-required-modal"));
 
     // Open the modal from the trigger sibling.
-    document
-      .querySelector('[data-action="open-action-required-modal"]')
-      ?.click();
+    document.querySelector('[data-action="open-action-required-modal"]')?.click();
 
     // The document-level modal fallback keeps sibling triggers working.
-    expect(
-      document.getElementById("action-required-modal-message")?.textContent,
-    ).to.equal("Please update the outline before resubmitting.");
-    expect(
-      document
-        .getElementById("action-required-modal")
-        ?.classList.contains("hidden"),
-    ).to.equal(false);
+    expect(document.getElementById("action-required-modal-message")?.textContent).to.equal(
+      "Please update the outline before resubmitting.",
+    );
+    expect(document.getElementById("action-required-modal")?.classList.contains("hidden")).to.equal(false);
   });
 
   it("opens a confirmation dialog for withdraw actions and handles request errors", async () => {
@@ -156,18 +137,14 @@ describe("dashboard user submissions", () => {
     initializeSubmissionsUi();
 
     // Read the rendered DOM state for opening a confirmation dialog for withdraw actions.
-    const button = document.querySelector(
-      '[data-action="withdraw-submission"]',
-    );
+    const button = document.querySelector('[data-action="withdraw-submission"]');
     button.click();
     await waitForMicrotask();
 
     // Verify withdraw request errors keep the confirmation flow visible.
     expect(button.id).to.equal("withdraw-submission-submission-42");
     expect(env.current.swal.calls).to.have.length(1);
-    expect(env.current.swal.calls[0].html).to.include(
-      "Are you sure you want to withdraw this submission?",
-    );
+    expect(env.current.swal.calls[0].html).to.include("Are you sure you want to withdraw this submission?");
     expect(env.current.swal.calls[0].confirmButtonText).to.equal("Withdraw");
     expect(env.current.htmx.triggerCalls).to.deep.equal([
       ["#withdraw-submission-submission-42", "confirmed"],
@@ -184,9 +161,7 @@ describe("dashboard user submissions", () => {
       text: "Unable to withdraw this submission. Please try again later.",
       icon: "error",
     });
-    expect(env.current.scrollToMock.calls).to.deep.equal([
-      { top: 0, behavior: "auto" },
-    ]);
+    expect(env.current.scrollToMock.calls).to.deep.equal([{ top: 0, behavior: "auto" }]);
   });
 
   it("opens a resubmit confirmation dialog and handles successful requests", async () => {
@@ -205,18 +180,14 @@ describe("dashboard user submissions", () => {
     initializeSubmissionsUi();
 
     // Read the rendered DOM state for opening a resubmit confirmation dialog and handles.
-    const button = document.querySelector(
-      '[data-action="resubmit-submission"]',
-    );
+    const button = document.querySelector('[data-action="resubmit-submission"]');
     button.click();
     await waitForMicrotask();
 
     // Verify opens a resubmit confirmation dialog and handles successful requests.
     expect(button.id).to.equal("resubmit-submission-submission-84");
     expect(env.current.swal.calls).to.have.length(1);
-    expect(env.current.swal.calls[0].html).to.include(
-      "Before resubmitting, please make sure",
-    );
+    expect(env.current.swal.calls[0].html).to.include("Before resubmitting, please make sure");
     expect(env.current.swal.calls[0].confirmButtonText).to.equal("Resubmit");
     expect(env.current.htmx.triggerCalls).to.deep.equal([
       ["#resubmit-submission-submission-84", "confirmed"],

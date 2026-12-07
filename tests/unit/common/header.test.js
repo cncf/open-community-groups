@@ -2,11 +2,7 @@ import { expect } from "@open-wc/testing";
 
 import { initUserDropdown } from "/static/js/common/header.js";
 import { PHONE_MEDIA_QUERY } from "/static/js/common/phone-viewport.js";
-import {
-  resetDom,
-  setLocationPath,
-  mockScrollTo,
-} from "/tests/unit/test-utils/dom.js";
+import { resetDom, setLocationPath, mockScrollTo } from "/tests/unit/test-utils/dom.js";
 import {
   createRateLimitedXhr,
   createXhr,
@@ -164,9 +160,7 @@ describe("header", () => {
     expect(dropdown.classList.contains("hidden")).to.equal(false);
 
     // Close the dropdown from an outside click.
-    document
-      .getElementById("outside")
-      .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    document.getElementById("outside").dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(dropdown.classList.contains("hidden")).to.equal(true);
   });
 
@@ -219,9 +213,7 @@ describe("header", () => {
     };
 
     // Escape closes the open dropdown and returns focus to the trigger.
-    document.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-    );
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 
     // The dropdown is hidden and the trigger receives focus.
     expect(dropdown.classList.contains("hidden")).to.equal(true);
@@ -243,16 +235,12 @@ describe("header", () => {
 
     // Clicking a regular dropdown link closes the menu.
     const dropdown = document.getElementById("user-dropdown");
-    document
-      .getElementById("profile-link")
-      .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    document.getElementById("profile-link").dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(dropdown.classList.contains("hidden")).to.equal(true);
 
     // Spinner links keep the menu open while loading continues.
     dropdown.classList.remove("hidden");
-    document
-      .getElementById("loading-link")
-      .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    document.getElementById("loading-link").dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(dropdown.classList.contains("hidden")).to.equal(false);
   });
 
@@ -278,18 +266,14 @@ describe("header", () => {
 
     // The dropdown remains visible while the link is marked busy.
     expect(dropdown.classList.contains("hidden")).to.equal(false);
-    expect(link.classList.contains("header-dropdown-link-pending")).to.equal(
-      true,
-    );
+    expect(link.classList.contains("header-dropdown-link-pending")).to.equal(true);
     expect(link.getAttribute("aria-busy")).to.equal("true");
 
     // Pageshow clears the dropdown link loading state.
     window.dispatchEvent(new Event("pageshow"));
 
     // The dropdown link is no longer marked busy.
-    expect(link.classList.contains("header-dropdown-link-pending")).to.equal(
-      false,
-    );
+    expect(link.classList.contains("header-dropdown-link-pending")).to.equal(false);
     expect(link.hasAttribute("aria-busy")).to.equal(false);
   });
 
@@ -429,9 +413,7 @@ describe("header", () => {
     document.addEventListener("click", (event) => event.preventDefault(), {
       once: true,
     });
-    link.dispatchEvent(
-      new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }),
-    );
+    link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
 
     // Waiting past the delay shows loading for the clicked nav link.
     await new Promise((resolve) => setTimeout(resolve, 140));
@@ -508,21 +490,15 @@ describe("header", () => {
     await new Promise((resolve) => setTimeout(resolve, 140));
 
     // The explore link shows loading for its active request.
-    expect(exploreLink.classList.contains("header-nav-link-pending")).to.equal(
-      true,
-    );
+    expect(exploreLink.classList.contains("header-nav-link-pending")).to.equal(true);
 
     // A second request moves loading from explore to stats.
     dispatchHtmxBeforeRequest(statsLink, { elt: statsLink });
     await new Promise((resolve) => setTimeout(resolve, 140));
 
     // Only the latest nav request remains marked busy.
-    expect(exploreLink.classList.contains("header-nav-link-pending")).to.equal(
-      false,
-    );
-    expect(statsLink.classList.contains("header-nav-link-pending")).to.equal(
-      true,
-    );
+    expect(exploreLink.classList.contains("header-nav-link-pending")).to.equal(false);
+    expect(statsLink.classList.contains("header-nav-link-pending")).to.equal(true);
 
     // Finishing the old request does not clear loading from the latest link.
     dispatchHtmxAfterRequest(exploreLink, { elt: exploreLink });
@@ -532,18 +508,14 @@ describe("header", () => {
     });
 
     // The stats link keeps its loading state while its request is active.
-    expect(statsLink.classList.contains("header-nav-link-pending")).to.equal(
-      true,
-    );
+    expect(statsLink.classList.contains("header-nav-link-pending")).to.equal(true);
     expect(statsLink.getAttribute("aria-busy")).to.equal("true");
 
     // Finishing the latest request clears its loading state.
     dispatchHtmxAfterRequest(statsLink, { elt: statsLink });
 
     // The stats link is no longer marked busy after completion.
-    expect(statsLink.classList.contains("header-nav-link-pending")).to.equal(
-      false,
-    );
+    expect(statsLink.classList.contains("header-nav-link-pending")).to.equal(false);
     expect(statsLink.hasAttribute("aria-busy")).to.equal(false);
   });
 
@@ -603,9 +575,7 @@ describe("header", () => {
     document.addEventListener("click", (event) => event.preventDefault(), {
       once: true,
     });
-    link.dispatchEvent(
-      new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }),
-    );
+    link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
 
     // Waiting past the delay shows loading for the non-boosted link.
     await new Promise((resolve) => setTimeout(resolve, 140));
@@ -819,9 +789,7 @@ describe("header", () => {
       [
         "scrim",
         () =>
-          document
-            .getElementById("user-dropdown")
-            .dispatchEvent(new MouseEvent("click", { bubbles: true })),
+          document.getElementById("user-dropdown").dispatchEvent(new MouseEvent("click", { bubbles: true })),
       ],
       ["outside click", () => document.getElementById("outside").click()],
       [
@@ -1104,7 +1072,9 @@ describe("header", () => {
       media = stubMatchMedia();
       const { dropdown, userButton } = renderSheetFixture();
       const pressKey = (key) =>
-        document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key }));
+        document.activeElement.dispatchEvent(
+          new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key }),
+        );
 
       // ArrowDown on the trigger opens the menu at its first item.
       userButton.focus();

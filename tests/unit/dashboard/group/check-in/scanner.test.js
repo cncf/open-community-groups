@@ -991,9 +991,9 @@ describe("group check-in scanner controls", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     // Verify the scan button opens and starts the scanner.
-    expect(
-      restoredRoot.querySelector("#group-check-in-scanner-modal").classList.contains("hidden"),
-    ).to.equal(false);
+    expect(restoredRoot.querySelector("#group-check-in-scanner-modal").classList.contains("hidden")).to.equal(
+      false,
+    );
     expect(FakeScanner.startCount).to.equal(1);
   });
 

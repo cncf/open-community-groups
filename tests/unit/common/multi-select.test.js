@@ -605,7 +605,9 @@ describe("multi-select", () => {
     expect(document.activeElement).to.equal(input);
 
     // Click the still focused input.
-    input.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerType: "mouse" }));
+    input.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerType: "mouse" }),
+    );
     await element.updateComplete;
 
     // Verify the dropdown opens again.

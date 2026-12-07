@@ -34,7 +34,9 @@ describe("common dom", () => {
     resetDom();
     document.head.querySelectorAll(`script[src="${exampleScriptSrc}"]`).forEach((script) => script.remove());
     document.head
-      .querySelectorAll(`link[rel="stylesheet"][href="${exampleStylesheetHref}"], link[rel="stylesheet"][href^="/static/css/styles"]`)
+      .querySelectorAll(
+        `link[rel="stylesheet"][href="${exampleStylesheetHref}"], link[rel="stylesheet"][href^="/static/css/styles"]`,
+      )
       .forEach((link) => link.remove());
   });
 
@@ -42,7 +44,9 @@ describe("common dom", () => {
     resetDom();
     document.head.querySelectorAll(`script[src="${exampleScriptSrc}"]`).forEach((script) => script.remove());
     document.head
-      .querySelectorAll(`link[rel="stylesheet"][href="${exampleStylesheetHref}"], link[rel="stylesheet"][href^="/static/css/styles"]`)
+      .querySelectorAll(
+        `link[rel="stylesheet"][href="${exampleStylesheetHref}"], link[rel="stylesheet"][href^="/static/css/styles"]`,
+      )
       .forEach((link) => link.remove());
   });
 

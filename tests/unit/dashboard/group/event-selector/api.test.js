@@ -1,8 +1,6 @@
 import { expect } from "@open-wc/testing";
 
-import {
-  requestEventSelectorEvents,
-} from "/static/js/dashboard/group/event-selector/api.js";
+import { requestEventSelectorEvents } from "/static/js/dashboard/group/event-selector/api.js";
 
 const mockEventSearchFetch = (response) => {
   const calls = [];

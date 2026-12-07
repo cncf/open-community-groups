@@ -14,8 +14,7 @@ const IPHONE_USER_AGENT =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
 
 const APPLE_COORDINATES_URL = "https://maps.apple.com/directions?destination=40.7128,-74.006";
-const GOOGLE_COORDINATES_URL =
-  "https://www.google.com/maps/dir/?api=1&destination=40.7128%2C-74.006";
+const GOOGLE_COORDINATES_URL = "https://www.google.com/maps/dir/?api=1&destination=40.7128%2C-74.006";
 
 const originalAddEventListener = document.addEventListener;
 
@@ -45,9 +44,7 @@ describe("directions link", () => {
       return originalAddEventListener.call(this, type, ...rest);
     };
 
-    ({ buildAppleMapsUrl, initializeDirectionsLinks } = await import(
-      "/static/js/event/directions-link.js"
-    ));
+    ({ buildAppleMapsUrl, initializeDirectionsLinks } = await import("/static/js/event/directions-link.js"));
     document.addEventListener = originalAddEventListener;
 
     expect(loadTimeListeners).to.deep.equal([]);
@@ -162,10 +159,7 @@ describe("directions link", () => {
 
     expect(media.calls.length).to.equal(1);
     expect(media.listeners(PHONE_MEDIA_QUERY).size).to.equal(1);
-    expect(documentListeners.map(([type]) => type)).to.deep.equal([
-      "htmx:load",
-      "htmx:historyRestore",
-    ]);
+    expect(documentListeners.map(([type]) => type)).to.deep.equal(["htmx:load", "htmx:historyRestore"]);
   });
 
   for (const [name, userAgent] of [

@@ -4,10 +4,7 @@ import {
   initializeGroupAnalyticsFromPage,
   initAnalyticsCharts,
 } from "/static/js/dashboard/group/analytics.js";
-import {
-  THEME_CHANGE_EVENT,
-  THEME_STORAGE_KEY,
-} from "/static/js/common/theme.js";
+import { THEME_CHANGE_EVENT, THEME_STORAGE_KEY } from "/static/js/common/theme.js";
 import { waitForFrameThenTask } from "/tests/unit/test-utils/async.js";
 import { resetDom } from "/tests/unit/test-utils/dom.js";
 
@@ -76,14 +73,8 @@ describe("dashboard group analytics", () => {
         };
       },
     };
-    document.documentElement.style.setProperty(
-      "--color-primary-500",
-      "#0f766e",
-    );
-    document.documentElement.style.setProperty(
-      "--color-primary-700",
-      "#115e59",
-    );
+    document.documentElement.style.setProperty("--color-primary-500", "#0f766e");
+    document.documentElement.style.setProperty("--color-primary-700", "#115e59");
 
     // Run the behavior under test.
     [
@@ -125,30 +116,20 @@ describe("dashboard group analytics", () => {
 
     // Verify initializes the expected group analytics charts.
     expect(setOptionCalls).to.have.length(14);
-    expect(setOptionCalls.map((call) => call.id)).to.include(
-      "members-running-chart",
-    );
-    expect(setOptionCalls.map((call) => call.id)).to.include(
-      "total-views-monthly-chart",
-    );
-    expect(setOptionCalls.map((call) => call.id)).to.include(
-      "event-views-daily-chart",
+    expect(setOptionCalls.map((call) => call.id)).to.include("members-running-chart");
+    expect(setOptionCalls.map((call) => call.id)).to.include("total-views-monthly-chart");
+    expect(setOptionCalls.map((call) => call.id)).to.include("event-views-daily-chart");
+    expect(setOptionCalls.find((call) => call.id === "events-monthly-chart").option.title.text).to.equal(
+      "Events per Month",
     );
     expect(
-      setOptionCalls.find((call) => call.id === "events-monthly-chart").option
-        .title.text,
-    ).to.equal("Events per Month");
-    expect(
-      setOptionCalls.find((call) => call.id === "cohosted-events-monthly-chart")
-        .option.title.text,
+      setOptionCalls.find((call) => call.id === "cohosted-events-monthly-chart").option.title.text,
     ).to.equal("Co-hosted events per Month");
+    expect(setOptionCalls.find((call) => call.id === "attendees-monthly-chart").option.title.text).to.equal(
+      "Attendees per Month",
+    );
     expect(
-      setOptionCalls.find((call) => call.id === "attendees-monthly-chart")
-        .option.title.text,
-    ).to.equal("Attendees per Month");
-    expect(
-      setOptionCalls.find((call) => call.id === "total-views-monthly-chart")
-        .option.title.subtext,
+      setOptionCalls.find((call) => call.id === "total-views-monthly-chart").option.title.subtext,
     ).to.equal("Group and event views grouped by month");
   });
 
@@ -166,9 +147,7 @@ describe("dashboard group analytics", () => {
 
     // Verify the page payload renders the expected charts once.
     expect(setOptionCalls).to.have.length(14);
-    expect(setOptionCalls.map((call) => call.id)).to.include(
-      "members-running-chart",
-    );
+    expect(setOptionCalls.map((call) => call.id)).to.include("members-running-chart");
   });
 
   it("initializes charts when analytics content is swapped by htmx", async () => {
@@ -235,14 +214,8 @@ describe("dashboard group analytics", () => {
     expect(charts).to.have.length(14);
 
     // Switch to a dark palette and announce the dark theme.
-    document.documentElement.style.setProperty(
-      "--color-primary-500",
-      "#a855f7",
-    );
-    document.documentElement.style.setProperty(
-      "--color-primary-700",
-      "#7e22ce",
-    );
+    document.documentElement.style.setProperty("--color-primary-500", "#a855f7");
+    document.documentElement.style.setProperty("--color-primary-700", "#7e22ce");
     localStorage.setItem(THEME_STORAGE_KEY, "dark");
     document.dispatchEvent(new CustomEvent(THEME_CHANGE_EVENT));
     await waitForFrameThenTask();
@@ -252,9 +225,7 @@ describe("dashboard group analytics", () => {
     expect(charts).to.have.length(28);
     expect(charts.slice(0, 14).every((chart) => chart.disposed)).to.equal(true);
     expect(liveCharts).to.have.length(14);
-    expect(new Set(liveCharts.map((chart) => chart.element.id)).size).to.equal(
-      14,
-    );
+    expect(new Set(liveCharts.map((chart) => chart.element.id)).size).to.equal(14);
 
     // Assert the new charts use the dark theme and only the new palette.
     liveCharts.forEach((chart) => {

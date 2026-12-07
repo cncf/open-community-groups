@@ -47,6 +47,10 @@ db_server_host_opt := if db_host =~ '^/' { "-k " + db_host } else { "-h " + db_h
 server_config := env("OCG_SERVER_CONFIG", config_dir / "server.yml")
 source_dir := justfile_directory()
 
+# Prettier version CI checks formatting with; keep in sync with .github/workflows/ci.yml.
+
+prettier_version := "3.10.2"
+
 # E2E contract: exported so tern (templated config), psql and Playwright share one target.
 
 export OCG_E2E_BASE_URL := env("OCG_E2E_BASE_URL", "http://127.0.0.1:9001")
@@ -80,6 +84,11 @@ e2e-pg command *args:
 [private]
 e2e-db-guard:
     @case "{{ OCG_E2E_DB_NAME }}" in *_e2e) ;; *) echo "error: OCG_E2E_DB_NAME must end in _e2e (got '{{ OCG_E2E_DB_NAME }}')" >&2; exit 1 ;; esac
+
+# Helper that warns when the local Prettier is not the version CI checks formatting with.
+[private]
+prettier-version-check:
+    @installed=$(prettier --version) && if [ "$installed" != "{{ prettier_version }}" ]; then echo "warning: prettier $installed found, but CI checks formatting with {{ prettier_version }}; the results may differ" >&2; fi
 
 # Common
 
@@ -354,8 +363,8 @@ server-watch:
 # Frontend
 
 # Format and lint frontend code.
-frontend-fmt-and-lint:
-    prettier --config ocg-server/static/js/.prettierrc.yaml --write "ocg-server/static/js/**/*.js" "ocg-server/templates/**/*.js" "tests/theme-lint/**/*.mjs" "tests/e2e/**/*.js"
+frontend-fmt-and-lint: prettier-version-check
+    prettier --config ocg-server/static/js/.prettierrc.yaml --write "ocg-server/static/js/**/*.js" "ocg-server/templates/**/*.js" "tests/theme-lint/**/*.mjs" "tests/e2e/**/*.js" "tests/unit/**/*.js" "tests/unit/**/*.mjs"
     oxlint -c .oxlintrc.json --deny-warnings ocg-server/static/js ocg-server/templates tests/theme-lint tests/e2e tests/unit
     djlint --check --configuration ocg-server/templates/.djlintrc ocg-server/templates
     node tests/e2e/scripts/check-locators.js

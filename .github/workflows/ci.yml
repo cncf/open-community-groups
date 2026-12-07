@@ -147,8 +147,9 @@ jobs:
         uses: creyD/prettier_action@8c18391fdc98ed0d884c6345f03975edac71b8f0 # v4.6
         with:
           dry: true
-          prettier_version: 3.9.4
-          prettier_options: --check ocg-server/static/js/**/*.js ocg-server/templates/**/*.js tests/theme-lint/**/*.mjs tests/e2e/**/*.js --config ocg-server/static/js/.prettierrc.yaml
+          # Keep in sync with prettier_version in the justfile.
+          prettier_version: 3.10.2
+          prettier_options: --check ocg-server/static/js/**/*.js ocg-server/templates/**/*.js tests/theme-lint/**/*.mjs tests/e2e/**/*.js tests/unit/**/*.js tests/unit/**/*.mjs --config ocg-server/static/js/.prettierrc.yaml
       - name: Install oxlint
         uses: ./.github/actions/install-oxlint
       - name: Run oxlint

@@ -18,9 +18,7 @@ describe("dashboard group settings page", () => {
 
     return {
       account: document.getElementById("payment_recipient_recipient_id"),
-      legalName: document.getElementById(
-        "payment_recipient_seller_display_name",
-      ),
+      legalName: document.getElementById("payment_recipient_seller_display_name"),
     };
   };
 
@@ -37,9 +35,7 @@ describe("dashboard group settings page", () => {
     `;
 
     return {
-      legalName: document.getElementById(
-        "external_payments_seller_display_name",
-      ),
+      legalName: document.getElementById("external_payments_seller_display_name"),
       toggle: document.getElementById("external_payments_enabled"),
     };
   };

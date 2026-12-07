@@ -61,30 +61,18 @@ describe("dashboard audit logs", () => {
 
     // Verify active filters are reflected on the filter button.
     expect(
-      document
-        .getElementById("audit-log-filters-active-indicator")
-        .classList.contains("hidden"),
+      document.getElementById("audit-log-filters-active-indicator").classList.contains("hidden"),
     ).to.equal(false);
-    expect(
-      document
-        .getElementById("open-audit-log-filters-modal")
-        .getAttribute("aria-pressed"),
-    ).to.equal("true");
+    expect(document.getElementById("open-audit-log-filters-modal").getAttribute("aria-pressed")).to.equal(
+      "true",
+    );
 
     // Open and close the modal to verify one click produces one toggle.
     document.getElementById("open-audit-log-filters-modal").click();
-    expect(
-      document
-        .getElementById("audit-log-filters-modal")
-        .classList.contains("hidden"),
-    ).to.equal(false);
+    expect(document.getElementById("audit-log-filters-modal").classList.contains("hidden")).to.equal(false);
 
     document.getElementById("close-audit-log-filters-modal").click();
-    expect(
-      document
-        .getElementById("audit-log-filters-modal")
-        .classList.contains("hidden"),
-    ).to.equal(true);
+    expect(document.getElementById("audit-log-filters-modal").classList.contains("hidden")).to.equal(true);
   });
 
   it("toggles details popovers from the document handlers", () => {
@@ -121,9 +109,7 @@ describe("dashboard audit logs", () => {
     triggers[1].click();
 
     // Keep the visual and accessible states synchronized.
-    expect(groups[0].getAttribute("data-audit-log-hover-disabled")).to.equal(
-      "true",
-    );
+    expect(groups[0].getAttribute("data-audit-log-hover-disabled")).to.equal("true");
     expect(triggers[0].getAttribute("aria-expanded")).to.equal("false");
     expect(firstCard.classList.contains("hidden")).to.equal(true);
     expect(triggers[1].getAttribute("aria-expanded")).to.equal("true");
@@ -260,13 +246,9 @@ describe("dashboard audit logs", () => {
     dispatchHtmxLoad(document.body);
 
     // Verify the swapped content is bound without calling the initializer directly.
-    expect(document.getElementById("audit-log-filters-modal").dataset.bound).to.equal(
-      "true",
-    );
+    expect(document.getElementById("audit-log-filters-modal").dataset.bound).to.equal("true");
     expect(
-      document
-        .querySelector("[data-audit-log-details-group]")
-        .getAttribute("data-audit-log-hover-bound"),
+      document.querySelector("[data-audit-log-details-group]").getAttribute("data-audit-log-hover-bound"),
     ).to.equal("true");
   });
 });

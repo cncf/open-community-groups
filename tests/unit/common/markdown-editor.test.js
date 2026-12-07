@@ -2,10 +2,7 @@ import { expect } from "@open-wc/testing";
 
 import "/static/js/common/markdown-editor.js";
 import { waitForMicrotask } from "/tests/unit/test-utils/async.js";
-import {
-  mountLitComponent,
-  useMountedElementsCleanup,
-} from "/tests/unit/test-utils/lit.js";
+import { mountLitComponent, useMountedElementsCleanup } from "/tests/unit/test-utils/lit.js";
 
 describe("markdown-editor", () => {
   const originalEasyMde = globalThis.EasyMDE;
@@ -100,9 +97,7 @@ describe("markdown-editor", () => {
 
     // The EasyMDE editor receives the provided content and textarea element.
     expect(latestEditor.options.initialValue).to.equal("# Hello");
-    expect(latestEditor.options.element).to.equal(
-      element.querySelector("textarea"),
-    );
+    expect(latestEditor.options.element).to.equal(element.querySelector("textarea"));
     expect(element.querySelector("textarea").style.display).to.equal("block");
   });
 
@@ -217,9 +212,7 @@ describe("markdown-editor", () => {
     const link = document.head.querySelector(
       'link[rel="stylesheet"][href="/static/vendor/css/easymde.v2.21.0.min.css"]',
     );
-    const script = document.head.querySelector(
-      'script[src="/static/vendor/js/easymde.v2.21.0.min.js"]',
-    );
+    const script = document.head.querySelector('script[src="/static/vendor/js/easymde.v2.21.0.min.js"]');
     expect(link).not.to.equal(null);
     expect(link.nextElementSibling).to.equal(appStylesheet);
     expect(script).not.to.equal(null);
@@ -262,9 +255,7 @@ describe("markdown-editor", () => {
     const link = document.head.querySelector(
       'link[rel="stylesheet"][href="/static/vendor/css/easymde.v2.21.0.min.css"]',
     );
-    const script = document.head.querySelector(
-      'script[src="/static/vendor/js/easymde.v2.21.0.min.js"]',
-    );
+    const script = document.head.querySelector('script[src="/static/vendor/js/easymde.v2.21.0.min.js"]');
     element.remove();
 
     // Complete loading after removal and verify EasyMDE is not instantiated while detached.
@@ -298,9 +289,7 @@ describe("markdown-editor", () => {
     const link = document.head.querySelector(
       'link[rel="stylesheet"][href="/static/vendor/css/easymde.v2.21.0.min.css"]',
     );
-    const script = document.head.querySelector(
-      'script[src="/static/vendor/js/easymde.v2.21.0.min.js"]',
-    );
+    const script = document.head.querySelector('script[src="/static/vendor/js/easymde.v2.21.0.min.js"]');
     globalThis.EasyMDE = MockEasyMde;
     link.onload();
     script.onload();
@@ -336,9 +325,7 @@ describe("markdown-editor", () => {
       const link = document.head.querySelector(
         'link[rel="stylesheet"][href="/static/vendor/css/easymde.v2.21.0.min.css"]',
       );
-      const script = document.head.querySelector(
-        'script[src="/static/vendor/js/easymde.v2.21.0.min.js"]',
-      );
+      const script = document.head.querySelector('script[src="/static/vendor/js/easymde.v2.21.0.min.js"]');
       link.onerror();
       script.onerror();
       await waitForMicrotask();

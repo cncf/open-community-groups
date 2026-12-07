@@ -71,8 +71,7 @@ const signedOutEvent = { detail: { xhr: { responseText: "", status: 401 } } };
 
 const failedCheckEvent = { detail: { xhr: { responseText: "", status: 0 } } };
 
-const getReason = (container) =>
-  container.querySelector('[data-attendance-role="bar-reason"]').textContent;
+const getReason = (container) => container.querySelector('[data-attendance-role="bar-reason"]').textContent;
 
 describe("attendance status renderer", () => {
   let media;

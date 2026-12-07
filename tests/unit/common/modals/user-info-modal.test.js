@@ -116,7 +116,8 @@ describe("user-info-modal", () => {
         username: "grace",
         websiteUrl: "https://example.com",
       });
-      const link = element.querySelector('a[aria-label="Website"]') ?? element.querySelector(".btn-secondary-anchor");
+      const link =
+        element.querySelector('a[aria-label="Website"]') ?? element.querySelector(".btn-secondary-anchor");
       expect(link?.classList.contains("phone:size-11")).to.equal(true);
     });
 
@@ -142,8 +143,15 @@ describe("user-info-modal", () => {
       };
 
       // A bio is followed by the link.
-      await openProfile(element, { bio: "Wrote the first program.", name: "Ada Lovelace", provider, username: "ada" });
-      expect(getPhoneLink().parentElement.previousElementSibling?.textContent).to.include("Wrote the first program.");
+      await openProfile(element, {
+        bio: "Wrote the first program.",
+        name: "Ada Lovelace",
+        provider,
+        username: "ada",
+      });
+      expect(getPhoneLink().parentElement.previousElementSibling?.textContent).to.include(
+        "Wrote the first program.",
+      );
 
       // Without a bio the link takes its place, above the social links.
       await openProfile(element, {
@@ -184,8 +192,7 @@ describe("user-info-modal", () => {
 
     it("keeps one watcher across badge updates and rebinds after a second open", async () => {
       useSheetFixture(true);
-      window.fetch = async () =>
-        new Response("[]", { headers: { "Content-Type": "application/json" } });
+      window.fetch = async () => new Response("[]", { headers: { "Content-Type": "application/json" } });
       const element = await mountLitComponent("user-info-modal");
 
       // The badge load re-renders the open sheet.
@@ -225,7 +232,11 @@ describe("user-info-modal", () => {
     });
 
     describe("focus", () => {
-      const LF_PROFILE = { name: "Grace Hopper", provider: { linuxfoundation: { username: "grace" } }, username: "grace" };
+      const LF_PROFILE = {
+        name: "Grace Hopper",
+        provider: { linuxfoundation: { username: "grace" } },
+        username: "grace",
+      };
 
       /**
        * Opens the profile from a host element that renders the real control, as a chip does.

@@ -60,11 +60,7 @@ describe("event selector utils", () => {
     ];
 
     // The helper keeps the first event for each id.
-    expect(uniqueEventsById(events).map((event) => event.name)).to.deep.equal([
-      "First",
-      "No id",
-      "Second",
-    ]);
+    expect(uniqueEventsById(events).map((event) => event.name)).to.deep.equal(["First", "No id", "Second"]);
   });
 
   it("finds the selected event from selected state or results", () => {

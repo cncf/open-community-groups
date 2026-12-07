@@ -2,11 +2,7 @@ import { expect } from "@open-wc/testing";
 
 import { THEME_CHANGE_EVENT, THEME_STORAGE_KEY } from "/static/js/common/theme.js";
 import { Map as ExploreMap } from "/static/js/community/explore/map.js";
-import {
-  createDeferred,
-  waitForAnimationFrames,
-  waitForMicrotask,
-} from "/tests/unit/test-utils/async.js";
+import { createDeferred, waitForAnimationFrames, waitForMicrotask } from "/tests/unit/test-utils/async.js";
 import { resetDom } from "/tests/unit/test-utils/dom.js";
 import { mockSwal } from "/tests/unit/test-utils/globals.js";
 import { mockMapLibre } from "/tests/unit/test-utils/maps.js";
@@ -37,8 +33,7 @@ const EVENT = {
   name: "Open Source Day",
   slug: "open-source-day",
 };
-const RESULTS_ERROR_MESSAGE =
-  "Something went wrong loading results. Please try again later.";
+const RESULTS_ERROR_MESSAGE = "Something went wrong loading results. Please try again later.";
 const BRIGHT_STYLE_URL = "https://tiles.openfreemap.org/styles/bright";
 const DARK_STYLE_URL = "https://tiles.openfreemap.org/styles/fiord";
 const LOCATIONS_SOURCE_ID = "explore-locations";
@@ -104,19 +99,12 @@ describe("community explore map", () => {
     ExploreMap._instance = null;
     HTMLAnchorElement.prototype.click = originalAnchorClick;
     globalThis.htmx = originalHtmx;
-    document.head
-      .querySelector('script[src*="maplibre-gl.v5.24.0.min.js"]')
-      ?.remove();
-    document.head
-      .querySelector('link[href*="maplibre-gl.v5.24.0.min.css"]')
-      ?.remove();
+    document.head.querySelector('script[src*="maplibre-gl.v5.24.0.min.js"]')?.remove();
+    document.head.querySelector('link[href*="maplibre-gl.v5.24.0.min.css"]')?.remove();
     resetDom();
   });
 
-  const initializeMap = async (
-    entity = "groups",
-    data = { groups: [GROUP] },
-  ) => {
+  const initializeMap = async (entity = "groups", data = { groups: [GROUP] }) => {
     const controller = new ExploreMap(entity, data);
     await waitForMicrotask();
     await controller.setupPromise;
@@ -139,9 +127,7 @@ describe("community explore map", () => {
   // Stores a color theme choice and announces it, as theme.js does after a switch.
   const switchTheme = async (theme) => {
     localStorage.setItem(THEME_STORAGE_KEY, theme);
-    document.dispatchEvent(
-      new CustomEvent(THEME_CHANGE_EVENT, { detail: { theme } }),
-    );
+    document.dispatchEvent(new CustomEvent(THEME_CHANGE_EVENT, { detail: { theme } }));
     await waitForAnimationFrames(2);
   };
 
@@ -158,12 +144,8 @@ describe("community explore map", () => {
     // Resolve the requested vendor script and stylesheet before initializing the map.
     delete globalThis.maplibregl;
     const controller = new ExploreMap("groups", { groups: [] });
-    const link = document.head.querySelector(
-      'link[rel="stylesheet"][href*="maplibre-gl.v5.24.0.min.css"]',
-    );
-    const script = document.head.querySelector(
-      'script[src*="maplibre-gl.v5.24.0.min.js"]',
-    );
+    const link = document.head.querySelector('link[rel="stylesheet"][href*="maplibre-gl.v5.24.0.min.css"]');
+    const script = document.head.querySelector('script[src*="maplibre-gl.v5.24.0.min.js"]');
     expect(link).not.to.equal(null);
     expect(script).not.to.equal(null);
     globalThis.maplibregl = mapLibre.api;
@@ -177,17 +159,12 @@ describe("community explore map", () => {
     map.emit("load").emit("render");
     expect(map.options.style).to.equal(BRIGHT_STYLE_URL);
     expect(map.options.minZoom).to.equal(2);
-    expect(map.controls.map((control) => control.position)).to.deep.equal([
-      "top-right",
-      "top-right",
-    ]);
+    expect(map.controls.map((control) => control.position)).to.deep.equal(["top-right", "top-right"]);
     expect(map.getSource("explore-locations").cluster).to.equal(true);
     expect(map.getSource("explore-locations").maxzoom).to.be.greaterThan(
       map.getSource("explore-locations").clusterMaxZoom,
     );
-    expect(
-      document.getElementById("main-loading-map").classList.contains("hidden"),
-    ).to.equal(true);
+    expect(document.getElementById("main-loading-map").classList.contains("hidden")).to.equal(true);
   });
 
   it("loads the dark basemap under the dark color theme", async () => {
@@ -210,9 +187,7 @@ describe("community explore map", () => {
     await switchTheme("dark");
 
     // Verify the style swap carried the clustered source with its data and its layer.
-    expect(map.setStyleCalls.map(({ url }) => url)).to.deep.equal([
-      DARK_STYLE_URL,
-    ]);
+    expect(map.setStyleCalls.map(({ url }) => url)).to.deep.equal([DARK_STYLE_URL]);
     const nextSource = map.getSource(LOCATIONS_SOURCE_ID);
     expect(nextSource).to.include({
       cluster: true,
@@ -221,13 +196,9 @@ describe("community explore map", () => {
       maxzoom: source.maxzoom,
       type: "geojson",
     });
-    expect(nextSource.clusterProperties).to.deep.equal(
-      source.clusterProperties,
-    );
+    expect(nextSource.clusterProperties).to.deep.equal(source.clusterProperties);
     expect(nextSource.data.features).to.deep.equal(features);
-    expect(
-      map.layers.filter((layer) => layer.id === LOCATIONS_SOURCE_ID),
-    ).to.deep.equal([
+    expect(map.layers.filter((layer) => layer.id === LOCATIONS_SOURCE_ID)).to.deep.equal([
       {
         id: LOCATIONS_SOURCE_ID,
         paint: { "circle-opacity": 0, "circle-radius": 1 },
@@ -238,19 +209,12 @@ describe("community explore map", () => {
 
     // Verify the next render keeps the same pins.
     map.emit("render");
-    expect([...document.querySelectorAll(".maplibregl-marker")]).to.deep.equal(
-      pins,
-    );
+    expect([...document.querySelectorAll(".maplibregl-marker")]).to.deep.equal(pins);
 
     // Switch back to light and verify the source survives again.
     await switchTheme("light");
-    expect(map.setStyleCalls.map(({ url }) => url)).to.deep.equal([
-      DARK_STYLE_URL,
-      BRIGHT_STYLE_URL,
-    ]);
-    expect(map.getSource(LOCATIONS_SOURCE_ID).data.features).to.deep.equal(
-      features,
-    );
+    expect(map.setStyleCalls.map(({ url }) => url)).to.deep.equal([DARK_STYLE_URL, BRIGHT_STYLE_URL]);
+    expect(map.getSource(LOCATIONS_SOURCE_ID).data.features).to.deep.equal(features);
   });
 
   it("adds the locations source once when the color theme switches before the map loads", async () => {
@@ -260,17 +224,13 @@ describe("community explore map", () => {
     await controller.setupPromise;
     const map = mapLibre.maps.at(-1);
     await switchTheme("dark");
-    expect(map.setStyleCalls.map(({ url }) => url)).to.deep.equal([
-      DARK_STYLE_URL,
-    ]);
+    expect(map.setStyleCalls.map(({ url }) => url)).to.deep.equal([DARK_STYLE_URL]);
     expect(map.getSource(LOCATIONS_SOURCE_ID)).not.to.exist;
 
     // Load the map and verify the load handler adds the source and layer once.
     map.emit("load").emit("render");
     expect(Object.keys(map.sources)).to.deep.equal([LOCATIONS_SOURCE_ID]);
-    expect(
-      map.layers.filter((layer) => layer.id === LOCATIONS_SOURCE_ID),
-    ).to.have.length(1);
+    expect(map.layers.filter((layer) => layer.id === LOCATIONS_SOURCE_ID)).to.have.length(1);
     expect(document.querySelector(".marker-malaga-js")).not.to.equal(null);
   });
 
@@ -280,10 +240,7 @@ describe("community explore map", () => {
 
     // Verify the pin follows the color theme through its foreground roles.
     const pin = document.querySelector(".marker-malaga-js > .svg-icon");
-    expect([...pin.classList]).to.include.members([
-      "bg-primary-fg",
-      "hover:bg-primary-fg-deep",
-    ]);
+    expect([...pin.classList]).to.include.members(["bg-primary-fg", "hover:bg-primary-fg-deep"]);
     expect(pin.className).not.to.match(/primary-(500|900)/);
   });
 
@@ -334,9 +291,7 @@ describe("community explore map", () => {
     });
 
     // Verify only present, finite, in-range locations are drawn.
-    expect(
-      source.data.features.map((feature) => feature.geometry.coordinates),
-    ).to.deep.equal([
+    expect(source.data.features.map((feature) => feature.geometry.coordinates)).to.deep.equal([
       [-4.4214, 36.7213],
       [-4.4214, 0],
       [0, 51.4779],
@@ -356,9 +311,7 @@ describe("community explore map", () => {
     const pin = document.querySelector(".marker-malaga-js");
     expect(pin.getAttribute("role")).to.equal("link");
     expect(pin.getAttribute("aria-label")).to.equal("Málaga JavaScript");
-    pin.dispatchEvent(
-      new MouseEvent("click", { bubbles: true, cancelable: true }),
-    );
+    pin.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     expect(clickedUrls).to.deep.equal(["/spain/group/malaga-javascript"]);
   });
 
@@ -381,12 +334,8 @@ describe("community explore map", () => {
     expect(map.fitBoundsCalls).to.deep.equal([]);
     document
       .querySelector(".marker-open-source-day")
-      .dispatchEvent(
-        new MouseEvent("click", { bubbles: true, cancelable: true }),
-      );
-    expect(clickedUrls).to.deep.equal([
-      "/spain/group/malaga-javascript/event/open-source-day",
-    ]);
+      .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(clickedUrls).to.deep.equal(["/spain/group/malaga-javascript/event/open-source-day"]);
   });
 
   it("uses public map bounds and preserves the eastern world edge in requests", async () => {
@@ -403,9 +352,7 @@ describe("community explore map", () => {
       await controller.fetchLocationData(abortController.signal);
       const url = new URL(fetchMock.calls[0][0], window.location.origin);
       expect(url.pathname).to.equal("/explore/groups/search");
-      expect(fetchMock.calls[0][1].headers.get("Accept")).to.equal(
-        "application/json",
-      );
+      expect(fetchMock.calls[0][1].headers.get("Accept")).to.equal("application/json");
       expect(fetchMock.calls[0][1].signal).to.equal(abortController.signal);
       expect(url.searchParams.get("bbox_sw_lat")).to.equal("-90");
       expect(url.searchParams.get("bbox_sw_lon")).to.equal("-180");
@@ -421,11 +368,7 @@ describe("community explore map", () => {
     // Start from a URL carrying list view pagination.
     const { controller } = await initializeMap();
     const originalUrl = window.location.href;
-    window.history.replaceState(
-      null,
-      "",
-      "?entity=groups&view_mode=list&offset=20",
-    );
+    window.history.replaceState(null, "", "?entity=groups&view_mode=list&offset=20");
     const fetchMock = mockFetch({
       response: { ok: true, json: async () => ({ groups: [] }) },
     });
@@ -469,9 +412,7 @@ describe("community explore map", () => {
     cluster.click();
     cluster.click();
     await waitForMicrotask();
-    expect(map.easeToCalls).to.deep.equal([
-      { center: [-4.42, 36.72], zoom: 12 },
-    ]);
+    expect(map.easeToCalls).to.deep.equal([{ center: [-4.42, 36.72], zoom: 12 }]);
     expect(cluster.disabled).to.equal(false);
 
     // Keep keyboard focus within the map after the cluster separates.
@@ -511,9 +452,7 @@ describe("community explore map", () => {
     map.emit("render");
     document.querySelector(".map-cluster").click();
     await waitForMicrotask();
-    expect(map.easeToCalls).to.deep.equal([
-      { center: [-4.4214, 36.7213], zoom: 19 },
-    ]);
+    expect(map.easeToCalls).to.deep.equal([{ center: [-4.4214, 36.7213], zoom: 19 }]);
     expect(document.querySelector(".maplibregl-popup")).to.equal(null);
 
     // Open the list from its focused cluster trigger.
@@ -523,25 +462,17 @@ describe("community explore map", () => {
     await waitForMicrotask();
 
     const links = [...document.querySelectorAll(".maplibregl-popup a")];
-    expect(links.map((link) => link.textContent)).to.deep.equal([
-      "Málaga JavaScript",
-      "Málaga Web",
-    ]);
+    expect(links.map((link) => link.textContent)).to.deep.equal(["Málaga JavaScript", "Málaga Web"]);
     expect(links.map((link) => link.getAttribute("href"))).to.deep.equal([
       "/spain/group/malaga-javascript",
       "/spain/group/malaga-web",
     ]);
-    expect(links.map((link) => link.title)).to.deep.equal([
-      "Málaga JavaScript",
-      "Málaga Web",
-    ]);
+    expect(links.map((link) => link.title)).to.deep.equal(["Málaga JavaScript", "Málaga Web"]);
     expect(map.easeToCalls).to.have.length(1);
     expect(document.activeElement).to.equal(links[0]);
 
     // Dismiss with Escape and return focus to the cluster.
-    links[0].dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-    );
+    links[0].dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(document.querySelector(".maplibregl-popup")).to.equal(null);
     expect(controller.clusterPopup).to.equal(null);
     expect(document.activeElement).to.equal(cluster);
@@ -554,9 +485,7 @@ describe("community explore map", () => {
     expect(popup.textContent).to.include("2 groups at this location");
     const closeButton = popup.querySelector("button");
     expect(closeButton.textContent).to.equal("Close");
-    expect(
-      closeButton.classList.contains("focus-visible:outline-primary-edge"),
-    ).to.equal(true);
+    expect(closeButton.classList.contains("focus-visible:outline-primary-edge")).to.equal(true);
     closeButton.focus();
     closeButton.click();
     expect(document.querySelector(".maplibregl-popup")).to.equal(null);
@@ -608,9 +537,7 @@ describe("community explore map", () => {
     expect(document.activeElement).to.equal(pin);
 
     // Dismiss the description without moving focus away from its pin.
-    pin.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-    );
+    pin.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(document.querySelector(".explore-map-tooltip")).to.equal(null);
     expect(pin.hasAttribute("aria-describedby")).to.equal(false);
     expect(document.activeElement).to.equal(pin);
@@ -625,9 +552,7 @@ describe("community explore map", () => {
 
     // Hovering the pin requests the map card of the event.
     pin.dispatchEvent(new MouseEvent("mouseenter"));
-    expect(fetchMock.calls.map(([url]) => url)).to.deep.equal([
-      "/explore/events/event-1/card?view_mode=map",
-    ]);
+    expect(fetchMock.calls.map(([url]) => url)).to.deep.equal(["/explore/events/event-1/card?view_mode=map"]);
     await waitForMicrotask();
     windowTimers.advance(300);
 
@@ -635,9 +560,7 @@ describe("community explore map", () => {
     const tooltip = document.querySelector(".explore-map-tooltip");
     expect(tooltip.getAttribute("aria-busy")).to.equal("false");
     expect(tooltip.textContent).to.include("Open Source Day");
-    expect(tooltip.textContent).to.include(
-      "Details are not available right now.",
-    );
+    expect(tooltip.textContent).to.include("Details are not available right now.");
     expect(swal.calls).to.have.length(0);
 
     // Hovering the tooltip keeps it open after the pointer leaves the pin.
@@ -647,14 +570,8 @@ describe("community explore map", () => {
     expect(document.querySelector(".explore-map-tooltip")).to.equal(tooltip);
 
     // Clicking the tooltip follows the pin link.
-    tooltip
-      .querySelector("p")
-      .dispatchEvent(
-        new MouseEvent("click", { bubbles: true, cancelable: true }),
-      );
-    expect(clickedUrls).to.deep.equal([
-      "/spain/group/malaga-javascript/event/open-source-day",
-    ]);
+    tooltip.querySelector("p").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(clickedUrls).to.deep.equal(["/spain/group/malaga-javascript/event/open-source-day"]);
 
     // Leaving the tooltip closes it after the grace delay.
     tooltip.dispatchEvent(new MouseEvent("mouseleave"));
@@ -690,9 +607,7 @@ describe("community explore map", () => {
 
     // Escape from the focused pin closes the hovered card and keeps focus.
     expect(document.activeElement).to.equal(focusedPin);
-    focusedPin.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-    );
+    focusedPin.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(document.activeElement).to.equal(focusedPin);
     expect(document.querySelector(".explore-map-tooltip")).to.equal(null);
     expect(hoveredPin.hasAttribute("aria-describedby")).to.equal(false);
@@ -705,22 +620,16 @@ describe("community explore map", () => {
     });
     windowTimers = mockWindowTimers();
     fetchMock.setImpl(() => new Promise(() => {}));
-    document
-      .querySelector(".marker-malaga-js")
-      .dispatchEvent(new MouseEvent("mouseenter"));
+    document.querySelector(".marker-malaga-js").dispatchEvent(new MouseEvent("mouseenter"));
     windowTimers.advance(300);
-    document
-      .querySelector(".marker-malaga-web")
-      .dispatchEvent(new MouseEvent("mouseenter"));
+    document.querySelector(".marker-malaga-web").dispatchEvent(new MouseEvent("mouseenter"));
     expect(document.querySelector(".explore-map-tooltip")).not.to.equal(null);
     expect(windowTimers.pendingCount).to.equal(1);
 
     // Remove the map through HTMX cleanup.
     document
       .getElementById("map-box")
-      .dispatchEvent(
-        new CustomEvent("htmx:beforeCleanupElement", { bubbles: true }),
-      );
+      .dispatchEvent(new CustomEvent("htmx:beforeCleanupElement", { bubbles: true }));
 
     // Cards, pending timers, and markers are released.
     expect(map.removed).to.equal(true);
@@ -745,14 +654,10 @@ describe("community explore map", () => {
     expect(fetchMock.calls[1][1].signal.aborted).to.equal(false);
 
     // Answer the newer request first, then the older one.
-    responses[1].resolve(
-      okResponse({ body: { groups: [SECOND_GROUP], total: 1 } }),
-    );
+    responses[1].resolve(okResponse({ body: { groups: [SECOND_GROUP], total: 1 } }));
     await secondRefresh;
     map.emit("render");
-    responses[0].resolve(
-      okResponse({ body: { groups: [GROUP, SECOND_GROUP], total: 2 } }),
-    );
+    responses[0].resolve(okResponse({ body: { groups: [GROUP, SECOND_GROUP], total: 2 } }));
     await firstRefresh;
     map.emit("render");
 
@@ -890,10 +795,7 @@ describe("community explore map", () => {
     const originalPin = document.querySelector(".marker-malaga-js");
     originalPin.focus();
     resolveRequest({
-      groups: [
-        { ...GROUP, slug: "malaga-web", slug_pretty: "malaga-web" },
-        GROUP,
-      ],
+      groups: [{ ...GROUP, slug: "malaga-web", slug_pretty: "malaga-web" }, GROUP],
     });
     await pendingRefresh;
 
@@ -1044,9 +946,7 @@ describe("community explore map", () => {
     expect(source.data.features).to.deep.equal([]);
     expect(document.querySelector(".maplibregl-marker")).to.equal(null);
     expect(controller.state.status).to.equal("empty");
-    expect(
-      document.getElementById("loading-map").classList.contains("is-loading"),
-    ).to.equal(false);
+    expect(document.getElementById("loading-map").classList.contains("is-loading")).to.equal(false);
   });
 
   it("ignores stale responses and clears loading after request failures", async () => {
@@ -1072,9 +972,7 @@ describe("community explore map", () => {
     };
     await controller.refresh();
     expect(controller.state.status).to.equal("error");
-    expect(
-      document.getElementById("loading-map").classList.contains("is-loading"),
-    ).to.equal(false);
+    expect(document.getElementById("loading-map").classList.contains("is-loading")).to.equal(false);
     expect(swal.calls).to.have.length(1);
     expect(swal.calls[0].text).to.equal(RESULTS_ERROR_MESSAGE);
   });
@@ -1099,9 +997,7 @@ describe("community explore map", () => {
       text: "Unable to load the map. Switch to list view or reload the page to try again.",
     });
     expect(swal.calls[0]).not.to.have.property("timer");
-    expect(
-      document.getElementById("main-loading-map").classList.contains("hidden"),
-    ).to.equal(true);
+    expect(document.getElementById("main-loading-map").classList.contains("hidden")).to.equal(true);
   });
 
   it("explains style-load failures without leaving a blank loading state", async () => {
@@ -1120,9 +1016,7 @@ describe("community explore map", () => {
       text: "Unable to load the map. Switch to list view or reload the page to try again.",
     });
     expect(swal.calls[0]).not.to.have.property("timer");
-    expect(
-      document.getElementById("main-loading-map").classList.contains("hidden"),
-    ).to.equal(true);
+    expect(document.getElementById("main-loading-map").classList.contains("hidden")).to.equal(true);
   });
 
   it("ignores resource errors after the map has loaded", async () => {
@@ -1152,8 +1046,6 @@ describe("community explore map", () => {
     await controller.expandCluster(feature, cluster);
     expect(cluster.disabled).to.equal(false);
     expect(document.querySelector(".marker-malaga-js")).not.to.equal(null);
-    expect(swal.calls[0].text).to.equal(
-      "Unable to expand these locations. Please try again.",
-    );
+    expect(swal.calls[0].text).to.equal("Unable to expand these locations. Please try again.");
   });
 });

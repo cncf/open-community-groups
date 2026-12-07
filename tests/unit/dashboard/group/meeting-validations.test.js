@@ -43,42 +43,28 @@ describe("meeting validations", () => {
 
     // Verify toggles venue and online sections based on event.
     updateSectionVisibility("hybrid");
-    expect(
-      document
-        .getElementById("venue-information-section")
-        ?.classList.contains("hidden"),
-    ).to.equal(false);
-    expect(
-      document
-        .getElementById("online-event-details-section")
-        ?.classList.contains("hidden"),
-    ).to.equal(false);
+    expect(document.getElementById("venue-information-section")?.classList.contains("hidden")).to.equal(
+      false,
+    );
+    expect(document.getElementById("online-event-details-section")?.classList.contains("hidden")).to.equal(
+      false,
+    );
 
     // Verify toggles venue and online sections based on event.
     updateSectionVisibility("virtual");
-    expect(
-      document
-        .getElementById("venue-information-section")
-        ?.classList.contains("hidden"),
-    ).to.equal(true);
-    expect(
-      document
-        .getElementById("online-event-details-section")
-        ?.classList.contains("hidden"),
-    ).to.equal(false);
+    expect(document.getElementById("venue-information-section")?.classList.contains("hidden")).to.equal(true);
+    expect(document.getElementById("online-event-details-section")?.classList.contains("hidden")).to.equal(
+      false,
+    );
 
     // Verify toggles venue and online sections based on event.
     updateSectionVisibility("in-person");
-    expect(
-      document
-        .getElementById("venue-information-section")
-        ?.classList.contains("hidden"),
-    ).to.equal(false);
-    expect(
-      document
-        .getElementById("online-event-details-section")
-        ?.classList.contains("hidden"),
-    ).to.equal(true);
+    expect(document.getElementById("venue-information-section")?.classList.contains("hidden")).to.equal(
+      false,
+    );
+    expect(document.getElementById("online-event-details-section")?.classList.contains("hidden")).to.equal(
+      true,
+    );
   });
 
   it("scopes venue helpers to the provided root", () => {
@@ -125,34 +111,20 @@ describe("meeting validations", () => {
     // Assert the saved value was updated.
     expect(pageRoot.querySelector("#venue_name")?.value).to.equal("");
     expect(pageRoot.querySelector("#venue_address")?.value).to.equal("");
-    expect(
-      pageRoot
-        .querySelector("#venue-information-section")
-        ?.classList.contains("hidden"),
-    ).to.equal(true);
-    expect(
-      pageRoot
-        .querySelector("#online-event-details-section")
-        ?.classList.contains("hidden"),
-    ).to.equal(false);
+    expect(pageRoot.querySelector("#venue-information-section")?.classList.contains("hidden")).to.equal(true);
+    expect(pageRoot.querySelector("#online-event-details-section")?.classList.contains("hidden")).to.equal(
+      false,
+    );
     expect(insideCleared).to.equal(1);
 
     // Verify scopes venue helpers to the provided root.
-    expect(document.querySelector("#outside-root #venue_name")?.value).to.equal(
-      "Outside hall",
-    );
+    expect(document.querySelector("#outside-root #venue_name")?.value).to.equal("Outside hall");
+    expect(document.querySelector("#outside-root #venue_address")?.value).to.equal("Outside street");
     expect(
-      document.querySelector("#outside-root #venue_address")?.value,
-    ).to.equal("Outside street");
-    expect(
-      document
-        .querySelector("#outside-root #venue-information-section")
-        ?.classList.contains("hidden"),
+      document.querySelector("#outside-root #venue-information-section")?.classList.contains("hidden"),
     ).to.equal(true);
     expect(
-      document
-        .querySelector("#outside-root #online-event-details-section")
-        ?.classList.contains("hidden"),
+      document.querySelector("#outside-root #online-event-details-section")?.classList.contains("hidden"),
     ).to.equal(true);
     expect(outsideCleared).to.equal(0);
   });
@@ -193,9 +165,7 @@ describe("meeting validations", () => {
 
     // Verify rejects unsupported event kinds.
     expect(result).to.equal(false);
-    expect(errors[0]).to.include(
-      "Automatic meetings can only be created for virtual or hybrid events",
-    );
+    expect(errors[0]).to.include("Automatic meetings can only be created for virtual or hybrid events");
   });
 
   it("rejects missing or invalid date values and focuses the relevant field", () => {
@@ -295,9 +265,7 @@ describe("meeting validations", () => {
 
     // Assert that the too-short meeting is rejected.
     expect(result).to.equal(false);
-    expect(errors[1]).to.include(
-      `between ${MIN_MEETING_MINUTES} and ${MAX_MEETING_MINUTES} minutes`,
-    );
+    expect(errors[1]).to.include(`between ${MIN_MEETING_MINUTES} and ${MAX_MEETING_MINUTES} minutes`);
 
     // Validate automatic meetings without event capacity.
     result = validateMeetingRequest({
@@ -312,9 +280,7 @@ describe("meeting validations", () => {
 
     // Assert that missing capacity opens the details section.
     expect(result).to.equal(false);
-    expect(errors[2]).to.equal(
-      "Event capacity is required for automatic meeting creation.",
-    );
+    expect(errors[2]).to.equal("Event capacity is required for automatic meeting creation.");
     expect(sections.at(-1)).to.equal("details");
 
     // Validate automatic meetings over the participant limit.
@@ -331,9 +297,7 @@ describe("meeting validations", () => {
 
     // Assert that excessive capacity is rejected.
     expect(result).to.equal(false);
-    expect(errors[3]).to.include(
-      "exceeds the configured meeting participant limit",
-    );
+    expect(errors[3]).to.include("exceeds the configured meeting participant limit");
     expect(sections.at(-1)).to.equal("details");
   });
 
@@ -493,13 +457,9 @@ describe("meeting validations", () => {
 
     // Verify detects and clears venue data, including custom.
     venueName.addEventListener("input", () => emittedEvents.push("venue_name"));
-    venueAddress.addEventListener("input", () =>
-      emittedEvents.push("venue_address"),
-    );
+    venueAddress.addEventListener("input", () => emittedEvents.push("venue_address"));
     venueCity.addEventListener("input", () => emittedEvents.push("venue_city"));
-    venueZipCode.addEventListener("input", () =>
-      emittedEvents.push("venue_zip_code"),
-    );
+    venueZipCode.addEventListener("input", () => emittedEvents.push("venue_zip_code"));
     locationSearchField.clearLocationFields = () => {
       locationFieldsCleared = true;
     };
@@ -513,12 +473,7 @@ describe("meeting validations", () => {
     // Assert the saved value was updated.
     expect(venueName.value).to.equal("");
     expect(venueAddress.value).to.equal("");
-    expect(emittedEvents).to.deep.equal([
-      "venue_name",
-      "venue_address",
-      "venue_city",
-      "venue_zip_code",
-    ]);
+    expect(emittedEvents).to.deep.equal(["venue_name", "venue_address", "venue_city", "venue_zip_code"]);
     expect(locationFieldsCleared).to.equal(true);
     expect(hasVenueData()).to.equal(false);
   });
@@ -534,9 +489,7 @@ describe("meeting validations", () => {
 
     // Assert the captured calls.
     expect(swal.calls).to.have.length(2);
-    expect(swal.calls[0].text).to.include(
-      "Switching to a virtual event will delete the venue information",
-    );
+    expect(swal.calls[0].text).to.include("Switching to a virtual event will delete the venue information");
     expect(swal.calls[0].confirmButtonText).to.equal("Yes, delete venue info");
   });
 });

@@ -4,10 +4,7 @@ import { applyBrokenImagePlaceholder } from "/static/js/common/media/broken-imag
 import "/static/js/common/modals/images-gallery.js";
 import { resetRestoredModalState } from "/static/js/common/modals/modal-lifecycle.js";
 import { PHONE_MEDIA_QUERY } from "/static/js/common/phone-viewport.js";
-import {
-  mountLitComponent,
-  useMountedElementsCleanup,
-} from "/tests/unit/test-utils/lit.js";
+import { mountLitComponent, useMountedElementsCleanup } from "/tests/unit/test-utils/lit.js";
 import { stubMatchMedia } from "/tests/unit/test-utils/media.js";
 
 const IMAGES = ["https://example.com/1.png", "https://example.com/2.png", "https://example.com/3.png"];
@@ -37,9 +34,7 @@ const touchEvent = (type, touches, changedTouches = touches) => {
 const swipe = (lightbox, deltaX, deltaY = 0) => {
   const start = { x: 200, y: 200 };
   lightbox.dispatchEvent(touchEvent("touchstart", [start]));
-  lightbox.dispatchEvent(
-    touchEvent("touchend", [], [{ x: start.x + deltaX, y: start.y + deltaY }]),
-  );
+  lightbox.dispatchEvent(touchEvent("touchend", [], [{ x: start.x + deltaX, y: start.y + deltaY }]));
 };
 
 /**
@@ -170,15 +165,13 @@ describe("images-gallery", () => {
     });
 
     // Read the inline images that should keep relative positioning.
-    const thumbnailButton = [...element.querySelectorAll("button")].find(
-      (button) => button.querySelector('img[alt="Gallery image 1"]'),
+    const thumbnailButton = [...element.querySelectorAll("button")].find((button) =>
+      button.querySelector('img[alt="Gallery image 1"]'),
     );
-    const thumbnailImage = thumbnailButton?.querySelector(
-      'img[alt="Gallery image 1"]',
+    const thumbnailImage = thumbnailButton?.querySelector('img[alt="Gallery image 1"]');
+    const mobileImage = [...element.querySelectorAll('img[alt="Gallery image 1"]')].find((image) =>
+      image.parentElement?.classList.contains("md:hidden"),
     );
-    const mobileImage = [
-      ...element.querySelectorAll('img[alt="Gallery image 1"]'),
-    ].find((image) => image.parentElement?.classList.contains("md:hidden"));
 
     // Inline gallery image containers keep relative positioning.
     expect(thumbnailButton?.classList.contains("relative")).to.equal(true);
@@ -187,9 +180,7 @@ describe("images-gallery", () => {
     expect(thumbnailButton?.classList.contains("plate")).to.equal(false);
     expect(thumbnailButton?.classList.contains("hover:outline-primary-edge-soft")).to.equal(true);
     expect(thumbnailButton?.classList.contains("hover:shadow-sm")).to.equal(true);
-    expect(mobileImage?.parentElement?.classList.contains("relative")).to.equal(
-      true,
-    );
+    expect(mobileImage?.parentElement?.classList.contains("relative")).to.equal(true);
     expect(mobileImage?.parentElement?.classList.contains("overflow-hidden")).to.equal(true);
     expect(mobileImage?.parentElement?.classList.contains("bg-surface")).to.equal(true);
 
@@ -208,15 +199,11 @@ describe("images-gallery", () => {
     await element.updateComplete;
 
     // Modal carousel images use absolute positioning instead.
-    const modalImage = [
-      ...element.querySelectorAll('img[alt="Gallery image 1"]'),
-    ].find((image) => image.classList.contains("top-1/2"));
-    expect(modalImage?.parentElement?.classList.contains("absolute")).to.equal(
-      true,
+    const modalImage = [...element.querySelectorAll('img[alt="Gallery image 1"]')].find((image) =>
+      image.classList.contains("top-1/2"),
     );
-    expect(modalImage?.parentElement?.classList.contains("relative")).to.equal(
-      false,
-    );
+    expect(modalImage?.parentElement?.classList.contains("absolute")).to.equal(true);
+    expect(modalImage?.parentElement?.classList.contains("relative")).to.equal(false);
 
     // The lightbox photo carries the thumbnails' mat and edge, so its frame shows in dark too.
     for (const className of ["border-surface", "outline", "outline-offset-1", "outline-plate-edge"]) {

@@ -37,9 +37,7 @@ describe("cfs submissions review utils", () => {
     // The helpers split current-user and other-team rating data.
     expect(currentRating?.stars).to.equal("4");
     expect(findCurrentUserRating(submission, "")).to.equal(null);
-    expect(getOtherTeamRatings(submission, "user-1").map((rating) => rating.stars)).to.deep.equal([
-      "3",
-    ]);
+    expect(getOtherTeamRatings(submission, "user-1").map((rating) => rating.stars)).to.deep.equal(["3"]);
     expect(getOtherTeamRatings(submission, "")).to.deep.equal([]);
   });
 
@@ -77,12 +75,8 @@ describe("cfs submissions review utils", () => {
     element.setAttribute("labels", JSON.stringify([{ event_label_id: "1" }]));
 
     // Empty current values allow parsing, while loaded values skip it.
-    expect(parseReviewAttributeList(element, "labels", [])).to.deep.equal([
-      { event_label_id: "1" },
-    ]);
-    expect(parseReviewAttributeList(element, "labels", [{ event_label_id: "loaded" }])).to.equal(
-      null,
-    );
+    expect(parseReviewAttributeList(element, "labels", [])).to.deep.equal([{ event_label_id: "1" }]);
+    expect(parseReviewAttributeList(element, "labels", [{ event_label_id: "loaded" }])).to.equal(null);
     expect(parseReviewAttributeList(element, "missing", [])).to.equal(null);
   });
 
@@ -125,9 +119,7 @@ describe("cfs submissions review utils", () => {
       speaker_name: "ada",
     });
     expect(buildApprovedSubmissionSummary(submission, "rejected")).to.equal(null);
-    expect(buildApprovedSubmissionSummary({ ...submission, speaker: {} }, "approved")).to.equal(
-      null,
-    );
+    expect(buildApprovedSubmissionSummary({ ...submission, speaker: {} }, "approved")).to.equal(null);
     expect(buildApprovedSubmissionEventDetail(submission, "approved", [4, "5"])).to.deep.equal({
       approved: true,
       cfsSubmissionId: "12",

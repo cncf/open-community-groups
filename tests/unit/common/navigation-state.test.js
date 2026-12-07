@@ -7,10 +7,7 @@ import {
   isNavigationSwap,
 } from "/static/js/common/navigation-state.js";
 import { waitForMicrotask } from "/tests/unit/test-utils/async.js";
-import {
-  resetDom,
-  trackAddedEventListeners,
-} from "/tests/unit/test-utils/dom.js";
+import { resetDom, trackAddedEventListeners } from "/tests/unit/test-utils/dom.js";
 
 describe("navigation state", () => {
   let listeners;
@@ -44,9 +41,7 @@ describe("navigation state", () => {
     const partial = document.createElement("div");
 
     // Only page and group-dashboard layout replacements are navigation.
-    expect(isNavigationSwap({ detail: { target: document.body } })).to.equal(
-      true,
-    );
+    expect(isNavigationSwap({ detail: { target: document.body } })).to.equal(true);
     expect(isNavigationSwap({ detail: { target: content } })).to.equal(false);
     expect(isNavigationSwap({ detail: { target: layout } })).to.equal(true);
     expect(isNavigationSwap({ detail: { target: partial } })).to.equal(false);
@@ -73,9 +68,7 @@ describe("navigation state", () => {
     // Navigation closes every transient overlay and restores page scrolling.
     expect(swalCloseCount).to.equal(1);
     expect(document.querySelector("[data-actions-menu]").open).to.equal(false);
-    expect(
-      document.querySelector('[role="dialog"]').classList.contains("hidden"),
-    ).to.equal(true);
+    expect(document.querySelector('[role="dialog"]').classList.contains("hidden")).to.equal(true);
     expect(document.body.style.overflow).to.equal("");
   });
 
@@ -281,9 +274,7 @@ describe("navigation state", () => {
 
     // The root and every descendant return to their idle state.
     expect(root.classList.contains("htmx-request")).to.equal(false);
-    expect(
-      root.querySelector("button").classList.contains("htmx-request"),
-    ).to.equal(false);
+    expect(root.querySelector("button").classList.contains("htmx-request")).to.equal(false);
   });
 
   it("clears restored loading and overlays after HTMX history navigation", () => {

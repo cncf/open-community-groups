@@ -587,7 +587,9 @@ describe("event-selector", () => {
     ]);
     expect(hosts.selectedUsers).to.deep.equal([{ user_id: "1", username: "alice" }]);
     expect(sponsors.selectedSponsors).to.deep.equal([{ name: "ACME", level: "2" }]);
-    expect(cohosts.selectedCohosts).to.deep.equal([{ group_id: "existing-cohost", name: "Existing co-host" }]);
+    expect(cohosts.selectedCohosts).to.deep.equal([
+      { group_id: "existing-cohost", name: "Existing co-host" },
+    ]);
     expect(sessionsSection.sessions).to.deep.equal([]);
     expect(sessionResets).to.equal(1);
     expect(copiedLabels).to.deep.equal([[{ color: "#bfdbfe", name: "Backend" }]]);

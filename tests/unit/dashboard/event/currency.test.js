@@ -91,8 +91,6 @@ describe("ticketing currency helpers", () => {
     expect(validateStripePaymentAmountMinor(49, "USD")).to.equal(
       "Use 0 for free tickets, or at least 0.50 USD.",
     );
-    expect(validateStripePaymentAmountMinor(100000000, "USD")).to.equal(
-      "Stripe allows up to 999999.99 USD.",
-    );
+    expect(validateStripePaymentAmountMinor(100000000, "USD")).to.equal("Stripe allows up to 999999.99 USD.");
   });
 });

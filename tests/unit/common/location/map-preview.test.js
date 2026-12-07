@@ -1,10 +1,7 @@
 import { expect } from "@open-wc/testing";
 
 import { LocationMapPreview } from "/static/js/common/location/map-preview.js";
-import {
-  getMapStyleUrl,
-  loadMap,
-} from "/static/js/common/location/maplibre.js";
+import { getMapStyleUrl, loadMap } from "/static/js/common/location/maplibre.js";
 import { THEME_STORAGE_KEY } from "/static/js/common/theme.js";
 import { waitForMicrotask } from "/tests/unit/test-utils/async.js";
 import { resetDom } from "/tests/unit/test-utils/dom.js";
@@ -39,12 +36,8 @@ describe("location map preview", () => {
     mapLibre.restore();
     swal.restore();
     localStorage.removeItem(THEME_STORAGE_KEY);
-    document.head
-      .querySelector('script[src*="maplibre-gl.v5.24.0.min.js"]')
-      ?.remove();
-    document.head
-      .querySelector('link[href*="maplibre-gl.v5.24.0.min.css"]')
-      ?.remove();
+    document.head.querySelector('script[src*="maplibre-gl.v5.24.0.min.js"]')?.remove();
+    document.head.querySelector('link[href*="maplibre-gl.v5.24.0.min.css"]')?.remove();
     resetDom();
   });
 
@@ -74,9 +67,7 @@ describe("location map preview", () => {
 
     // Verify the style comes from the shared color theme mapping.
     expect(mapLibre.maps[0].options.style).to.equal(getMapStyleUrl("dark"));
-    expect(mapLibre.maps[0].options.style).not.to.equal(
-      getMapStyleUrl("light"),
-    );
+    expect(mapLibre.maps[0].options.style).not.to.equal(getMapStyleUrl("light"));
   });
 
   it("discards a map initialization when the location is cleared while loading", async () => {
@@ -152,12 +143,8 @@ describe("location map preview", () => {
 
     // Complete the script and stylesheet loads after the preview has disappeared.
     globalThis.maplibregl = mapLibre.api;
-    document.head
-      .querySelector('link[href*="maplibre-gl.v5.24.0.min.css"]')
-      .onload();
-    document.head
-      .querySelector('script[src*="maplibre-gl.v5.24.0.min.js"]')
-      .onload();
+    document.head.querySelector('link[href*="maplibre-gl.v5.24.0.min.css"]').onload();
+    document.head.querySelector('script[src*="maplibre-gl.v5.24.0.min.js"]').onload();
 
     // Leave the removed preview uninitialized.
     expect(await pendingMap).to.equal(null);

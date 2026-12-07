@@ -9,9 +9,7 @@ import {
   showChartEmptyState,
   toTimeSeries,
 } from "/static/js/common/charts/charts.js";
-import {
-  deferUntilHtmxSettled,
-} from "/static/js/dashboard/common.js";
+import { deferUntilHtmxSettled } from "/static/js/dashboard/common.js";
 import { resetDom } from "/tests/unit/test-utils/dom.js";
 import { dispatchHtmxAfterSwap } from "/tests/unit/test-utils/htmx.js";
 
@@ -80,25 +78,14 @@ describe("dashboard common utilities", () => {
     expect(hasStackedTimeSeriesData([])).to.equal(false);
     expect(hasStackedTimeSeriesData([{ data: [1] }])).to.equal(false);
     expect(hasStackedTimeSeriesData([{ data: [1, 2] }])).to.equal(true);
-    expect(
-      hasStackedTimeSeriesData([{ data: [1] }, { data: [1, 2, 3] }], 3),
-    ).to.equal(true);
+    expect(hasStackedTimeSeriesData([{ data: [1] }, { data: [1, 2, 3] }], 3)).to.equal(true);
   });
 
   it("reads palette values with fallback and normalizes time series", () => {
     // Verify reads palette values with fallback and normalizes.
-    document.documentElement.style.setProperty(
-      "--color-primary-500",
-      "#3b82f6",
-    );
-    document.documentElement.style.setProperty(
-      "--color-primary-700",
-      "#1d4ed8",
-    );
-    document.documentElement.style.setProperty(
-      "--color-primary-900",
-      "#1e3a8a",
-    );
+    document.documentElement.style.setProperty("--color-primary-500", "#3b82f6");
+    document.documentElement.style.setProperty("--color-primary-700", "#1d4ed8");
+    document.documentElement.style.setProperty("--color-primary-900", "#1e3a8a");
 
     // Prepare palette for reading palette values with fallback and normalizes time.
     const palette = getThemePalette();

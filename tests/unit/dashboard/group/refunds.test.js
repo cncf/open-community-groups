@@ -213,9 +213,7 @@ describe("dashboard group refunds", () => {
     rejectTrigger.dataset.refundExternal = "true";
 
     approveTrigger.click();
-    expect(approveForm?.dataset.successMessage).to.equal(
-      "Refund recorded. Attendance canceled.",
-    );
+    expect(approveForm?.dataset.successMessage).to.equal("Refund recorded. Attendance canceled.");
     expect(approveExternalNote?.hidden).to.equal(false);
     expect(approveExternalNote?.classList.contains("hidden")).to.equal(false);
 

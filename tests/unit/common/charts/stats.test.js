@@ -172,7 +172,9 @@ describe("stats utilities", () => {
 
     // Schedule a resize and clean up the container before it runs.
     observer.trigger([element]);
-    document.getElementById("panel").dispatchEvent(new CustomEvent("htmx:beforeCleanupElement", { bubbles: true }));
+    document
+      .getElementById("panel")
+      .dispatchEvent(new CustomEvent("htmx:beforeCleanupElement", { bubbles: true }));
     await waitForDelay(250);
 
     // Assert the chart was disposed, unobserved and never resized.

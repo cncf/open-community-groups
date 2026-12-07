@@ -88,9 +88,7 @@ describe("site docs shell enhancements", () => {
     const cells = document.querySelectorAll("tbody td");
     expect(cells[0]?.getAttribute("data-label")).to.equal("City");
     expect(cells[1]?.getAttribute("data-label")).to.equal("Country");
-    expect(document.querySelector("table")?.classList.contains("ocg-mobile-card-table")).to.equal(
-      true,
-    );
+    expect(document.querySelector("table")?.classList.contains("ocg-mobile-card-table")).to.equal(true);
   });
 
   it("parses docs routes and same-page anchors", () => {

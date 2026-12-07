@@ -48,9 +48,7 @@ export const mockMapLibre = () => {
 
     addLayer(layer) {
       if (this.layers.some((entry) => entry.id === layer.id)) {
-        throw new Error(
-          `Layer with id "${layer.id}" already exists on this map.`,
-        );
+        throw new Error(`Layer with id "${layer.id}" already exists on this map.`);
       }
       this.layers.push(layer);
       return this;
@@ -70,10 +68,7 @@ export const mockMapLibre = () => {
         serialize() {
           return structuredClone(
             Object.fromEntries(
-              Object.entries(this).filter(
-                ([key, value]) =>
-                  key !== "loaded" && typeof value !== "function",
-              ),
+              Object.entries(this).filter(([key, value]) => key !== "loaded" && typeof value !== "function"),
             ),
           );
         },
@@ -145,12 +140,8 @@ export const mockMapLibre = () => {
     remove() {
       if (this.removed) return;
       this.removed = true;
-      markers
-        .filter((marker) => marker.map === this)
-        .forEach((marker) => marker.remove());
-      popups
-        .filter((popup) => popup.map === this)
-        .forEach((popup) => popup.remove());
+      markers.filter((marker) => marker.map === this).forEach((marker) => marker.remove());
+      popups.filter((popup) => popup.map === this).forEach((popup) => popup.remove());
       this.canvas.remove();
       this.emit("remove");
     }
@@ -164,22 +155,15 @@ export const mockMapLibre = () => {
       const previousStyle = {
         layers: structuredClone(this.layers),
         sources: Object.fromEntries(
-          Object.entries(this.sources).map(([id, source]) => [
-            id,
-            source.serialize(),
-          ]),
+          Object.entries(this.sources).map(([id, source]) => [id, source.serialize()]),
         ),
         version: 8,
       };
       const nextStyle = { layers: [], sources: {}, version: 8 };
-      const style = options.transformStyle
-        ? options.transformStyle(previousStyle, nextStyle)
-        : nextStyle;
+      const style = options.transformStyle ? options.transformStyle(previousStyle, nextStyle) : nextStyle;
       this.layers = [];
       this.sources = {};
-      Object.entries(style.sources).forEach(([id, source]) =>
-        this.addSource(id, source),
-      );
+      Object.entries(style.sources).forEach(([id, source]) => this.addSource(id, source));
       style.layers.forEach((layer) => this.addLayer(layer));
       this.emit("style.load");
       return this;
