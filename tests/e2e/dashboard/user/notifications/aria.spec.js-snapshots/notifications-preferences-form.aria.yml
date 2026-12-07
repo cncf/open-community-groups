@@ -1,5 +1,6 @@
+- /children: deep-equal
 - group "Events and groups":
-  - text: ""
+  - text: Events and groups
   - checkbox "New events" [checked]
   - text: New events
   - paragraph: When a group you belong to or help organize publishes a new event or event series, including events it co-hosts with other groups.

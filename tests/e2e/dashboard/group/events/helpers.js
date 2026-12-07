@@ -8,6 +8,7 @@ import {
   routeNextRequestWithQuery,
   SAME_ORIGIN_HEADERS,
   selectTimezone,
+  setToggleChecked,
   waitForActionResponse,
   waitForActionResponses,
 } from "../../../utils.js";
@@ -296,10 +297,7 @@ export const addDiscountCode = async (page, values) => {
   await modal.locator("#discount-title-draft").fill(values.title);
   await modal.locator("#discount-code-draft").fill(values.code);
 
-  const activeCheckbox = modal.locator('[data-discount-field="active"]');
-  if (!(await activeCheckbox.isChecked())) {
-    await activeCheckbox.check({ force: true });
-  }
+  await setToggleChecked(modal.locator('[data-discount-field="active"]'), true);
 
   await modal.locator("#discount-kind-draft").selectOption(values.kind);
 
@@ -331,22 +329,6 @@ export const addDiscountCode = async (page, values) => {
   await expect(modal).toBeHidden();
 };
 
-/** Sets whether a persisted discount code can be redeemed. */
-export const setDiscountCodeActive = async (page, code, active) => {
-  const discountRow = page
-    .locator('#discount-codes-ui [data-ticketing-role="table-body"] tr')
-    .filter({ hasText: code });
-  await discountRow.locator('[data-ticketing-action="edit-discount"]').click();
-
-  const modal = page.locator('[data-ticketing-role="discount-modal"]');
-  await expect(modal).toBeVisible();
-  await modal.locator('[data-discount-field="active"]').setChecked(active, {
-    force: true,
-  });
-  await modal.locator('[data-ticketing-action="save-discount"]').click();
-  await expect(modal).toBeHidden();
-};
-
 /**
  * Creates a published event that requires organizer approval for attendees through the editor
  * and reopens it from the events list. Specs that do not cover event creation should use
@@ -372,7 +354,7 @@ export const createApprovalRequiredEvent = async (page, eventName) => {
     "description",
     "A temporary approval-required event for invitation request coverage.",
   );
-  await page.locator("#toggle_attendee_approval_required").check({ force: true });
+  await setToggleChecked(page.locator("#toggle_attendee_approval_required"), true);
 
   await page.locator('button[data-section="date-venue"]').click();
   await expect(page.locator('button[data-section="date-venue"]')).toHaveAttribute("data-active", "true");

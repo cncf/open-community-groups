@@ -1,0 +1,12 @@
+- /children: deep-equal
+- text: Fiscal Sponsor
+- paragraph: Configure the legal seller for this group's paid events.
+- paragraph: The fiscal sponsor owns Tax Rate definitions in Stripe. Event organizers select the applicable active rates in each event's Tickets tab.
+- text: Fiscal Sponsor Legal Name
+- textbox "Fiscal Sponsor Legal Name":
+  - /placeholder: Example Fiscal Sponsor, Inc.
+- paragraph: Legal seller name shown to attendees in purchase and refund records.
+- text: Fiscal Sponsor Stripe Account
+- textbox "Fiscal Sponsor Stripe Account":
+  - /placeholder: acct_...
+- paragraph: Enter the Standard-like Stripe connected account owned by the named fiscal sponsor that sells tickets and handles tax, invoices, refunds, disputes, and negative balances. Leave both fiscal sponsor fields blank to keep the group on free events only.

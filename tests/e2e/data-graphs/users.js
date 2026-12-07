@@ -8,6 +8,21 @@ export const TEMP_PASSWORD_HASH =
   "$argon2id$v=19$m=19456,t=2,p=1$q55jlxUx8bffhFM3xN36ZA$te6OiWkZ/q35lpSEAZbd/A3iJyCByxbive9F61sTp7g";
 
 /**
+ * Ages a user's email verification code past the 2-minute resend cooldown.
+ * @param {string} email - Email of the user, matched case-insensitively.
+ * @returns {void}
+ */
+export const ageEmailVerificationCode = (email) => {
+  queryE2eDatabase(`
+    update email_verification_code evc
+    set created_at = current_timestamp - interval '3 minutes'
+    from "user" u
+    where evc.user_id = u.user_id
+    and lower(u.email) = lower(${sqlString(email)})
+  `);
+};
+
+/**
  * Deletes a temporary user and the notification, attendee, membership and team rows that
  * reference it.
  * @param {string} userId - User created by `setupTemporaryUser`.
@@ -21,6 +36,15 @@ export const cleanupTemporaryUser = (userId) => {
     delete from community_team where user_id = ${sqlUuid(userId)};
     delete from "user" where user_id = ${sqlUuid(userId)};
   `);
+};
+
+/**
+ * Deletes a user created through the browser, such as by the sign-up form.
+ * @param {string} username - Exact username.
+ * @returns {void}
+ */
+export const deleteUserByUsername = (username) => {
+  queryE2eDatabase(`delete from "user" where username = ${sqlString(username)}`);
 };
 
 /**

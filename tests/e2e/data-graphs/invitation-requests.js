@@ -1,4 +1,4 @@
-import { queryE2eDatabase, sqlString } from "../database.js";
+import { queryE2eDatabase, sqlString, sqlUuid } from "../database.js";
 import {
   TEST_EVENT_IDS,
   TEST_REGISTRATION_WINDOW_EVENTS,
@@ -6,8 +6,17 @@ import {
   TEST_USER_IDS,
 } from "../seed.js";
 
+/** Seeded approval offer of pending1 that `resetEndedPriceOffers` recreates. */
+export const ENDED_PRICE_APPROVAL_OFFER_ID = "59555555-5555-5555-5555-555555555923";
+
+/** Seeded waitlist offer of pending2 that `resetEndedPriceOffers` recreates. */
+export const ENDED_PRICE_WAITLIST_OFFER_ID = "59555555-5555-5555-6555-555555555923";
+
 // Fixed ID of the expired approval offer that `resetClosedRegistrationWindowRequests` recreates.
 const CLOSED_APPROVAL_OFFER_ID = "59555555-5555-5555-5555-555555555905";
+
+// Ticket tier of the ended price event whose sales window closed.
+const ENDED_PRICE_TICKET_TYPE_ID = "56555555-5555-5555-5555-555555555923";
 
 /** Removes the temporary request and offer used by disabled approval reissue coverage. */
 export const cleanupDisabledApprovalExpiredOffer = () => {
@@ -113,6 +122,77 @@ export const resetClosedRegistrationWindowRequests = () => {
       'expired',
       null,
       '${TEST_USER_IDS.member1}'
+    );
+  `);
+};
+
+/**
+ * Restores the approval and waitlist offers of the seeded event whose ticket price ended: deletes
+ * pending1's and pending2's purchase, attendee and offer rows, marks pending1's invitation request
+ * accepted by organizer1 two days ago and inserts the two seeded pending offers again.
+ */
+export const resetEndedPriceOffers = () => {
+  const eventId = sqlUuid(TEST_REGISTRATION_WINDOW_EVENTS.priceEnded.id);
+  const pending1 = sqlUuid(TEST_USER_IDS.pending1);
+  const pending2 = sqlUuid(TEST_USER_IDS.pending2);
+
+  queryE2eDatabase(`
+    delete from event_purchase
+    where event_id = ${eventId}
+    and user_id in (${pending1}, ${pending2});
+
+    delete from event_attendee
+    where event_id = ${eventId}
+    and user_id in (${pending1}, ${pending2});
+
+    delete from admission_offer
+    where event_id = ${eventId}
+    and user_id in (${pending1}, ${pending2});
+
+    update event_invitation_request
+    set
+      status = 'accepted',
+      reviewed_at = current_timestamp - interval '2 days',
+      reviewed_by = ${sqlUuid(TEST_USER_IDS.organizer1)}
+    where event_id = ${eventId}
+    and user_id = ${pending1};
+
+    insert into admission_offer (
+      admission_offer_id,
+      amount_minor,
+      currency_code,
+      discount_amount_minor,
+      event_id,
+      event_ticket_type_id,
+      expires_at,
+      source,
+      status,
+      ticket_title,
+      user_id
+    ) values (
+      ${sqlUuid(ENDED_PRICE_APPROVAL_OFFER_ID)},
+      0,
+      null,
+      0,
+      ${eventId},
+      ${sqlUuid(ENDED_PRICE_TICKET_TYPE_ID)},
+      current_timestamp + interval '5 days',
+      'approval',
+      'pending',
+      'Ended sales pass',
+      ${pending1}
+    ), (
+      ${sqlUuid(ENDED_PRICE_WAITLIST_OFFER_ID)},
+      0,
+      null,
+      0,
+      ${eventId},
+      ${sqlUuid(ENDED_PRICE_TICKET_TYPE_ID)},
+      current_timestamp + interval '5 days',
+      'waitlist',
+      'pending',
+      'Ended sales pass',
+      ${pending2}
     );
   `);
 };

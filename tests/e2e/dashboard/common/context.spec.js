@@ -1,6 +1,6 @@
 import { expect, test } from "../../fixtures.js";
 import { queryCount, queryScalar, sqlString, sqlUuid } from "../../database.js";
-import { cleanupEventCategoriesByName } from "../../data-graphs/communities.js";
+import { cleanupCommunityTaxonomyItemsByName } from "../../data-graphs/communities.js";
 import { cleanupGroupSponsor, setupGroupSponsor } from "../../data-graphs/groups.js";
 import {
   TEST_COMMUNITY_IDS,
@@ -12,6 +12,7 @@ import {
 import {
   confirmAlert,
   dismissAlert,
+  getToggleLabel,
   navigateToPath,
   selectCommunityContext,
   selectGroupContext,
@@ -63,7 +64,8 @@ test.describe("stale dashboard context guard", () => {
         pathname: `/dashboard/group/sponsors/${sponsor.sponsorId}/featured`,
         status: 204,
       });
-      await featuredToggle.click({ force: true });
+      // Click the switch label; the page keeps the input checked until the alert is confirmed.
+      await getToggleLabel(featuredToggle).click();
       await confirmAlert(organizerGroupPage, {
         button: "Continue",
         message: "This sponsor will no longer be visible on the public group page.",
@@ -110,7 +112,7 @@ test.describe("stale dashboard context guard", () => {
     owned,
   }) => {
     const categoryName = uniqueName("Event Category");
-    owned.defer(() => cleanupEventCategoriesByName(categoryName));
+    owned.defer(() => cleanupCommunityTaxonomyItemsByName({ kind: "eventCategory", names: [categoryName] }));
     let otherTab;
 
     try {

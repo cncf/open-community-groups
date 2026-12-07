@@ -3,7 +3,13 @@ import { TEST_COMMUNITY_IDS, TEST_USER_IDS } from "../../seed.js";
 import { selectGroupContext } from "../../utils.js";
 import { openDashboardView } from "../aria-helpers.js";
 
-export { getDashboardMenu, getMobileNotice, openActionsMenu } from "../aria-helpers.js";
+export {
+  expectTabsLoadInDesktopVersion,
+  getDashboardMenu,
+  getInnermostBlock,
+  getMobileNotice,
+  openActionsMenu,
+} from "../aria-helpers.js";
 
 /** Name, slug and fixed start (UTC) of the owned event `setupAriaEvent` adds to a temporary group. */
 export const ARIA_EVENT = {
@@ -51,7 +57,7 @@ export const setupAriaEvent = ({ groupId, owned, ...options }) =>
  *   withArtwork?: boolean
  * }} options - Owned data fixture, the first organizer's page, and an optional member and badge
  *   artwork.
- * @returns {Promise<{ groupId: string, groupName: string }>}
+ * @returns {Promise<{ groupId: string, groupName: string, slug: string }>}
  */
 export const setupAriaGroup = async ({ memberUserId, owned, page, withArtwork = false }) => {
   const group = owned.track(

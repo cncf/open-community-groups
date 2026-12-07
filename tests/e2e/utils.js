@@ -661,30 +661,21 @@ export const expectTableHeaders = async (table, expectedHeaders) => {
   }
 };
 
-/** Verifies responsive table-column visibility at one viewport width. */
-export const expectTableColumnsAtViewport = async (
-  page,
-  table,
-  viewportWidth,
-  visibleHeaders,
-  hiddenHeaders,
-) => {
-  await page.setViewportSize({ width: viewportWidth, height: 900 });
+/**
+ * Verifies which columns of a table show their header at the current viewport width.
+ * @param {import("@playwright/test").Locator} table - Table whose headers are checked.
+ * @param {{ hidden: string[], visible: string[] }} columns - Header texts expected hidden or visible.
+ * @returns {Promise<void>}
+ */
+export const expectTableColumns = async (table, { hidden, visible }) => {
+  const getColumnHeader = (text) =>
+    table.locator("thead th").filter({ has: table.page().getByText(text, { exact: true }) });
 
-  for (const header of visibleHeaders) {
-    const columnHeader = table.locator("thead th").filter({
-      has: page.getByText(header, { exact: true }),
-    });
-
-    await expect(columnHeader).toBeVisible();
+  for (const text of visible) {
+    await expect(getColumnHeader(text), `${text} column is visible`).toBeVisible();
   }
-
-  for (const header of hiddenHeaders) {
-    const columnHeader = table.locator("thead th").filter({
-      has: page.getByText(header, { exact: true }),
-    });
-
-    await expect(columnHeader).toBeHidden();
+  for (const text of hidden) {
+    await expect(getColumnHeader(text), `${text} column is hidden`).toBeHidden();
   }
 };
 
@@ -705,6 +696,14 @@ export const expectNoDuplicateIds = async (page) => {
 
   expect(duplicateIds).toEqual([]);
 };
+
+/**
+ * Counts the columns a CSS grid lays out at the current width.
+ * @param {import("@playwright/test").Locator} grid - Grid element.
+ * @returns {Promise<number>} Tracks of the computed `grid-template-columns`.
+ */
+export const getGridColumnCount = (grid) =>
+  grid.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(" ").filter(Boolean).length);
 
 /**
  * Reads how far the page scrolls sideways. `clientWidth` is the bound because `innerWidth` grows
@@ -1154,6 +1153,30 @@ export const selectTimezone = async (page, timezone) => {
   await option.click();
 
   await expect(timezoneSelector.locator('input[name="timezone"]')).toHaveValue(timezone);
+};
+
+/**
+ * Returns the visible label that wraps a visually hidden (`sr-only`) switch, checkbox or radio
+ * input, the element a user clicks to change it.
+ * @param {import("@playwright/test").Locator} input - Hidden input wrapped by its `<label>`.
+ * @returns {import("@playwright/test").Locator}
+ */
+export const getToggleLabel = (input) => input.locator("xpath=ancestor::label[1]");
+
+/**
+ * Sets a visually hidden (`sr-only`) switch, checkbox or radio input the way a user does: by
+ * clicking the visible label that wraps it, then waiting for the input's checked state. Nothing is
+ * clicked when the input already has that state. Only a checkbox can be unchecked this way: a
+ * radio is unchecked by choosing another one of its group.
+ * @param {import("@playwright/test").Locator} input - Hidden input wrapped by its `<label>`.
+ * @param {boolean} checked - Checked state to reach.
+ * @returns {Promise<void>}
+ */
+export const setToggleChecked = async (input, checked) => {
+  if ((await input.isChecked()) !== checked) {
+    await getToggleLabel(input).click();
+  }
+  await expect(input).toBeChecked({ checked });
 };
 
 /** Logs in with one of the pre-seeded e2e users. */

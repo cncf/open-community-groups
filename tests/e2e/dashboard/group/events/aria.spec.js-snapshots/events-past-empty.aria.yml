@@ -1,3 +1,4 @@
+- /children: deep-equal
 - text: 0 events
 - table "Past events list":
   - rowgroup:
@@ -10,5 +11,5 @@
   - rowgroup:
     - row "It looks like you don't have any past events. Past events will appear here once your upcoming events have concluded.":
       - cell "It looks like you don't have any past events. Past events will appear here once your upcoming events have concluded.":
-        - text: ""
+        - text: It looks like you don't have any past events.
         - paragraph: Past events will appear here once your upcoming events have concluded.

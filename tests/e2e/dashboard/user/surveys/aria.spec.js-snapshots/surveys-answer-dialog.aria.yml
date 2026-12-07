@@ -1,3 +1,4 @@
+- /children: deep-equal
 - dialog "E2E ARIA open survey":
   - heading "E2E ARIA open survey" [level=3]
   - paragraph: /E2E survey event [0-9a-f]{8} · Platform Ops Meetup/
@@ -5,19 +6,19 @@
   - paragraph: This survey is not anonymous
   - paragraph: The organizers can see your name, company and title next to your answers.
   - group "1 How would you rate the sessions? *":
-    - text: ""
+    - text: "1 How would you rate the sessions? *"
     - radio "Excellent"
     - text: Excellent
     - radio "Good"
     - text: Good
   - group "2 Which topics should we cover next?":
-    - text: ""
+    - text: "2 Which topics should we cover next?"
     - checkbox "Kubernetes"
     - text: Kubernetes
     - checkbox "Security"
     - text: Security
   - group "3 What should we improve?":
-    - text: ""
+    - text: "3 What should we improve?"
     - textbox "3 What should we improve?"
   - paragraph: "* Questions marked with an asterisk are required."
   - button "Cancel"

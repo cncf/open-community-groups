@@ -8,7 +8,7 @@ import {
   sqlString,
   withRowRestore,
 } from "../../database.js";
-import { cleanupRegionsByName } from "../../data-graphs/communities.js";
+import { cleanupCommunityTaxonomyItemsByName } from "../../data-graphs/communities.js";
 import { cleanupGroupSponsor, setupGroupSponsor } from "../../data-graphs/groups.js";
 import { cleanupGroupTeamInvitation } from "../../data-graphs/invitations.js";
 import { cleanupGroupMute } from "../../data-graphs/notification-preferences.js";
@@ -208,7 +208,7 @@ test.describe("dashboard audit workflow", () => {
   }) => {
     const regionName = uniqueName("Audit Region");
     const auditSnapshot = snapshotAuditLogs();
-    owned.defer(() => cleanupRegionsByName(regionName));
+    owned.defer(() => cleanupCommunityTaxonomyItemsByName({ kind: "region", names: [regionName] }));
 
     // Add a region to the selected community.
     const addRegionResponse = await adminCommunityPage.request.post(

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 
 import { expect, test, testAtBothWidths } from "../../../fixtures.js";
-import { queryE2eDatabase, queryScalar } from "../../../database.js";
+import { queryScalar } from "../../../database.js";
+import { resetAttendeeCheckIn } from "../../../data-graphs/attendance.js";
 import {
   TEST_COMMUNITY_TITLE,
   TEST_GROUP_IDS,
@@ -611,16 +612,11 @@ const readScannerColors = async (page) => {
 
 /** Resets the scanner event_attendee row to a confirmed state. */
 const resetScannerAttendee = () => {
-  queryE2eDatabase(`
-    update event_attendee
-    set
-      check_in_code = '${CHECK_IN_CODE}',
-      checked_in = false,
-      checked_in_at = null,
-      status = 'confirmed'
-    where event_id = '${TEST_OPEN_CHECK_IN_EVENT.id}'
-    and user_id = '${TEST_USER_IDS.pending2}'
-  `);
+  resetAttendeeCheckIn({
+    checkInCode: CHECK_IN_CODE,
+    eventId: TEST_OPEN_CHECK_IN_EVENT.id,
+    userId: TEST_USER_IDS.pending2,
+  });
 };
 
 /** Decodes a credential through the simulated camera and waits for the scan response. */

@@ -1,0 +1,12 @@
+- /children: deep-equal
+- text: Display Name *
+- textbox "Display Name *": /E2E aria community [0-9a-f]{8}/
+- paragraph: /Public name displayed throughout the community platform\. Max \d+ characters\./
+- text: Description *
+- application:
+  - /children: contain
+  - text: Temporary community owned by E2E coverage.
+- paragraph: /Brief description of the community's purpose or focus\. This information will be featured in the community site home page\. Max \d+ characters\./
+- checkbox "Restrict group team management to community admins and groups managers"
+- text: Restrict group team management to community admins and groups managers
+- paragraph: When enabled, group team members cannot add, update, or remove group team members unless they also have a qualifying community role.

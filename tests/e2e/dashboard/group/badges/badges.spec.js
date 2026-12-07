@@ -1,9 +1,10 @@
 import { expect, test } from "../../../fixtures.js";
-import { queryE2eDatabase } from "../../../database.js";
+import { cleanupBadgeDefinitionsByName } from "../../../data-graphs/badges.js";
 import {
   buildE2eUrl,
   expectPaginationNavigation,
   navigateToPath,
+  setToggleChecked,
   uniqueName,
   waitForActionResponse,
 } from "../../../utils.js";
@@ -88,7 +89,7 @@ test.describe("group badge definitions", () => {
     await addDialog.getByLabel("Name").fill(badgeName);
     await addDialog.getByLabel("Description").fill(description);
     await addDialog.getByLabel("Criteria").fill("Receive a server validation error.");
-    await addDialog.getByLabel("Badge artwork 1").check({ force: true });
+    await setToggleChecked(addDialog.getByLabel("Badge artwork 1"), true);
 
     await organizerGroupPage.route("**/dashboard/group/badges", rejectBadgeCreation);
     try {
@@ -178,7 +179,7 @@ test.describe("group badge definitions", () => {
       await addDialog.getByLabel("Name").fill(badgeName);
       await addDialog.getByLabel("Description").fill("Created by the badge lifecycle E2E test.");
       await addDialog.getByLabel("Criteria").fill("Complete the lifecycle E2E scenario.");
-      await addDialog.getByLabel("Badge artwork 1").check({ force: true });
+      await setToggleChecked(addDialog.getByLabel("Badge artwork 1"), true);
       await waitForActionResponse(
         organizerGroupPage,
         () => addDialog.getByRole("button", { name: "Add badge" }).click(),
@@ -254,11 +255,3 @@ test.describe("group badge definitions", () => {
     }
   });
 });
-
-/** Deletes named badge definitions from the badge table. */
-const cleanupBadgeDefinitionsByName = (names) => {
-  queryE2eDatabase(`
-    delete from badge
-    where name in (${names.map((name) => `'${name.replaceAll("'", "''")}'`).join(", ")});
-  `);
-};

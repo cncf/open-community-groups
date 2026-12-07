@@ -2,22 +2,35 @@ import { expect, test } from "../../../fixtures.js";
 
 import { expectAriaSnapshot, expectPageLayout } from "../../../snapshots.js";
 import { navigateToPath } from "../../../utils.js";
-import { getDashboardMenu, getMobileNotice, setupAriaCommunity } from "../aria-helpers.js";
+import {
+  expectTabsLoadInDesktopVersion,
+  getDashboardMenu,
+  getMobileNotice,
+  setupAriaCommunity,
+} from "../aria-helpers.js";
 
-// Every community dashboard tab; on mobile they all show the mobile notice instead of the content.
+// Every community dashboard tab, with a locator in the dashboard content that only that tab renders;
+// on mobile they all show the mobile notice instead of the content.
 const COMMUNITY_TABS = [
-  "analytics",
-  "contact",
-  "event-categories",
-  "group-categories",
-  "groups",
-  "logs",
-  "regions",
-  "settings",
-  "team",
+  { ready: (content) => content.getByRole("tablist", { name: "Analytics summary" }), tab: "analytics" },
+  { ready: (content) => content.locator("#community-contact-form"), tab: "contact" },
+  {
+    ready: (content) => content.getByRole("button", { exact: true, name: "Add Event Category" }),
+    tab: "event-categories",
+  },
+  {
+    ready: (content) => content.getByRole("button", { exact: true, name: "Add Group Category" }),
+    tab: "group-categories",
+  },
+  { ready: (content) => content.getByRole("button", { exact: true, name: "Add Group" }), tab: "groups" },
+  { ready: (content) => content.getByRole("table", { name: "Audit logs table" }), tab: "logs" },
+  { ready: (content) => content.getByRole("button", { exact: true, name: "Add Region" }), tab: "regions" },
+  { ready: (content) => content.locator("#settings-form"), tab: "settings" },
+  { ready: (content) => content.getByRole("button", { exact: true, name: "Add member" }), tab: "team" },
 ];
 
-// The tabs' own aria.spec.js files cover their content, also in the mobile desktop version.
+// The tabs' own aria.spec.js files capture their content on desktop, and team also in the mobile
+// desktop version; the last test checks that every tab loads its content there.
 test.describe("community dashboard shell ARIA snapshots", () => {
   test("matches the desktop header and menu", async ({ adminCommunityPage, owned }) => {
     // Load the default tab of a temporary community.
@@ -59,7 +72,7 @@ test.describe("community dashboard shell ARIA snapshots", () => {
     const main = adminCommunityPage.locator("#dashboard-main-content");
     const notice = getMobileNotice(adminCommunityPage);
 
-    for (const tab of COMMUNITY_TABS) {
+    for (const { tab } of COMMUNITY_TABS) {
       await test.step(tab, async () => {
         // Load the tab of the seeded community with the most dashboard data.
         await navigateToPath(adminCommunityPage, `/dashboard/community?tab=${tab}`);
@@ -69,5 +82,14 @@ test.describe("community dashboard shell ARIA snapshots", () => {
         await expectPageLayout(adminCommunityPage, { regions: [header, notice] });
       });
     }
+  });
+
+  test("every tab loads its content in the mobile desktop version @mobile", async ({
+    adminCommunityPage,
+  }) => {
+    await expectTabsLoadInDesktopVersion(adminCommunityPage, {
+      path: "/dashboard/community",
+      tabs: COMMUNITY_TABS,
+    });
   });
 });

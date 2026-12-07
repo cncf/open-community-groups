@@ -1,3 +1,4 @@
+- /children: deep-equal
 - button "Back to surveys"
 - text: Survey results
 - heading "E2E ARIA survey" [level=2]

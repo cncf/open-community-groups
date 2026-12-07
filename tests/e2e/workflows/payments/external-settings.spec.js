@@ -1,14 +1,22 @@
 import { expect, test } from "../../fixtures.js";
 
-import { queryE2eDatabase } from "../../database.js";
+import { setTestEventFlag } from "../../data-graphs/events.js";
+import { clearGroupCountry } from "../../data-graphs/groups.js";
+import { resetExternalPaymentFixtures, setExternalPaymentCountries } from "../../data-graphs/payments.js";
+import { queryE2eDatabase, restoreRow, snapshotRow } from "../../database.js";
 import { TEST_EXTERNAL_PAYMENT_EVENTS, TEST_USER_IDS } from "../../seed.js";
 import { getAttendButton, getCheckoutButton, getTicketModal } from "../../site/event/helpers.js";
-import { confirmAlert, dismissAlert, navigateToPath, waitForActionResponse } from "../../utils.js";
+import {
+  confirmAlert,
+  dismissAlert,
+  navigateToPath,
+  setToggleChecked,
+  waitForActionResponse,
+} from "../../utils.js";
 import {
   EXTERNAL_GROUP_ID,
   markExternalPurchasePaid,
   openExternalEvent,
-  resetExternalPaymentFixtures,
   startExternalCheckout,
 } from "./external-helpers.js";
 
@@ -30,7 +38,7 @@ test.describe("external payment settings", () => {
 
     // Create a valid hold before removing the group's country from the allowlist.
     await startExternalCheckout(member1Page, event);
-    queryE2eDatabase("select sync_external_payments_config(array['CA']::text[], 72, 336);");
+    setExternalPaymentCountries(["CA"]);
 
     try {
       // Verify eligibility loss rejects new paid registrations with actionable feedback.
@@ -76,7 +84,7 @@ test.describe("external payment settings", () => {
       ).toBe("completed");
     } finally {
       // Restore operator eligibility for later journeys.
-      queryE2eDatabase("select sync_external_payments_config(array['US']::text[], 72, 336);");
+      setExternalPaymentCountries(["US"]);
     }
   });
 
@@ -85,6 +93,7 @@ test.describe("external payment settings", () => {
   }) => {
     const settingsPath = "/dashboard/group?tab=settings";
     const toggleName = "Collect ticket payments outside this platform";
+    const groupSnapshot = snapshotRow({ key: { group_id: EXTERNAL_GROUP_ID }, table: "group" });
 
     try {
       // Eligible groups receive the active toggle and its visual switch track.
@@ -101,7 +110,7 @@ test.describe("external payment settings", () => {
       await expect(legalName).toHaveAttribute("required", "");
 
       // Removing the country from the allowlist leaves the toggle visible but inert.
-      queryE2eDatabase("select sync_external_payments_config(array['CA']::text[], 72, 336);");
+      setExternalPaymentCountries(["CA"]);
       await navigateToPath(organizerExternalGroupPage, settingsPath);
       const ineligibleToggle = organizerExternalGroupPage.getByRole("checkbox", { name: toggleName });
       await expect(ineligibleToggle).toHaveCount(1);
@@ -116,11 +125,7 @@ test.describe("external payment settings", () => {
       );
 
       // A missing country explains that the location must be saved first.
-      queryE2eDatabase(`
-        update "group"
-        set country_code = null, country_name = null
-        where group_id = '${EXTERNAL_GROUP_ID}';
-      `);
+      clearGroupCountry({ groupId: EXTERNAL_GROUP_ID });
       await navigateToPath(organizerExternalGroupPage, settingsPath);
       await expect(
         organizerExternalGroupPage.getByRole("checkbox", {
@@ -132,12 +137,8 @@ test.describe("external payment settings", () => {
       );
     } finally {
       // Restore payment eligibility and the external group location.
-      queryE2eDatabase(`
-        select sync_external_payments_config(array['US']::text[], 72, 336);
-        update "group"
-        set country_code = 'US', country_name = 'United States'
-        where group_id = '${EXTERNAL_GROUP_ID}';
-      `);
+      setExternalPaymentCountries(["US"]);
+      restoreRow(groupSnapshot);
     }
   });
 
@@ -150,11 +151,12 @@ test.describe("external payment settings", () => {
     try {
       // Published external events prevent organizers from disabling the rail.
       await navigateToPath(organizerExternalGroupPage, settingsPath);
-      await organizerExternalGroupPage
-        .getByRole("checkbox", {
+      await setToggleChecked(
+        organizerExternalGroupPage.getByRole("checkbox", {
           name: "Collect ticket payments outside this platform",
-        })
-        .uncheck({ force: true });
+        }),
+        false,
+      );
       await waitForActionResponse(organizerExternalGroupPage, () => updateSettingsButton.click(), {
         method: "PUT",
         status: 422,
@@ -165,7 +167,7 @@ test.describe("external payment settings", () => {
       });
 
       // An eligible country change still cannot strand events in another country.
-      queryE2eDatabase("select sync_external_payments_config(array['US', 'CA']::text[], 72, 336);");
+      setExternalPaymentCountries(["US", "CA"]);
       await navigateToPath(organizerExternalGroupPage, settingsPath);
       // The component clears the code whenever the country name changes, so set it last.
       for (const [fieldId, value] of [
@@ -187,7 +189,7 @@ test.describe("external payment settings", () => {
       });
     } finally {
       // Restore the external payment allowlist.
-      queryE2eDatabase("select sync_external_payments_config(array['US']::text[], 72, 336);");
+      setExternalPaymentCountries(["US"]);
     }
   });
 
@@ -395,17 +397,15 @@ test.describe("external payment settings", () => {
       TEST_EXTERNAL_PAYMENT_EVENTS.lifecycle.id,
       TEST_EXTERNAL_PAYMENT_EVENTS.capacity.id,
       TEST_EXTERNAL_PAYMENT_EVENTS.copyFree.id,
-    ]
-      .map((eventId) => `'${eventId}'`)
-      .join(", ");
-    queryE2eDatabase(`update event set test_event = false where event_id in (${copySourceIds});`);
+    ];
+    setTestEventFlag({ eventIds: copySourceIds, testEvent: false });
 
     try {
       // Copy external payment values between source events in the blank form.
       await copyExternalPaymentFormValues(organizerExternalGroupPage);
     } finally {
       // Restore the copied source events to seeded test visibility.
-      queryE2eDatabase(`update event set test_event = true where event_id in (${copySourceIds});`);
+      setTestEventFlag({ eventIds: copySourceIds, testEvent: true });
     }
   });
 });

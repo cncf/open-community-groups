@@ -10,6 +10,7 @@ import {
   futureDate,
   navigateToPath,
   selectTimezone,
+  setToggleChecked,
   uniqueName,
   waitForActionResponse,
   waitForResponseMatching,
@@ -260,7 +261,7 @@ test.describe("group dashboard event Tickets tab", () => {
     await eventKind.selectOption("hybrid");
     await expect(eventKind).toHaveValue("hybrid");
     await expect(eventKind).toHaveJSProperty("validationMessage", "");
-    await organizerGroupPage.locator('button[data-section="date-venue"]').click({ force: true });
+    await organizerGroupPage.locator('button[data-section="date-venue"]').click();
     await fillEventVenue(organizerGroupPage, {
       address: "123 Tax Rate Way",
       city: "New York",
@@ -385,8 +386,8 @@ test.describe("group dashboard event Tickets tab", () => {
       "description",
       "Paid dashboard event used to cover admission tiers and discount codes.",
     );
-    await organizerGroupPage.locator("#toggle_test_event").check({ force: true });
-    await organizerGroupPage.locator("#toggle_waitlist_enabled").check({ force: true });
+    await setToggleChecked(organizerGroupPage.locator("#toggle_test_event"), true);
+    await setToggleChecked(organizerGroupPage.locator("#toggle_waitlist_enabled"), true);
 
     // Configure a meeting-safe capacity before automatic meeting selection.
     await setAutomaticMeetingCapacity(organizerGroupPage);

@@ -1,6 +1,7 @@
 import { expect, test } from "../../fixtures.js";
-import { queryE2eDatabase, queryE2eDatabaseRows, sqlUuid, sqlUuidArray } from "../../database.js";
-import { cleanupEventsByIds } from "../../data-graphs/events.js";
+import { queryE2eDatabaseRows } from "../../database.js";
+import { setupOwnedAttendee } from "../../data-graphs/attendance.js";
+import { cleanupEventSpeakers, cleanupEventsByIds, setupEventSpeakers } from "../../data-graphs/events.js";
 import { TEST_EVENT_CATEGORY_IDS, TEST_GROUP_AUDIENCE_IDS, TEST_USER_IDS } from "../../seed.js";
 import {
   futureDate,
@@ -179,7 +180,7 @@ test.describe("recurring event workflows", () => {
     const eventIds = listEventIdsByName(eventName);
 
     // Make Pending Two a speaker on every occurrence so the first publish welcomes them once.
-    addSeriesSpeakers(eventIds, TEST_USER_IDS.pending2);
+    setupEventSpeakers({ eventIds, userId: TEST_USER_IDS.pending2 });
 
     // Publish the full series and assert member/team fan-out plus the speaker welcome.
     const firstPublishCheckpoint = notifications.checkpoint();
@@ -201,7 +202,7 @@ test.describe("recurring event workflows", () => {
     );
 
     // Remove the speakers again: the republish and cancellation expectations below exclude them.
-    removeSeriesSpeakers(eventIds);
+    cleanupEventSpeakers({ eventIds });
     await expect(eventRows.first()).toContainText("Published");
     await expect(eventRows.nth(1)).toContainText("Published");
     await expect(eventRows.nth(2)).toContainText("Published");
@@ -230,7 +231,9 @@ test.describe("recurring event workflows", () => {
     await expect(eventRows.nth(2)).toContainText("Published");
 
     // Attach one attendee to each occurrence so series cancellation has exact recipients.
-    addSeriesCancellationAttendees(eventIds, TEST_USER_IDS.member2);
+    for (const eventId of eventIds) {
+      setupOwnedAttendee({ eventId, userId: TEST_USER_IDS.member2 });
+    }
 
     // Cancel the full series and assert occurrence attendee fan-out.
     const cancelCheckpoint = notifications.checkpoint();
@@ -283,29 +286,6 @@ test.describe("recurring event workflows", () => {
   });
 });
 
-/** Inserts event_attendee rows for seeded series cancellation coverage. */
-const addSeriesCancellationAttendees = (eventIds, userId) => {
-  if (eventIds.length === 0) {
-    return;
-  }
-
-  queryE2eDatabase(`
-    insert into event_attendee (event_id, user_id, status)
-    select owned_event.event_id, '${userId}', 'confirmed'
-    from unnest(array[${eventIds.map((eventId) => `'${eventId}'::uuid`).join(", ")}]) as owned_event(event_id)
-    on conflict (event_id, user_id) do nothing;
-  `);
-};
-
-/** Adds the user as a speaker on every given event. */
-const addSeriesSpeakers = (eventIds, userId) => {
-  queryE2eDatabase(`
-    insert into event_speaker (event_id, user_id, featured)
-    select event_id, ${sqlUuid(userId)}, false
-    from unnest(${sqlUuidArray(eventIds)}) as event_id;
-  `);
-};
-
 /** Returns event identifiers from the event table for a matching name. */
 const listEventIdsByName = (eventName) => {
   const escapedName = eventName.replace(/'/g, "''");
@@ -328,11 +308,6 @@ const listSessionLabelEventIds = (eventIds) =>
     where s.event_id = any(array[${eventIds.map((eventId) => `'${eventId}'::uuid`).join(", ")}])
     order by s.starts_at, s.event_id
   `);
-
-/** Removes every speaker from the given events. */
-const removeSeriesSpeakers = (eventIds) => {
-  queryE2eDatabase(`delete from event_speaker where event_id = any(${sqlUuidArray(eventIds)});`);
-};
 
 /** Selects a scoped recurring-event action and waits for the series request. */
 const selectScopedAction = async (page, row, action, scopeButtonName) => {

@@ -1,5 +1,6 @@
+- /children: deep-equal
 - region "Inbox":
-  - text: ""
+  - text: Inbox
   - link "Open documentation":
     - /url: /docs#/guides/user-dashboard?id=inbox-conversations-with-organizers
   - paragraph: Your conversations with group organizers.
@@ -19,5 +20,5 @@
     - rowgroup:
       - row "No conversations with this status Choose another status to see more conversations.":
         - cell "No conversations with this status Choose another status to see more conversations.":
-          - text: ""
+          - text: No conversations with this status
           - paragraph: Choose another status to see more conversations.

@@ -7,6 +7,7 @@ import {
   cleanupEventSurveys,
   cleanupEventSurveysByTitle,
   cleanupSurveyRespondents,
+  markOwnedSurveyOpenNotificationSent,
   setupOwnedEventSurvey,
   setupOwnedSurveyRespondents,
   setupOwnedSurveyResponse,
@@ -224,11 +225,7 @@ test.describe("group dashboard event surveys tab", () => {
 
     try {
       // Record that the opening email of the second survey was already sent.
-      queryE2eDatabase(`
-        update event_survey
-        set open_notification_processed_at = current_timestamp, open_notification_recipients = 0
-        where event_survey_id = '${emailed.id}'::uuid;
-      `);
+      markOwnedSurveyOpenNotificationSent(emailed.id);
 
       // Mark the draft ready and verify it is scheduled to open later.
       const content = await openSurveysTab(page);

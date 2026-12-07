@@ -1,27 +1,7 @@
 import { expect } from "../../fixtures.js";
 
-import { queryE2eDatabase } from "../../database.js";
+import { queryE2eDatabase, sqlString } from "../../database.js";
 import { navigateToPath } from "../../utils.js";
-
-/** Ages an unverified user's verification code past the 2-minute resend cooldown. */
-export const ageEmailVerificationCode = (email) => {
-  const escapedEmail = email.replace(/'/g, "''");
-
-  queryE2eDatabase(`
-    update email_verification_code evc
-    set created_at = current_timestamp - interval '3 minutes'
-    from "user" u
-    where evc.user_id = u.user_id
-    and lower(u.email) = lower('${escapedEmail}')
-  `);
-};
-
-/** Deletes a browser-created auth user by exact username. */
-export const deleteUserByUsername = (username) => {
-  const escapedUsername = username.replace(/'/g, "''");
-
-  queryE2eDatabase(`delete from "user" where username = '${escapedUsername}'`);
-};
 
 /** Fills the email sign-up form using the provided account details. */
 export const fillSignUpForm = async (page, user) => {
@@ -41,11 +21,8 @@ export const logInWithEmail = async (page, user) => {
 };
 
 /** Reads the created user id for notification assertions. */
-export const readUserIdByUsername = (username) => {
-  const escapedUsername = username.replace(/'/g, "''");
-
-  return queryE2eDatabase(`select user_id from "user" where username = '${escapedUsername}'`) || null;
-};
+export const readUserIdByUsername = (username) =>
+  queryE2eDatabase(`select user_id from "user" where username = ${sqlString(username)}`) || null;
 
 /** Completes the sign-up form using email and password credentials. */
 export const signUpWithEmail = async (page, user) => {
@@ -102,12 +79,11 @@ export const waitForPasswordResetPath = async (email) => {
 
 /** Reads the email verification code for a newly created user from the E2E DB. */
 const readEmailVerificationCode = (email) => {
-  const escapedEmail = email.replace(/'/g, "''");
   const sql = `
     select evc.email_verification_code_id
     from email_verification_code evc
     join "user" u on u.user_id = evc.user_id
-    where u.email = '${escapedEmail}'
+    where u.email = ${sqlString(email)}
   `;
 
   const output = queryE2eDatabase(sql);
@@ -117,14 +93,13 @@ const readEmailVerificationCode = (email) => {
 
 /** Reads the latest password reset notification path for a user from the E2E DB. */
 const readPasswordResetPath = (email) => {
-  const escapedEmail = email.replace(/'/g, "''");
   const sql = `
     select ntd.data->>'link'
     from notification n
     join notification_template_data ntd using (notification_template_data_id)
     join "user" u using (user_id)
     where n.kind = 'password-reset'
-    and lower(u.email) = lower('${escapedEmail}')
+    and lower(u.email) = lower(${sqlString(email)})
     order by n.created_at desc
     limit 1
   `;

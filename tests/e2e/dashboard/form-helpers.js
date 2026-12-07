@@ -171,21 +171,6 @@ export const fillKeyValueInputs = async (component, items) => {
   }
 };
 
-/** Fills the group location fields with deterministic values. */
-export const fillGroupLocation = async (page, values) => {
-  await page.locator("#group-location-search-city").fill(values.city);
-  await page.locator("#group-location-search-state").fill(values.state);
-  await page.locator("#group-location-search-country_name").fill(values.countryName);
-  await page.locator("#group-location-search-latitude").fill(values.latitude);
-  await page.locator("#group-location-search-longitude").fill(values.longitude);
-  await page.locator("#group-location-search-country_code").evaluate((element, value) => {
-    const input = element;
-    input.value = value;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-  }, values.countryCode);
-};
-
 /** Fills the event venue fields with deterministic values. */
 export const fillEventVenue = async (page, values) => {
   await page.locator("#location-search-venue_name").fill(values.name);

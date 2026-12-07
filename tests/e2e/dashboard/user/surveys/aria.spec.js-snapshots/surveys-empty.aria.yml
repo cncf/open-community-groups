@@ -1,3 +1,4 @@
+- /children: deep-equal
 - text: Surveys
 - link "Open documentation":
   - /url: /docs#/guides/user-dashboard?id=surveys-event-feedback
@@ -13,5 +14,5 @@
   - rowgroup:
     - row "No surveys yet Surveys appear here when the organizers of an event you attended ask for your feedback.":
       - cell "No surveys yet Surveys appear here when the organizers of an event you attended ask for your feedback.":
-        - text: ""
+        - text: No surveys yet
         - paragraph: Surveys appear here when the organizers of an event you attended ask for your feedback.

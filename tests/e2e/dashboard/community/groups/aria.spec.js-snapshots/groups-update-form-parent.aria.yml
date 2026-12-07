@@ -1,0 +1,7 @@
+- /children: deep-equal
+- text: Parent group
+- paragraph: Optional single-level relationship to another group.
+- text: Parent group
+- combobox "Parent group":
+  - option "No parent group" [selected]
+- paragraph: Choose an active same-community parent group that you can manage. Parents cannot be deleted, inactive, or subgroups. Keeping the current parent is allowed even if it is no longer active; clearing the parent only requires permission on this group.

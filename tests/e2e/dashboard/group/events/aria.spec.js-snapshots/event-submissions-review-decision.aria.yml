@@ -1,3 +1,4 @@
+- /children: deep-equal
 - tabpanel:
   - status: This is the group's final decision on this submission, not an individual assessment. Once saved, it is final. The speaker will receive this update and can review it in their Submissions tab.
   - text: Decision

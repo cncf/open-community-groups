@@ -91,13 +91,16 @@ jobs:
               - 'ocg-server/templates/common/base.html'
               - 'ocg-server/templates/common/scripts/**'
               - 'tests/unit/**'
-            # Everything Prettier, oxlint and the e2e locator check read, and the e2e scripts with
-            # their tests. The Rust and pgTAP tests the coverage allowlists reference are checked
-            # by the blocking coverage gates of e2e.yml, which those sources trigger.
+            # Everything Prettier, oxlint and the e2e locator, hygiene and ARIA snapshot checks
+            # read (the snapshot check reads the seeded IDs of the e2e seed SQL), and the e2e
+            # scripts with their tests. The Rust and pgTAP tests the coverage allowlists reference
+            # are checked by the blocking coverage gates of e2e.yml, which those sources trigger.
             js_lint:
               - '.github/actions/install-oxlint/**'
               - '.github/workflows/ci.yml'
               - '.oxlintrc.json'
+              - 'database/tests/data/e2e.sql'
+              - 'database/tests/data/e2e/**'
               - 'ocg-server/static/js/**'
               - 'ocg-server/static/js/.prettierrc.yaml'
               - 'ocg-server/templates/**/*.js'
@@ -177,8 +180,10 @@ jobs:
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "22"
-      - name: Check e2e locators
+      - name: Check e2e locators and test hygiene
         run: node tests/e2e/scripts/check-locators.js
+      - name: Check e2e ARIA snapshots
+        run: node tests/e2e/scripts/check-aria-snapshots.js
       - name: Run e2e script tests
         run: node --test tests/e2e/scripts/*.test.js
 

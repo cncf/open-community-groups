@@ -5,7 +5,7 @@ import {
   setupCommunityTaxonomyItem,
 } from "../../../data-graphs/communities.js";
 import { setupTemporaryGroup } from "../../../data-graphs/groups.js";
-import { enableDesktopVersion, expectAriaSnapshot, expectPageLayout } from "../../../snapshots.js";
+import { expectAriaSnapshot, expectPageLayout } from "../../../snapshots.js";
 import { openCommunityDashboardView, setupAriaCommunity } from "../aria-helpers.js";
 
 // Community taxonomies: form id, data-graph kind, item noun and dashboard tab, which also prefixes the snapshots.
@@ -28,14 +28,6 @@ const TAXONOMIES = {
 test.describe("community dashboard taxonomy ARIA snapshots", () => {
   for (const taxonomy of Object.values(TAXONOMIES)) {
     test(`matches the desktop ${taxonomy.tab} views`, async ({ adminCommunityPage, owned }) => {
-      await expectTaxonomyViews({ owned, page: adminCommunityPage, taxonomy });
-    });
-
-    test(`matches the ${taxonomy.tab} views in the mobile desktop version @mobile`, async ({
-      adminCommunityPage,
-      owned,
-    }) => {
-      await enableDesktopVersion(adminCommunityPage);
       await expectTaxonomyViews({ owned, page: adminCommunityPage, taxonomy });
     });
   }

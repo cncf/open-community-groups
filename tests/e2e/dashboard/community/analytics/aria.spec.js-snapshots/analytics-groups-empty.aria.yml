@@ -1,3 +1,4 @@
+- /children: deep-equal
 - text: Analytics
 - link "Open documentation":
   - /url: /docs#/guides/community-dashboard?id=analytics-momentum

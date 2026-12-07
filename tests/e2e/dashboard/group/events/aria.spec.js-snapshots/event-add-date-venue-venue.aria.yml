@@ -1,0 +1,37 @@
+- /children: deep-equal
+- text: Venue Information
+- paragraph: Location details for in-person and hybrid events.
+- button "Clear location details": Clear location
+- textbox "Search for a location":
+  - /placeholder: Search for a venue or address...
+- button "Search" [disabled]
+- paragraph: If any fields remain empty or incomplete after the search, fill in the missing details manually.
+- text: Venue Name
+- textbox "Venue Name"
+- paragraph: Name of the venue where the event takes place.
+- text: Address
+- textbox "Address"
+- paragraph: Street address of the venue.
+- text: City
+- textbox "City"
+- paragraph: City where the venue is located.
+- text: Zip Code
+- textbox "Zip Code"
+- paragraph: Postal/zip code of the venue.
+- text: State/Province
+- textbox "State/Province"
+- paragraph: State, province, or region.
+- text: Country
+- textbox "Country"
+- paragraph: Country where the venue is located.
+- text: State/Province Code
+- textbox "State/Province Code"
+- paragraph: State or province code used to calculate taxes.
+- text: Country Code *
+- superscript: (required for paid tickets)
+- textbox "Country Code * (required for paid tickets)"
+- paragraph: Country code used to calculate taxes.
+- text: Latitude
+- spinbutton "Latitude"
+- text: Longitude
+- spinbutton "Longitude"

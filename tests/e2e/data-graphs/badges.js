@@ -1,8 +1,20 @@
 import { randomUUID } from "node:crypto";
 
-import { queryE2eDatabase, queryE2eDatabaseRows, sqlString } from "../database.js";
+import { queryE2eDatabase, queryE2eDatabaseRows, sqlString, sqlTextArray, sqlUuid } from "../database.js";
 
 const DEFAULT_BADGE_ARTWORK_FILE_NAME = "e2e-disposable-badge.png";
+
+/**
+ * Deletes a badge artwork row by ID, for artwork a test saved to a group library.
+ * @param {{ badgeArtworkId: string }} ids - Artwork identifier.
+ * @returns {void}
+ */
+export const cleanupBadgeArtwork = ({ badgeArtworkId }) => {
+  queryE2eDatabase(`
+    delete from badge_artwork
+    where badge_artwork_id = ${sqlUuid(badgeArtworkId)};
+  `);
+};
 
 /**
  * Deletes badge award jobs owned by a disposable badge definition.
@@ -77,6 +89,15 @@ export const cleanupBadgeDefinition = ({ badgeId }) => {
 };
 
 /**
+ * Deletes disposable badge definitions created through the UI, found by their unique names.
+ * @param {string[]} names - Exact badge names.
+ * @returns {void}
+ */
+export const cleanupBadgeDefinitionsByName = (names) => {
+  queryE2eDatabase(`delete from badge where name = any(${sqlTextArray(names)});`);
+};
+
+/**
  * Deletes an owned badge status list after any credentials using it have been removed.
  * @param {{ badgeStatusListId?: string }} ids - Owned status-list ID.
  * @returns {void}
@@ -89,6 +110,52 @@ export const cleanupBadgeStatusList = ({ badgeStatusListId }) => {
   queryE2eDatabase(`
     delete from badge_status_list
     where badge_status_list_id = ${sqlString(badgeStatusListId)}::uuid;
+  `);
+};
+
+/**
+ * Reads the badge artwork row a group library holds for a file, so a test can find a saved
+ * artwork or put a removed one back with `restoreBadgeArtwork`.
+ * @param {{ fileName: string, groupId: string }} input - Group and artwork file name.
+ * @returns {{ badgeArtworkId: string, createdAt: string, fileName: string, groupId: string }}
+ */
+export const readBadgeArtwork = ({ fileName, groupId }) => {
+  const [row] = queryE2eDatabaseRows(`
+    select badge_artwork_id, created_at
+    from badge_artwork
+    where group_id = ${sqlUuid(groupId)}
+    and file_name = ${sqlString(fileName)}
+  `);
+
+  if (!row) {
+    throw new Error(`Expected badge artwork ${fileName} in group ${groupId}`);
+  }
+
+  const [badgeArtworkId, createdAt] = row;
+
+  return { badgeArtworkId, createdAt, fileName, groupId };
+};
+
+/**
+ * Inserts a badge artwork row read with `readBadgeArtwork` again, unless it still exists.
+ * @param {{ badgeArtworkId: string, createdAt: string, fileName: string, groupId: string }}
+ *   artwork - Row returned by `readBadgeArtwork`.
+ * @returns {void}
+ */
+export const restoreBadgeArtwork = ({ badgeArtworkId, createdAt, fileName, groupId }) => {
+  queryE2eDatabase(`
+    insert into badge_artwork (
+      badge_artwork_id,
+      created_at,
+      file_name,
+      group_id
+    ) values (
+      ${sqlUuid(badgeArtworkId)},
+      ${sqlString(createdAt)}::timestamptz,
+      ${sqlString(fileName)},
+      ${sqlUuid(groupId)}
+    )
+    on conflict do nothing;
   `);
 };
 
@@ -188,6 +255,20 @@ export const setupCredentialRevocation = ({ reason, userBadgeId }) => {
       revocation_reason = ${sqlString(reason)},
       revoked_at = current_timestamp
     where user_badge_id = ${sqlString(userBadgeId)}::uuid;
+  `);
+};
+
+/**
+ * Hides a disposable credential from the user's public profile while it stays active.
+ * `cleanupCredential` still deletes it.
+ * @param {{ userBadgeId: string }} input - Credential created by `setupRevocableCredential`.
+ * @returns {void}
+ */
+export const setupCredentialUnlisting = ({ userBadgeId }) => {
+  queryE2eDatabase(`
+    update user_badge
+    set is_listed = false
+    where user_badge_id = ${sqlUuid(userBadgeId)};
   `);
 };
 

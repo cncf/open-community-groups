@@ -1,6 +1,6 @@
 - /children: deep-equal
 - region "About this community":
-  - text: ""
+  - text: About this community
   - paragraph: Platform engineering community used for end-to-end coverage.
   - text: /Groups \d+ Members \d+ Events \d+ Attendees \d+/
   - link "Explore community groups and events":

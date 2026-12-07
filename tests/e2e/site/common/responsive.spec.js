@@ -53,24 +53,32 @@ test.describe("public responsive layouts", () => {
 
 test.describe("phone sizes", () => {
   for (const publicPage of PUBLIC_PAGES) {
-    for (const size of PHONE_SIZES) {
-      test(`${publicPage.name} fits ${size.width}px @mobile`, async ({ page }) => {
-        // Load the seeded public page at the phone's own size.
-        await page.setViewportSize(size);
-        await loadPublicPage(page, publicPage);
+    test(`${publicPage.name} fits every phone size @mobile`, async ({ page }) => {
+      // Load the seeded public page at the narrowest phone's own size.
+      await page.setViewportSize(PHONE_SIZES[0]);
+      await loadPublicPage(page, publicPage);
 
-        // Verify the page holds its width.
-        await expect.poll(() => getPageOverflow(page)).toBeLessThanOrEqual(0);
-        await expect(page.locator("#main-content")).toBeVisible();
+      for (const size of PHONE_SIZES) {
+        await test.step(`${size.width}x${size.height}`, async () => {
+          // Resize to the phone's own size; the narrowest is already loaded at it. Charts follow
+          // a resize after a delay, so wait for them before measuring.
+          await page.setViewportSize(size);
+          await expect.poll(() => page.evaluate(listChartsNotFillingContainer)).toEqual([]);
 
-        // Verify nothing is cut at the edge by a clipping ancestor.
-        expect(await page.evaluate(listElementsPastViewport)).toEqual([]);
+          // Verify the page holds its width.
+          await expect.poll(() => getPageOverflow(page)).toBeLessThanOrEqual(0);
+          await expect(page.locator("#main-content")).toBeVisible();
 
-        // Verify the header, a pinned heading and the bar leave most of the screen.
-        const contentHeight = await page.evaluate(measureContentHeight);
-        expect(contentHeight).toBeGreaterThanOrEqual(size.height / 2);
-      });
-    }
+          // Verify nothing is cut at the edge by a clipping ancestor, once the resize has settled.
+          await expect.poll(() => page.evaluate(listElementsPastViewport)).toEqual([]);
+
+          // Verify the header, a pinned heading and the bar leave most of the screen.
+          await expect
+            .poll(() => page.evaluate(measureContentHeight))
+            .toBeGreaterThanOrEqual(size.height / 2);
+        });
+      }
+    });
   }
 });
 
@@ -107,6 +115,18 @@ test.describe("phone sm flip", () => {
     });
   }
 });
+
+/**
+ * Lists the charts whose canvas has not taken its container's width yet, runs in the page.
+ * @returns {string[]} Container ids.
+ */
+const listChartsNotFillingContainer = () =>
+  [...document.querySelectorAll("[_echarts_instance_]")]
+    .filter((container) => {
+      const canvas = container.querySelector("canvas");
+      return canvas && Math.abs(canvas.getBoundingClientRect().width - container.clientWidth) > 1;
+    })
+    .map((container) => container.id);
 
 /**
  * Lists rendered text that ends past the viewport outside a scroller, runs in the page.

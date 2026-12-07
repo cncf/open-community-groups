@@ -1,3 +1,4 @@
+- /children: deep-equal
 - button "Back to surveys"
 - text: Survey results
 - heading "E2E ARIA survey" [level=2]
@@ -23,4 +24,4 @@
     - listitem:
       - paragraph: Great talks.
   - paragraph: Showing 1 of 1 answer
-  - 'button "View 1 answer: Any feedback?"'
+  - 'button "View 1 answer: Any feedback?"': View 1 answer

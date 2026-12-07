@@ -891,12 +891,11 @@ test.describe("site header", () => {
     const startX = box.x + box.width / 2;
     const startY = box.y + box.height / 2;
 
-    // A short, slow drag leaves the sheet where it was.
+    // A drag shorter than both the close and the flick distance leaves the sheet where it was.
     await page.mouse.move(startX, startY);
     await page.mouse.down();
     await page.mouse.move(startX, startY + 20);
     await expect.poll(() => panel.evaluate((element) => element.style.translate)).toBe("0px 20px");
-    await page.waitForTimeout(100);
     await page.mouse.up();
     await expect(userMenu).toBeVisible();
     await expect.poll(() => panel.evaluate((element) => element.style.translate)).toBe("");

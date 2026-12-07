@@ -1,5 +1,6 @@
 import { expect, test } from "../../../fixtures.js";
-import { queryE2eDatabase, withRowRestore } from "../../../database.js";
+import { withRowRestore } from "../../../database.js";
+import { cleanupGroupSponsorsByName } from "../../../data-graphs/groups.js";
 import {
   confirmAlert,
   expectPaginationNavigation,
@@ -229,7 +230,7 @@ test.describe("group dashboard sponsors view", () => {
       await expect(dashboardContent.locator("tr", { hasText: sponsorName })).toHaveCount(0);
     } finally {
       // Delete the temporary sponsor if UI cleanup did not finish.
-      deleteSponsorByName(sponsorName);
+      cleanupGroupSponsorsByName(sponsorName);
     }
   });
 
@@ -336,10 +337,3 @@ test.describe("group dashboard sponsors view", () => {
     await expect(updateButton).toHaveAttribute("title", "Your role cannot update sponsors.");
   });
 });
-
-/** Deletes a named sponsor from the group_sponsor table. */
-const deleteSponsorByName = (sponsorName) => {
-  const escapedName = sponsorName.replace(/'/g, "''");
-
-  queryE2eDatabase(`delete from group_sponsor where name = '${escapedName}'`);
-};

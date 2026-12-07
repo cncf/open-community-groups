@@ -1,3 +1,4 @@
+- /children: deep-equal
 - main:
   - text: Automatic payment processing is unavailable. Historical records remain accessible, and external refunds can still be recorded after the money is returned outside OCG. Refunds
   - link "Open documentation":
@@ -27,5 +28,5 @@
     - rowgroup:
       - row "No refunds found There is no unfinished refund work for this group.":
         - cell "No refunds found There is no unfinished refund work for this group.":
-          - text: ""
+          - text: No refunds found
           - paragraph: There is no unfinished refund work for this group.

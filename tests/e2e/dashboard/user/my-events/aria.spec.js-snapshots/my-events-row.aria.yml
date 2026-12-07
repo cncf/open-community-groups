@@ -1,6 +1,7 @@
+- /children: deep-equal
 - row /Platform Ops Meetup E2E ARIA attended event [A-Z][a-z]{2} \d{2}, \d{4} \d{2}:\d{2} [AP]M UTC Attendee/:
   - rowheader "Platform Ops Meetup E2E ARIA attended event":
-    - text: ""
+    - text: Platform Ops Meetup
     - link "E2E ARIA attended event":
       - /url: /e2e-test-community/group/test-group-alpha/event/e2e-aria-attended-event
   - cell /[A-Z][a-z]{2} \d{2}, \d{4} \d{2}:\d{2} [AP]M UTC/

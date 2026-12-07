@@ -1,2 +1,3 @@
+- /children: deep-equal
 - text: Sessions Sessions cannot be added yet
 - paragraph: Please set the event start and end dates in the Date & Venue tab first.

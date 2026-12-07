@@ -1,6 +1,7 @@
 import { expect, test } from "../../fixtures.js";
 import { getRefundRow, openRefundsDashboard } from "../../dashboard/group/refunds/helpers.js";
 import { getPurchaseRow, openPurchasesDashboard } from "../../dashboard/user/helpers.js";
+import { resetStripeWebhookFixtures } from "../../data-graphs/payments.js";
 import { queryE2eDatabase } from "../../database.js";
 import { TEST_COMMUNITY_NAME, TEST_GROUP_SLUGS, TEST_USER_IDS, TEST_WEBHOOK_EVENTS } from "../../seed.js";
 import { getAttendButton, waitForAttendanceState } from "../../site/event/helpers.js";
@@ -31,11 +32,11 @@ const STALE_STRIPE_TIMESTAMP = 1;
 
 test.describe("Stripe payment webhooks", () => {
   test.beforeEach(() => {
-    restoreStripeWebhookFixtures();
+    resetStripeWebhookFixtures();
   });
 
   test.afterEach(() => {
-    restoreStripeWebhookFixtures();
+    resetStripeWebhookFixtures();
   });
 
   test("expires a checkout hold and releases public ticket capacity", async ({ pending1Page, request }) => {
@@ -532,82 +533,6 @@ const refundUpdatedBody = ({
       status,
     },
   });
-
-/** Restores Stripe webhook fixture rows across event_purchase and refund tables. */
-const restoreStripeWebhookFixtures = () => {
-  queryE2eDatabase(`
-    update event_purchase
-    set
-      hold_expires_at = current_timestamp + interval '2 days',
-      provider_checkout_url = 'https://checkout.stripe.test/cs_e2e_webhook_expire',
-      status = 'pending',
-      updated_at = current_timestamp
-    where event_purchase_id = '${TEST_WEBHOOK_EVENTS.expire.pendingPurchaseId}';
-
-    update event_purchase
-    set
-      provider_invoice_hosted_url = null,
-      provider_invoice_id = null,
-      provider_invoice_pdf_url = null,
-      updated_at = current_timestamp
-    where event_purchase_id = '${TEST_WEBHOOK_EVENTS.invoice.purchaseId}';
-
-    update event_purchase
-    set
-      refunded_at = null,
-      status = 'refund-pending',
-      updated_at = current_timestamp
-    where event_purchase_id = '${TEST_WEBHOOK_EVENTS.refund.purchaseId}';
-
-    update event_refund_request
-    set
-      review_note = 'Approved for webhook finalization.',
-      reviewed_at = current_timestamp - interval '1 day',
-      reviewed_by_user_id = '${TEST_USER_IDS.organizer1}',
-      status = 'approving',
-      updated_at = current_timestamp
-    where event_refund_request_id = '${TEST_WEBHOOK_EVENTS.refund.refundRequestId}';
-
-    update payment_job
-    set
-      attempt_count = 0,
-      claim_id = null,
-      claimed_at = null,
-      completed_at = null,
-      failure_message = null,
-      next_attempt_at = current_timestamp + interval '1 year',
-      status = 'pending',
-      updated_at = current_timestamp
-    where payment_job_id = '${TEST_WEBHOOK_EVENTS.refund.paymentJobId}';
-
-    update event_purchase_refund
-    set
-      finalized_at = null,
-      provider_refund_id = '${TEST_WEBHOOK_EVENTS.refund.providerRefundId}',
-      provider_refunded_at = null,
-      review_note = 'Approved for webhook finalization.',
-      status = 'provider-pending',
-      terminal_failure = false,
-      updated_at = current_timestamp
-    where event_purchase_refund_id = '${TEST_WEBHOOK_EVENTS.refund.refundId}';
-
-    insert into event_attendee (
-      event_id,
-      user_id
-    )
-    values (
-      '${TEST_WEBHOOK_EVENTS.refund.id}',
-      '${TEST_USER_IDS.member2}'
-    )
-    on conflict (event_id, user_id) do update
-    set
-      attendance_canceled_at = null,
-      attendance_canceled_by_user_id = null,
-      checked_in = false,
-      checked_in_at = null,
-      status = 'confirmed';
-  `);
-};
 
 /** Builds a Stripe webhook event body for the requested event type. */
 const stripeEventBody = (type, { account, livemode, object }) => ({

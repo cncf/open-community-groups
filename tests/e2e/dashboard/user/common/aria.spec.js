@@ -2,29 +2,18 @@ import { expect, test } from "../../../fixtures.js";
 
 import { expectAriaSnapshot, expectPageLayout } from "../../../snapshots.js";
 import { navigateToPath } from "../../../utils.js";
-import { getDashboardMenu, getMobileNotice } from "../aria-helpers.js";
+import {
+  expectTabsLoadInDesktopVersion,
+  getDashboardMenu,
+  getMobileNotice,
+  USER_TABS,
+} from "../aria-helpers.js";
 
 // Tabs with a mobile layout; every other tab shows the mobile notice instead of the content.
 const MOBILE_TABS = ["check-in", "invitations"];
 
-// Every user dashboard tab.
-const USER_TABS = [
-  "account",
-  "badges",
-  "check-in",
-  "events",
-  "groups",
-  "inbox",
-  "invitations",
-  "logs",
-  "notifications",
-  "purchases",
-  "session-proposals",
-  "submissions",
-  "surveys",
-];
-
-// The tabs' own aria.spec.js files cover their content, also in the mobile desktop version.
+// The tabs' own aria.spec.js files capture their content on desktop, and my groups also in the mobile
+// desktop version; the last test checks that every tab loads its content there.
 test.describe("user dashboard shell ARIA snapshots", () => {
   test("matches the desktop header and menu", async ({ emptyUserPage }) => {
     // Load the default tab as a user without data, so the menu shows no survey count.
@@ -70,7 +59,7 @@ test.describe("user dashboard shell ARIA snapshots", () => {
     const main = member1Page.locator("#dashboard-main-content");
     const notice = getMobileNotice(member1Page);
 
-    for (const tab of USER_TABS) {
+    for (const { tab } of USER_TABS) {
       await test.step(tab, async () => {
         // Load the tab as the user with the most dashboard data.
         await navigateToPath(member1Page, `/dashboard/user?tab=${tab}`);
@@ -85,5 +74,9 @@ test.describe("user dashboard shell ARIA snapshots", () => {
         }
       });
     }
+  });
+
+  test("every tab loads its content in the mobile desktop version @mobile", async ({ member1Page }) => {
+    await expectTabsLoadInDesktopVersion(member1Page, { path: "/dashboard/user", tabs: USER_TABS });
   });
 });

@@ -1,0 +1,24 @@
+- /children: deep-equal
+- text: Location
+- paragraph: Optional location information for the group.
+- button "Clear location details": Clear location
+- textbox "Search for a location":
+  - /placeholder: Search for a city...
+- button "Search" [disabled]
+- paragraph: If any fields remain empty or incomplete after the search, fill in the missing details manually.
+- text: City
+- textbox "City"
+- paragraph: Primary city where the group is located.
+- text: State/Province
+- textbox "State/Province"
+- paragraph: State, province, or region.
+- text: Country
+- textbox "Country"
+- paragraph: Country where the group is located.
+- text: Country Code
+- textbox "Country Code"
+- paragraph: Two-letter country code used for regional features.
+- text: Latitude
+- spinbutton "Latitude"
+- text: Longitude
+- spinbutton "Longitude"

@@ -1,3 +1,4 @@
+- /children: deep-equal
 - list:
   - listitem:
     - button "Activate"

@@ -1,5 +1,5 @@
 import { expect, test } from "../../fixtures.js";
-import { queryE2eDatabase } from "../../database.js";
+import { deleteAuthSession } from "../../data-graphs/auth-sessions.js";
 import { TEST_USER_CREDENTIALS } from "../../seed.js";
 import { buildE2eUrl, logInWithSeededUser, navigateToPath } from "../../utils.js";
 
@@ -90,5 +90,5 @@ const expireSession = async (context) => {
   const sessionCookie = (await context.cookies()).find((cookie) => cookie.name === SESSION_COOKIE_NAME);
 
   expect(sessionCookie, "authenticated context should carry a session cookie").toBeDefined();
-  queryE2eDatabase(`delete from auth_session where auth_session_id = '${sessionCookie.value}'`);
+  deleteAuthSession({ authSessionId: sessionCookie.value });
 };

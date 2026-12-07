@@ -6,7 +6,7 @@ import {
   getLeaveButton,
   waitForAttendanceState,
 } from "../../../site/event/helpers.js";
-import { navigateToPath, uniqueName, waitForActionResponse } from "../../../utils.js";
+import { navigateToPath, setToggleChecked, uniqueName, waitForActionResponse } from "../../../utils.js";
 import { fillVirtualEventDraft, openAddEventForm, publishCurrentEvent } from "./event-form-helpers.js";
 import { waitForEventEditorAfterSave } from "./helpers.js";
 
@@ -175,7 +175,7 @@ const addQuestion = async (page, question) => {
   await dialog.getByLabel("Type", { exact: true }).selectOption(question.kind);
 
   if (question.required) {
-    await dialog.getByLabel("Required").check({ force: true });
+    await setToggleChecked(dialog.getByLabel("Required"), true);
   }
 
   for (let index = 0; index < (question.options || []).length; index += 1) {

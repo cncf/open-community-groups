@@ -1,3 +1,4 @@
+- /children: deep-equal
 - button "Back to surveys"
 - text: Add survey
 - paragraph: New surveys start as drafts. Drafts never email anyone, so you can prepare them before the event.
@@ -12,7 +13,7 @@
   - text: Anonymous responses
   - paragraph: Organizers only see aggregated results of anonymous surveys. Answers are linked to accounts so attendees can edit them, but identities are never shown. Identified surveys show names in the results and the CSV.
   - group "Audience":
-    - text: ""
+    - text: Audience
     - radio "Confirmed attendees" [checked]
     - text: Confirmed attendees
     - radio "Checked-in attendees only"
@@ -25,7 +26,7 @@
   - textbox "Closes at"
   - paragraph: Leave empty to keep the survey open until you close it. Times use the event timezone (UTC).
   - group "Questions":
-    - text: ""
+    - text: Questions
     - paragraph: /Up to \d+ questions\. Ready surveys need at least one question\./
     - text: 0 questions • 0 required
     - button "Add question"

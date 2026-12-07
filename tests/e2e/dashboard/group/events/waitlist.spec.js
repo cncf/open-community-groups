@@ -6,6 +6,11 @@ import {
   setupTicketWaitlistEntry,
 } from "../../../data-graphs/events.js";
 import {
+  cleanupWaitlistEntry,
+  resetWaitlistInviteLab,
+  setupDeclinedWaitlistOffer,
+} from "../../../data-graphs/waitlist.js";
+import {
   TEST_EVENT_IDS,
   TEST_GROUP_IDS,
   TEST_INVITATION_CANCELLATION,
@@ -87,7 +92,7 @@ test.describe("group dashboard waitlist tab", () => {
     await expect(organizerGroupPage.locator('button[data-section="waitlist"]')).toHaveCount(1);
 
     // Remove the last entry before the waitlist tab lazy-loads.
-    removeDisabledWaitlistMember(event);
+    cleanupWaitlistEntry({ eventId: event.eventId, userId: TEST_USER_IDS.member2 });
 
     // Open the waitlist tab and verify the disabled empty state.
     const waitlistContent = await openCurrentEventEditorSection(
@@ -498,7 +503,7 @@ test.describe("group dashboard waitlist tab", () => {
         `),
       ).toBe("waitlist:expired,organizer_invitation:pending");
     } finally {
-      restoreWaitlistInviteFixtures();
+      resetWaitlistInviteLab();
     }
   });
 
@@ -618,7 +623,7 @@ test.describe("group dashboard waitlist tab", () => {
         /[?&]offset=1(&|$)/,
       );
     } finally {
-      restoreWaitlistInviteFixtures();
+      resetWaitlistInviteLab();
     }
   });
 
@@ -629,26 +634,12 @@ test.describe("group dashboard waitlist tab", () => {
   }) => {
     // Seed a declined waitlist offer hidden by the same user's later attendance. Owned cleanups
     // run in reverse: the attendee, then the invite lab offers.
-    owned.defer(restoreWaitlistInviteFixtures);
-    queryE2eDatabase(`
-      insert into admission_offer (
-        created_at,
-        event_id,
-        event_ticket_type_id,
-        expires_at,
-        source,
-        status,
-        user_id
-      ) values (
-        current_timestamp - interval '2 days',
-        '${TEST_WAITLIST_INVITE_EVENT.id}',
-        '${TEST_WAITLIST_INVITE_EVENT.queuedTicketTypeId}',
-        current_timestamp - interval '1 day',
-        'waitlist',
-        'declined',
-        '${TEST_USER_IDS.member2}'
-      );
-    `);
+    owned.defer(resetWaitlistInviteLab);
+    setupDeclinedWaitlistOffer({
+      eventId: TEST_WAITLIST_INVITE_EVENT.id,
+      ticketTypeId: TEST_WAITLIST_INVITE_EVENT.queuedTicketTypeId,
+      userId: TEST_USER_IDS.member2,
+    });
     owned.attendee({
       eventId: TEST_WAITLIST_INVITE_EVENT.id,
       userId: TEST_USER_IDS.member2,
@@ -780,40 +771,6 @@ const queueDisabledWaitlistMember = (event) => {
     ticketTypeId: event.ticketTypeIds.general,
     userId: TEST_USER_IDS.member2,
   });
-};
-
-/**
- * Removes the queued member from a disabled waitlist event.
- * @param {{ eventId: string }} event - Owned event.
- */
-const removeDisabledWaitlistMember = (event) => {
-  queryE2eDatabase(`
-    delete from event_waitlist
-    where event_id = '${event.eventId}'
-    and user_id = '${TEST_USER_IDS.member2}';
-  `);
-};
-
-/** Restores the invite lab waitlist fixtures mutated by organizer invitations. */
-const restoreWaitlistInviteFixtures = () => {
-  queryE2eDatabase(`
-    delete from admission_offer
-    where event_id = '${TEST_WAITLIST_INVITE_EVENT.id}'
-    and admission_offer_id not in (
-      '${TEST_WAITLIST_INVITE_EVENT.expiredOfferId}',
-      '${TEST_WAITLIST_INVITE_EVENT.claimedOfferId}',
-      '${TEST_WAITLIST_INVITE_EVENT.queuedEarlierOfferId}',
-      '${TEST_WAITLIST_INVITE_EVENT.claimedEarlierOfferId}'
-    );
-
-    insert into event_waitlist (event_id, event_ticket_type_id, user_id)
-    values (
-      '${TEST_WAITLIST_INVITE_EVENT.id}',
-      '${TEST_WAITLIST_INVITE_EVENT.queuedTicketTypeId}',
-      '${TEST_USER_IDS.pending1}'
-    )
-    on conflict do nothing;
-  `);
 };
 
 /**

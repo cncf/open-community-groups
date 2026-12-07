@@ -1,3 +1,4 @@
+- /children: deep-equal
 - dialog "Add badge":
   - heading "Add badge" [level=3]
   - button "Close modal"
@@ -8,7 +9,7 @@
   - text: Criteria *
   - textbox "Criteria *"
   - group "Artwork *":
-    - text: ""
+    - text: Artwork *
     - radio "Badge artwork 1"
     - text: Badge artwork 1
   - button "Cancel"

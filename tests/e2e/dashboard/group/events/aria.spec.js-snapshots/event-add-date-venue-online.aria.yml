@@ -1,0 +1,30 @@
+- /children: deep-equal
+- text: Online Event Details
+- paragraph: Meeting information for virtual and hybrid events.
+- radio "Use my own meeting link Paste a Zoom, Teams, Meet, or other link." [checked]
+- text: Use my own meeting link
+- paragraph: Paste a Zoom, Teams, Meet, or other link.
+- 'radio /Create meeting automatically We will create and manage a meeting when you save this event\. Complete these requirements to enable this option: Automatic meeting capacity is based on total seats across all ticket types\. Event must be virtual or hybrid\. Set start and end times\. Total ticket seats \(\d+\) exceed the meeting limit \(\d+\)\. Reduce ticket seats in Tickets\./ [disabled]'
+- text: Create meeting automatically
+- paragraph: We will create and manage a meeting when you save this event.
+- paragraph: "Complete these requirements to enable this option:"
+- paragraph: Automatic meeting capacity is based on total seats across all ticket types.
+- list:
+  - listitem: Event must be virtual or hybrid.
+  - listitem: Set start and end times.
+  - listitem: /Total ticket seats \(\d+\) exceed the meeting limit \(\d+\)\. Reduce ticket seats in Tickets\./
+- text: Meeting URL
+- textbox "Meeting URL":
+  - /placeholder: https://meet.example.com/123456789
+- paragraph: Zoom, Teams, Meet, or any other video link.
+- text: Join instructions (optional)
+- textbox "Join instructions (optional)":
+  - /placeholder: Add passcodes, waiting room details, or other attendee instructions.
+- paragraph: Shown with the meeting details on the public event page.
+- text: Final public recording URL (optional)
+- textbox "Final public recording URL (optional)":
+  - /placeholder: https://youtube.com/watch?v=...
+- paragraph: Optional final recording URL, such as a processed upload or a reviewed provider recording.
+- checkbox "Publish recording publicly"
+- text: Publish recording publicly
+- paragraph: Controls whether public visitors can see the final public recording URL.

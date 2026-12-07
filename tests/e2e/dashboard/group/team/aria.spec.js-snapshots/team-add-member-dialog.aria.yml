@@ -1,3 +1,4 @@
+- /children: deep-equal
 - heading "Add member" [level=3]
 - button "Close modal"
 - textbox "Search team member by username"

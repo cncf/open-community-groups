@@ -1,3 +1,4 @@
+- /children: deep-equal
 - text: Attendees
 - paragraph: Review registrations and manage attendee check-in.
 - text: Search attendees
@@ -27,5 +28,5 @@
   - rowgroup:
     - row "No attendees found for this event. Try a different event.":
       - cell "No attendees found for this event. Try a different event.":
-        - text: ""
+        - text: No attendees found for this event.
         - paragraph: Try a different event.

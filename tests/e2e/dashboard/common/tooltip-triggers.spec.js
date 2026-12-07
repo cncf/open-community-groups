@@ -43,7 +43,13 @@ const REVOKED_AWARD_ID = "dadadada-dada-dada-dada-dadadadada04";
 const VIEWPORT_PADDING = 16;
 
 test.describe("dashboard tooltip triggers", () => {
-  test("refunds details badge opens on hover, click and focus and closes on Escape and outside presses", async ({
+  // Firefox and WebKit run this test in CI on Linux runners, so it proves their focus-on-click
+  // behaviour there. It does not prove macOS Safari or macOS Firefox, which don't focus buttons on
+  // click: the unit test "focuses a clicked dashboard trigger without dismissing it"
+  // (tests/unit/common/tooltip-panel.test.js)
+  // covers that path, because a synthetic click() doesn't focus natively and only the module's
+  // trigger.focus() can. The manual WebKit pass stays the real-Safari check.
+  test("refunds details badge opens on hover, click and focus and closes on Escape and outside presses @smoke", async ({
     organizerGroupPage: page,
   }) => {
     const { outside, tooltip, trigger, wrapper } = await openRejectedRefundDetails(page);
@@ -57,7 +63,7 @@ test.describe("dashboard tooltip triggers", () => {
       // Hover the badge, then move the pointer away.
       await trigger.hover();
       await expect(tooltip).toBeVisible();
-      await outside.hover();
+      await movePointerOutside(page, outside);
       await expect(tooltip).toBeHidden();
     });
 
@@ -69,15 +75,15 @@ test.describe("dashboard tooltip triggers", () => {
 
       // Cross the gap in small steps, then reach the panel centre, on hover alone.
       await movePointerFromTriggerIntoPanel(page, trigger, tooltip);
-      await outside.hover();
+      await movePointerOutside(page, outside);
       await expect(tooltip).toBeHidden();
     });
 
-    await test.step("click keeps it open without hover", async () => {
-      // Click the badge, then move the pointer away: focus keeps the panel open.
+    await test.step("click focuses the trigger and keeps it open without hover", async () => {
+      // Click the badge, then move the pointer outside its wrapper: focus keeps the panel open.
       await trigger.click();
       await expect(trigger).toBeFocused();
-      await outside.hover();
+      await movePointerOutside(page, outside);
       await expect(tooltip).toBeVisible();
       await expect(trigger).toBeFocused();
     });
@@ -90,22 +96,32 @@ test.describe("dashboard tooltip triggers", () => {
       await expect(wrapper).toHaveAttribute("data-tooltip-dismissed", "");
     });
 
-    await test.step("Tab away and Shift+Tab back reopen it", async () => {
-      // Leaving with the keyboard clears the dismissal.
-      await page.keyboard.press("Tab");
+    await test.step("Shift+Tab away and Tab back reopen it", async () => {
+      // Leaving with the keyboard clears the dismissal. Shift+Tab is used because the badge is the
+      // last focusable element of the page, where Firefox keeps focus on Tab.
+      await page.keyboard.press("Shift+Tab");
       await expect(trigger).not.toBeFocused();
       await expect(tooltip).toBeHidden();
       await expect(wrapper).not.toHaveAttribute("data-tooltip-dismissed");
 
       // Coming back shows the panel again.
-      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Tab");
       await expect(trigger).toBeFocused();
+      await expect(tooltip).toBeVisible();
+    });
+
+    await test.step("a new click reopens it after Escape", async () => {
+      // Dismiss the panel again, then click to clear the dismissal and leave with the pointer.
+      await page.keyboard.press("Escape");
+      await expect(tooltip).toBeHidden();
+      await trigger.click();
+      await movePointerOutside(page, outside);
       await expect(tooltip).toBeVisible();
     });
 
     await test.step("an outside press closes it", async () => {
       // Press outside the wrapper while the trigger has focus.
-      await outside.click();
+      await movePointerOutside(page, outside, { press: true });
       await expect(tooltip).toBeHidden();
       await expect(trigger).not.toBeFocused();
       await expect(wrapper).not.toHaveAttribute("data-tooltip-dismissed");
@@ -254,44 +270,6 @@ test.describe("dashboard tooltip triggers", () => {
     // Another tap on the trigger opens it again.
     await trigger.tap();
     await expect(tooltip).toBeVisible();
-  });
-
-  // Firefox and WebKit run this test in CI on Linux runners, so it proves their focus-on-click
-  // behaviour there. It does not prove macOS Safari or macOS Firefox, which don't focus buttons on
-  // click: the unit test "click on a scoped trigger focuses it" (tests/unit/common/tooltip-panel.test.js)
-  // covers that path, because a synthetic click() doesn't focus natively and only the module's
-  // trigger.focus() can. The manual WebKit pass stays the real-Safari check.
-  test("refunds details badge keeps focus-driven visibility across engines @smoke", async ({
-    organizerGroupPage: page,
-  }) => {
-    const { outside, tooltip, trigger } = await openRejectedRefundDetails(page);
-
-    await test.step("click focuses the trigger and keeps it open without hover", async () => {
-      // Click the badge, then move the pointer outside its wrapper.
-      await trigger.click();
-      await movePointerOutside(page, outside);
-      await expect(tooltip).toBeVisible();
-      await expect(trigger).toBeFocused();
-    });
-
-    await test.step("Escape hides it without moving focus", async () => {
-      // Dismiss the focused trigger.
-      await page.keyboard.press("Escape");
-      await expect(tooltip).toBeHidden();
-      await expect(trigger).toBeFocused();
-    });
-
-    await test.step("a new click reopens it and an outside press closes it", async () => {
-      // Click again to clear the dismissal, then leave with the pointer.
-      await trigger.click();
-      await movePointerOutside(page, outside);
-      await expect(tooltip).toBeVisible();
-
-      // Press outside the wrapper.
-      await movePointerOutside(page, outside, { press: true });
-      await expect(tooltip).toBeHidden();
-      await expect(trigger).not.toBeFocused();
-    });
   });
 });
 

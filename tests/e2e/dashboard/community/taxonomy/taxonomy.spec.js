@@ -1,5 +1,5 @@
 import { expect, test } from "../../../fixtures.js";
-import { queryE2eDatabase, sqlTextArray } from "../../../database.js";
+import { cleanupCommunityTaxonomyItemsByName } from "../../../data-graphs/communities.js";
 import { confirmAlert, navigateToPath, uniqueName, waitForActionResponse } from "../../../utils.js";
 import { waitForCommunityDashboardMutation } from "../helpers.js";
 import { TEST_EVENT_CATEGORY_IDS, TEST_GROUP_CATEGORY_IDS, TEST_REGION_IDS } from "../../../seed.js";
@@ -21,13 +21,13 @@ const taxonomyCases = [
     formFields: [{ label: "Name", name: "name" }],
     formHeading: "Event Category Details",
     heading: "Event Categories",
+    kind: "eventCategory",
     namePrefix: "Event Category",
     path: "/dashboard/community?tab=event-categories",
     readonlyMessage: "Your role cannot update event categories.",
     refreshPath: "/dashboard/community/event-categories",
     seededUnusedName: "Workshops",
     seededUsedName: "General",
-    tableName: "event_category",
     tableSelector: "#event-categories-list",
     updateButton: "Update Event Category",
     unusedDeleteId: `delete-event-category-${TEST_EVENT_CATEGORY_IDS.workshops}`,
@@ -44,13 +44,13 @@ const taxonomyCases = [
     formFields: [{ label: "Name", name: "name" }],
     formHeading: "Group Category Details",
     heading: "Group Categories",
+    kind: "groupCategory",
     namePrefix: "Group Category",
     path: "/dashboard/community?tab=group-categories",
     readonlyMessage: "Your role cannot update group categories.",
     refreshPath: "/dashboard/community/group-categories",
     seededUnusedName: "E2E Category Unused",
     seededUsedName: "E2E Category One",
-    tableName: "group_category",
     tableSelector: "#group-categories-list",
     updateButton: "Update Group Category",
     unusedDeleteId: `delete-group-category-${TEST_GROUP_CATEGORY_IDS.unused}`,
@@ -67,13 +67,13 @@ const taxonomyCases = [
     formFields: [{ label: "Name", name: "name" }],
     formHeading: "Region Details",
     heading: "Regions",
+    kind: "region",
     namePrefix: "Region",
     path: "/dashboard/community?tab=regions",
     readonlyMessage: "Your role cannot update regions.",
     refreshPath: "/dashboard/community/regions",
     seededUnusedName: "APAC",
     seededUsedName: "North America",
-    tableName: "region",
     tableSelector: "#regions-list",
     updateButton: "Update Region",
     unusedDeleteId: `delete-region-${TEST_REGION_IDS.apac}`,
@@ -231,12 +231,7 @@ const cleanupTaxonomyEntry = async (page, taxonomy, names, deletedThroughUi) => 
     await cleanupTaxonomyEntryThroughUi(page, taxonomy, uniqueNames);
   }
 
-  cleanupTaxonomyEntryInDatabase(taxonomy, uniqueNames);
-};
-
-/** Deletes named taxonomy rows from the configured database table. */
-const cleanupTaxonomyEntryInDatabase = (taxonomy, names) => {
-  queryE2eDatabase(`delete from ${taxonomy.tableName} where name = any(${sqlTextArray(names)});`);
+  cleanupCommunityTaxonomyItemsByName({ kind: taxonomy.kind, names: uniqueNames });
 };
 
 /** Deletes named taxonomy rows through the dashboard when they are visible. */

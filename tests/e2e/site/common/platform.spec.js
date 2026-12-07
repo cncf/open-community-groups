@@ -1,7 +1,8 @@
 import { expect, test } from "../../fixtures.js";
 
 import { TEST_UPLOAD_ASSET_PATHS } from "../../dashboard/form-helpers.js";
-import { queryE2eDatabase, queryE2eDatabaseRows, sqlString } from "../../database.js";
+import { deleteAuthSession } from "../../data-graphs/auth-sessions.js";
+import { queryE2eDatabaseRows } from "../../database.js";
 import {
   TEST_COMMUNITY_NAME,
   TEST_EVENT_IDS,
@@ -10,7 +11,13 @@ import {
   TEST_OPEN_CHECK_IN_EVENT,
   TEST_USER_CREDENTIALS,
 } from "../../seed.js";
-import { buildE2eUrl, logInWithSeededUser, navigateToPath, waitForActionResponse } from "../../utils.js";
+import {
+  buildE2eUrl,
+  logInWithSeededUser,
+  navigateToPath,
+  waitForActionResponse,
+  waitForResponseMatching,
+} from "../../utils.js";
 
 const FAVICON_CACHE_CONTROL = "public, max-age=604800";
 const SITE_FAVICON_URL = "https://static.example.com/e2e/favicon.ico";
@@ -251,12 +258,17 @@ test.describe("site platform request contracts", () => {
           json: { features: [], type: "FeatureCollection" },
         }),
       );
-      const styleResponse = page.waitForResponse((response) =>
-        /^https:\/\/tiles\.openfreemap\.org\/styles\/(?:bright|fiord)$/.test(response.url()),
-      );
-      const workerSourceResponse = page.waitForResponse(
-        (response) => response.url() === probeSourceUrl && response.status() === 200,
-      );
+      const styleResponse = waitForResponseMatching(page, {
+        method: "GET",
+        pathname: /^\/styles\/(?:bright|fiord)$/,
+        status: 200,
+        urlIncludes: "https://tiles.openfreemap.org/",
+      });
+      const workerSourceResponse = waitForResponseMatching(page, {
+        method: "GET",
+        status: 200,
+        urlEndsWith: probeSourceUrl,
+      });
       await navigateToPath(page, "/explore?entity=events&view_mode=map");
       await styleResponse;
       await workerSourceResponse;
@@ -545,7 +557,7 @@ test.describe("public pages with a session cookie", () => {
       // Log in with a dedicated context, then delete its session so the cookie becomes stale.
       await logInWithSeededUser(page, TEST_USER_CREDENTIALS.empty);
       const sessionCookie = await getSessionCookie(context);
-      queryE2eDatabase(`delete from auth_session where auth_session_id = ${sqlString(sessionCookie.value)}`);
+      deleteAuthSession({ authSessionId: sessionCookie.value });
 
       for (const path of PUBLIC_PAGE_PATHS) {
         await test.step(path, async () => {

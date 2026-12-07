@@ -1,116 +1,72 @@
+- /children: deep-equal
 - text: Event details
-- paragraph: Please update as many details about this event as possible.
-- paragraph: "/\\(ID: [0-9a-fA-F-]+\\)/"
+- paragraph: Please add as many details about this event as possible.
+- text: Choose an event to copy from (optional)
+- button "Select event": Select event Choose an event to copy
+- paragraph: Start and end dates are left blank, and sessions are not copied so you can set a new schedule. Meeting links are not carried over. When copying from events imported from the previous community platform, some fields like event's hosts and speakers won't be copied. Note that this only applies to events that have not been created from Open Community Groups.
 - text: Name *
-- textbox "Name *": E2E ARIA event
+- textbox "Name *"
 - paragraph: /Display name of the event \(e\.g\. Kubernetes Amsterdam Meetup\)\. Max \d+ characters\./
 - text: Event Type *
 - combobox "Event Type *":
-  - option "Select an event type"
+  - option "Select an event type" [selected]
   - option "Hybrid"
   - option "In Person"
-  - option "Virtual" [selected]
+  - option "Virtual"
 - paragraph: Whether this is an in-person, virtual, or hybrid event.
 - text: Category *
 - combobox "Category *":
-  - option "Select a category"
-  - option "General" [selected]
+  - /children: contain
+  - option "Select a category" [selected]
+  - option "General"
   - option "Workshops"
 - paragraph: Type of event or meetup.
 - text: Logo
 - button "Logo Click or drop image":
   - paragraph: Click or drop image
 - paragraph: "/Images must be \\d+ x \\d+ px \\(square\\)\\. Maximum size: [\\d,.]+[bkmBKM]+\\. Supported formats: SVG, PNG, JPEG, GIF and WEBP\\./"
-- button "Upload image for Logo"
+- button "Upload image for Logo": Upload image
 - button "Remove image" [disabled]
 - paragraph: If this logo isn't provided, we'll fall back to the group logo, then the community logo if needed.
 - text: Logo (dark mode)
 - button "Logo (dark mode) Click or drop image":
   - paragraph: Click or drop image
 - paragraph: "/Images must be \\d+ x \\d+ px \\(square\\)\\. Maximum size: [\\d,.]+[bkmBKM]+\\. Supported formats: SVG, PNG, JPEG, GIF and WEBP\\./"
-- button "Upload image for Logo (dark mode)"
+- button "Upload image for Logo (dark mode)": Upload image
 - button "Remove image" [disabled]
 - paragraph: Optional. Shown instead of the logo in dark mode, without the white background. Used only together with the logo above.
 - text: Banner
 - button "Banner Click to upload or drag and drop":
   - paragraph: Click to upload or drag and drop
 - paragraph: "/Size required \\d+ x \\d+ px\\. Maximum size: [\\d,.]+[bkmBKM]+\\. Supported formats: SVG, PNG, JPEG, GIF and WEBP\\./"
-- button "Upload image for Banner"
+- button "Upload image for Banner": Upload image
 - button "Remove image" [disabled]
 - paragraph: If this banner isn't provided, we'll fall back to the group banner, then the community banner if needed.
 - text: Banner (dark mode)
 - button "Banner (dark mode) Click to upload or drag and drop":
   - paragraph: Click to upload or drag and drop
 - paragraph: "/Size required \\d+ x \\d+ px\\. Maximum size: [\\d,.]+[bkmBKM]+\\. Supported formats: SVG, PNG, JPEG, GIF and WEBP\\./"
-- button "Upload image for Banner (dark mode)"
+- button "Upload image for Banner (dark mode)": Upload image
 - button "Remove image" [disabled]
 - paragraph: Optional. Shown instead of the banner in dark mode. Used only together with the banner above.
 - text: Banner Mobile
 - button "Banner Mobile Click to upload or drag and drop":
   - paragraph: Click to upload or drag and drop
 - paragraph: "/Size required \\d+ x \\d+ px\\. Maximum size: [\\d,.]+[bkmBKM]+\\. Supported formats: SVG, PNG, JPEG, GIF and WEBP\\./"
-- button "Upload image for Banner Mobile"
+- button "Upload image for Banner Mobile": Upload image
 - button "Remove image" [disabled]
 - paragraph: If this banner isn't provided, we'll fall back to the group banner, then the community banner if needed.
 - text: Banner Mobile (dark mode)
 - button "Banner Mobile (dark mode) Click to upload or drag and drop":
   - paragraph: Click to upload or drag and drop
 - paragraph: "/Size required \\d+ x \\d+ px\\. Maximum size: [\\d,.]+[bkmBKM]+\\. Supported formats: SVG, PNG, JPEG, GIF and WEBP\\./"
-- button "Upload image for Banner Mobile (dark mode)"
+- button "Upload image for Banner Mobile (dark mode)": Upload image
 - button "Remove image" [disabled]
 - paragraph: Optional. Shown instead of the mobile banner in dark mode. Used only together with the mobile banner above.
 - text: Short Description
-- textbox "Short Description": Owned event used by E2E coverage.
+- textbox "Short Description"
 - paragraph: /Brief description used in event listings and previews\. Max \d+ characters\./
 - text: Description *
 - application:
-  - toolbar:
-    - button "Bold"
-    - button "Italic"
-    - button "Heading"
-    - text: "|"
-    - button "Quote"
-    - button "Generic List"
-    - button "Numbered List"
-    - button "Check List"
-    - text: "|"
-    - button "Create Link"
-    - button "Insert Table"
-    - button "Insert Horizontal Line"
-    - text: "|"
-    - button "Toggle Preview"
-    - text: "|"
-    - button "Undo"
-    - button "Redo"
-  - text: Owned event used by E2E coverage.
+  - /children: contain
 - paragraph: /Full description of the event and its purpose\. Max \d+ characters\./
-- text: Additional Information
-- paragraph: Optional event settings and external links.
-- checkbox "Enable Waitlist"
-- text: Enable Waitlist
-- paragraph: Allow full events, including paid ticket events, to add people to a waiting list instead of rejecting them. Capacity is the total of ticket seats. Invitation approval and the waitlist cannot be enabled together.
-- checkbox "Require Invitation Approval"
-- text: Require Invitation Approval
-- paragraph: Let people request organizer approval before attending or claiming a ticket. Paid ticket events can use invitation approval. Invitation approval and the waitlist cannot be enabled together. Accept pending requests and reissue expired offers while the event is still active, including outside the public registration window.
-- checkbox "Test Event"
-- text: Test Event
-- paragraph: Exclude this event from discovery, stats, and broadcast notifications.
-- text: Meetup.com URL
-- textbox "Meetup.com URL":
-  - /placeholder: https://meetup.com/group/events/123456
-- paragraph: Link to the Meetup.com event page.
-- text: Luma URL
-- textbox "Luma URL":
-  - /placeholder: https://luma.com/event
-- paragraph: Link to the Luma event page.
-- text: Photos
-- paragraph: Optional photos related to the event. Drag and drop thumbnails to change their order before submitting.
-- button "Add images to gallery":
-  - text: ""
-  - status "Uploading..."
-- text: Tags
-- textbox "Tag 1":
-  - /placeholder: ""
-- button "Remove item" [disabled]
-- paragraph: /Optional tags to help categorize and find the event\. Max \d+ characters per tag\./
-- button "Add Tag"

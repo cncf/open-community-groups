@@ -1,5 +1,6 @@
+- /children: deep-equal
 - group "Events and groups":
-  - text: ""
+  - text: Events and groups
   - checkbox "New events" [checked]
   - text: New events
   - paragraph: When a group you belong to or help organize publishes a new event or event series, including events it co-hosts with other groups.
@@ -19,7 +20,7 @@
   - text: Badges
   - paragraph: When a group awards you a badge or revokes one. This only controls the email; awards and revocations still take effect in your dashboard.
 - group "Group organizing":
-  - text: ""
+  - text: Group organizing
   - checkbox "Group inbox" [checked]
   - text: Group inbox
   - paragraph: When someone writes to a group you help manage. Only sent if your role includes inbox access.

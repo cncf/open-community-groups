@@ -23,7 +23,6 @@ import {
 } from "../../../utils.js";
 import {
   TEST_UPLOAD_ASSET_PATHS,
-  fillGroupLocation,
   fillKeyValueInputs,
   fillMarkdownEditor,
   fillMultipleInputs,
@@ -33,6 +32,21 @@ import {
 
 // Seeded group row changed by the deactivate and reactivate and the logo fallback tests.
 const BETA_GROUP_ROW = { key: { group_id: TEST_GROUP_IDS.community1.beta }, table: "group" };
+
+// Social link fields of the group form: accessible name and key of the rich group values.
+const SOCIAL_LINK_FIELDS = [
+  ["Website", "websiteUrl"],
+  ["Bluesky", "blueskyUrl"],
+  ["Facebook", "facebookUrl"],
+  ["Flickr", "flickrUrl"],
+  ["GitHub", "githubUrl"],
+  ["Instagram", "instagramUrl"],
+  ["LinkedIn", "linkedinUrl"],
+  ["Slack", "slackUrl"],
+  ["X (formerly Twitter)", "twitterUrl"],
+  ["WeChat", "wechatUrl"],
+  ["YouTube", "youtubeUrl"],
+];
 
 // Dark logo of the temporary community in the dark logo fallback scenario.
 const COMMUNITY_DARK_LOGO_URL = "/static/images/e2e/entity-logo-dark.svg";
@@ -498,25 +512,26 @@ test.describe("community dashboard groups view", () => {
       await uploadImageField(adminCommunityPage, "logo_dark_url", values.logoDarkPath);
       await uploadImageField(adminCommunityPage, "banner_dark_url", values.bannerDarkPath);
       await uploadImageField(adminCommunityPage, "banner_mobile_dark_url", values.bannerMobileDarkPath);
-      await fillGroupLocation(adminCommunityPage, {
-        city: values.city,
-        countryCode: values.countryCode,
-        countryName: values.countryName,
-        latitude: values.latitude,
-        longitude: values.longitude,
-        state: values.state,
-      });
-      await adminCommunityPage.locator("#website_url").fill(values.websiteUrl);
-      await adminCommunityPage.locator("#bluesky_url").fill(values.blueskyUrl);
-      await adminCommunityPage.locator("#facebook_url").fill(values.facebookUrl);
-      await adminCommunityPage.locator("#flickr_url").fill(values.flickrUrl);
-      await adminCommunityPage.locator("#github_url").fill(values.githubUrl);
-      await adminCommunityPage.locator("#instagram_url").fill(values.instagramUrl);
-      await adminCommunityPage.locator("#linkedin_url").fill(values.linkedinUrl);
-      await adminCommunityPage.locator("#slack_url").fill(values.slackUrl);
-      await adminCommunityPage.locator("#twitter_url").fill(values.twitterUrl);
-      await adminCommunityPage.locator("#wechat_url").fill(values.wechatUrl);
-      await adminCommunityPage.locator("#youtube_url").fill(values.youtubeUrl);
+      await adminCommunityPage.getByRole("textbox", { exact: true, name: "City" }).fill(values.city);
+      await adminCommunityPage
+        .getByRole("textbox", { exact: true, name: "State/Province" })
+        .fill(values.state);
+      await adminCommunityPage
+        .getByRole("textbox", { exact: true, name: "Country" })
+        .fill(values.countryName);
+      await adminCommunityPage.getByRole("spinbutton", { name: "Latitude" }).fill(values.latitude);
+      await adminCommunityPage.getByRole("spinbutton", { name: "Longitude" }).fill(values.longitude);
+      await adminCommunityPage
+        .getByRole("textbox", { exact: true, name: "Country Code" })
+        .evaluate((element, value) => {
+          const input = element;
+          input.value = value;
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+        }, values.countryCode);
+      for (const [label, key] of SOCIAL_LINK_FIELDS) {
+        await adminCommunityPage.getByRole("textbox", { exact: true, name: label }).fill(values[key]);
+      }
       await fillMultipleInputs(adminCommunityPage.locator('multiple-inputs[field-name="tags"]'), values.tags);
       await uploadGalleryImages(adminCommunityPage, "photos_urls", values.galleryPaths);
       await fillKeyValueInputs(
@@ -595,16 +610,24 @@ test.describe("community dashboard groups view", () => {
       await expect(adminCommunityPage.locator("#description_short")).toHaveValue(
         updatedValues.descriptionShort,
       );
-      await expect(adminCommunityPage.locator("#group-location-search-city")).toHaveValue(updatedValues.city);
-      await expect(adminCommunityPage.locator("#group-location-search-state")).toHaveValue(
-        updatedValues.state,
+      await expect(adminCommunityPage.getByRole("textbox", { exact: true, name: "City" })).toHaveValue(
+        updatedValues.city,
       );
-      await expect(adminCommunityPage.locator("#group-location-search-country_name")).toHaveValue(
+      await expect(
+        adminCommunityPage.getByRole("textbox", { exact: true, name: "State/Province" }),
+      ).toHaveValue(updatedValues.state);
+      await expect(adminCommunityPage.getByRole("textbox", { exact: true, name: "Country" })).toHaveValue(
         updatedValues.countryName,
       );
-      await expect(adminCommunityPage.locator("#website_url")).toHaveValue(updatedValues.websiteUrl);
-      await expect(adminCommunityPage.locator("#bluesky_url")).toHaveValue(updatedValues.blueskyUrl);
-      await expect(adminCommunityPage.locator("#github_url")).toHaveValue(updatedValues.githubUrl);
+      await expect(adminCommunityPage.getByRole("textbox", { exact: true, name: "Website" })).toHaveValue(
+        updatedValues.websiteUrl,
+      );
+      await expect(adminCommunityPage.getByRole("textbox", { exact: true, name: "Bluesky" })).toHaveValue(
+        updatedValues.blueskyUrl,
+      );
+      await expect(adminCommunityPage.getByRole("textbox", { exact: true, name: "GitHub" })).toHaveValue(
+        updatedValues.githubUrl,
+      );
       await expect(
         adminCommunityPage.locator('image-field[name="logo_url"] input[name="logo_url"]'),
       ).toHaveValue(/\/images\//);
@@ -619,17 +642,18 @@ test.describe("community dashboard groups view", () => {
           adminCommunityPage.locator(`image-field[name="${name}"] input[name="${name}"]`),
         ).toHaveValue(/\/images\//);
       }
-      await expect(
-        adminCommunityPage.locator('multiple-inputs[field-name="tags"] input[name="tags[]"]'),
-      ).toHaveCount(updatedValues.tags.length);
+      await expect(adminCommunityPage.getByRole("textbox", { name: /^Tag \d+$/ })).toHaveCount(
+        updatedValues.tags.length,
+      );
       await expect(
         adminCommunityPage.locator('gallery-field[field-name="photos_urls"] input[name="photos_urls[]"]'),
       ).toHaveCount(initialValues.galleryPaths.length + updatedValues.galleryPaths.length);
       await expect(
-        adminCommunityPage.locator(
-          `key-value-inputs[field-name="extra_links"] input[name="extra_links[${updatedValues.extraLinks[0].key}]"]`,
-        ),
-      ).toHaveValue(updatedValues.extraLinks[0].value);
+        adminCommunityPage.getByRole("textbox", { exact: true, name: "Link Name" }).first(),
+      ).toHaveValue(updatedValues.extraLinks[0].key);
+      await expect(adminCommunityPage.getByRole("textbox", { exact: true, name: "URL" }).first()).toHaveValue(
+        updatedValues.extraLinks[0].value,
+      );
 
       // Return to the groups list before deleting the temporary group.
       await navigateToPath(adminCommunityPage, "/dashboard/community?tab=groups");

@@ -1,14 +1,10 @@
 import { expect, test } from "../../fixtures.js";
+import { resetExternalPaymentFixtures } from "../../data-graphs/payments.js";
 import { queryE2eDatabase } from "../../database.js";
 import { TEST_EXTERNAL_PAYMENT_EVENTS, TEST_USER_IDS } from "../../seed.js";
 import { getAttendanceContainer, getRefundButton } from "../../site/event/helpers.js";
 import { dismissAlert, navigateToPath, waitForActionResponse } from "../../utils.js";
-import {
-  markExternalPurchasePaid,
-  openExternalEvent,
-  resetExternalPaymentFixtures,
-  startExternalCheckout,
-} from "./external-helpers.js";
+import { markExternalPurchasePaid, openExternalEvent, startExternalCheckout } from "./external-helpers.js";
 
 test.describe("external payment refunds", () => {
   test.beforeEach(() => {

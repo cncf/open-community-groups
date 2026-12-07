@@ -1,11 +1,27 @@
 import { randomUUID } from "node:crypto";
 
-import { queryE2eDatabase, sqlString } from "../database.js";
+import { queryE2eDatabase, sqlString, sqlTextArray, sqlUuid, sqlUuidArray } from "../database.js";
+import {
+  TEST_EXTERNAL_PAYMENT_EVENTS,
+  TEST_GROUP_IDS,
+  TEST_REGISTRATION_WINDOW_EVENTS,
+  TEST_USER_IDS,
+  TEST_WEBHOOK_EVENTS,
+} from "../seed.js";
 
+// Default external payment window, in hours, of the e2e server (`config/server.yml`).
+const EXTERNAL_PAYMENT_DEFAULT_WINDOW_HOURS = 72;
+// Longest external payment window, in hours, of the e2e server (`config/server.yml`).
+const EXTERNAL_PAYMENT_MAX_WINDOW_HOURS = 336;
+// Seeded offer of the paid offers lab whose checkout hold `resetPaidOfferCheckout` reopens; its
+// purchase shares the identifier.
+const PAID_OFFER_CHECKOUT_ID = "59555555-5555-5555-5555-555555555916";
 const PAYMENT_SELLER_SNAPSHOT =
   '{"connected_account_id":"acct_e2e_alpha","display_name":"E2E Alpha Fiscal Sponsor","provider":"stripe"}';
 const PAYMENT_VENUE_SNAPSHOT =
   '{"address":"123 Payment Way","city":"New York","country_code":"US","name":"E2E Admission Hall","state_code":"NY","state_name":"New York","zip_code":"10001"}';
+// Seeded checkout hold of member2 that `resetPendingPaymentClosedCheckout` reopens.
+const PENDING_PAYMENT_CLOSED_PURCHASE_ID = "59555555-5555-5555-5555-555555555911";
 
 /**
  * Deletes an owned purchase graph in foreign-key order.
@@ -66,6 +82,244 @@ export const cleanupOwnedPaymentPurchase = ({ eventId, purchaseId, userId }) => 
     where ${purchasePredicate};
 
     ${eventAttendeeDelete}
+  `);
+};
+
+/**
+ * Restores the external payments configuration, the External Payments Lab group and its seeded
+ * external payment events, and deletes their purchases, refunds, refund requests, attendees,
+ * offers and invitation requests, so every external payment journey starts from the seed.
+ * @returns {void}
+ */
+export const resetExternalPaymentFixtures = () => {
+  const { capacity, invitation, lifecycle } = TEST_EXTERNAL_PAYMENT_EVENTS;
+  const eventIds = sqlUuidArray(Object.values(TEST_EXTERNAL_PAYMENT_EVENTS).map(({ id }) => id));
+
+  setExternalPaymentCountries(["US"]);
+
+  queryE2eDatabase(`
+    delete from event_purchase_refund
+    where event_purchase_id in (
+      select event_purchase_id from event_purchase where event_id = any(${eventIds})
+    );
+
+    delete from event_refund_request
+    where event_purchase_id in (
+      select event_purchase_id from event_purchase where event_id = any(${eventIds})
+    );
+
+    delete from event_attendee where event_id = any(${eventIds});
+    delete from event_purchase where event_id = any(${eventIds});
+    delete from admission_offer where event_id = any(${eventIds});
+    delete from event_invitation_request where event_id = any(${eventIds});
+
+    update "group"
+    set
+      active = true,
+      city = 'New York',
+      country_code = 'US',
+      country_name = 'United States',
+      external_payments_enabled = true,
+      external_payments_seller_display_name = 'E2E External Payee Co',
+      payment_recipient = null
+    where group_id = ${sqlUuid(TEST_GROUP_IDS.community1.externalPayments)};
+
+    update event
+    set
+      canceled = false,
+      deleted = false,
+      published = true
+    where event_id = any(${eventIds});
+
+    update event
+    set
+      external_payment_url = case event_id
+        when ${sqlUuid(lifecycle.id)} then 'https://payments.example.com/external-lifecycle'
+        when ${sqlUuid(capacity.id)} then 'https://payments.example.com/external-capacity'
+        when ${sqlUuid(invitation.id)} then 'https://payments.example.com/external-invitation'
+        else null
+      end,
+      external_payment_instructions = case event_id
+        when ${sqlUuid(lifecycle.id)} then 'Include the reservation reference with the bank transfer.'
+        when ${sqlUuid(capacity.id)} then 'Complete payment before the reservation expires.'
+        when ${sqlUuid(invitation.id)} then 'Use the invitation reference when sending payment.'
+        else null
+      end,
+      external_payment_window_hours = case event_id
+        when ${sqlUuid(lifecycle.id)} then 72
+        when ${sqlUuid(capacity.id)} then 24
+        when ${sqlUuid(invitation.id)} then 48
+        else null
+      end
+    where event_id = any(${eventIds});
+
+    update event_discount_code
+    set available = null, available_override_active = false
+    where event_id = ${sqlUuid(lifecycle.id)};
+  `);
+};
+
+/**
+ * Reopens the seeded paid offers lab checkout hold after a test canceled it: the offer goes back
+ * from pending to checkout pending (a transition the lifecycle trigger allows) and the expired
+ * purchase becomes a pending hold for five more days.
+ * @returns {void}
+ */
+export const resetPaidOfferCheckout = () => {
+  queryE2eDatabase(`
+    update admission_offer
+    set status = 'checkout_pending', updated_at = current_timestamp
+    where admission_offer_id = ${sqlUuid(PAID_OFFER_CHECKOUT_ID)}
+    and status = 'pending';
+
+    update event_purchase
+    set
+      hold_expires_at = current_timestamp + interval '5 days',
+      status = 'pending',
+      updated_at = current_timestamp
+    where event_purchase_id = ${sqlUuid(PAID_OFFER_CHECKOUT_ID)}
+    and status = 'expired';
+  `);
+};
+
+/**
+ * Restores member2's active checkout hold on the seeded event whose registration closed while
+ * payment was pending: the attendee waits for registration answers again and the purchase is a
+ * pending hold for two more days.
+ * @returns {void}
+ */
+export const resetPendingPaymentClosedCheckout = () => {
+  const eventId = TEST_REGISTRATION_WINDOW_EVENTS.pendingPaymentClosed.id;
+
+  queryE2eDatabase(`
+    update event_attendee
+    set
+      registration_answers = null,
+      status = 'registration-questions-pending'
+    where event_id = ${sqlUuid(eventId)}
+    and user_id = ${sqlUuid(TEST_USER_IDS.member2)};
+
+    update event_purchase
+    set
+      hold_expires_at = current_timestamp + interval '2 days',
+      provider_checkout_url = 'https://example.test/checkout/registration-window-pending',
+      status = 'pending'
+    where event_purchase_id = ${sqlUuid(PENDING_PAYMENT_CLOSED_PURCHASE_ID)};
+  `);
+};
+
+/**
+ * Restores the seeded Stripe webhook purchases: the expire lab checkout is a pending hold for two
+ * more days, the invoice lab purchase has no invoice, and the refund lab purchase waits for the
+ * provider to confirm an approved refund whose payment job is not claimable for a year, with
+ * member2 a confirmed attendee again.
+ * @returns {void}
+ */
+export const resetStripeWebhookFixtures = () => {
+  const { expire, invoice, refund } = TEST_WEBHOOK_EVENTS;
+
+  queryE2eDatabase(`
+    update event_purchase
+    set
+      hold_expires_at = current_timestamp + interval '2 days',
+      provider_checkout_url = 'https://checkout.stripe.test/cs_e2e_webhook_expire',
+      status = 'pending',
+      updated_at = current_timestamp
+    where event_purchase_id = ${sqlUuid(expire.pendingPurchaseId)};
+
+    update event_purchase
+    set
+      provider_invoice_hosted_url = null,
+      provider_invoice_id = null,
+      provider_invoice_pdf_url = null,
+      updated_at = current_timestamp
+    where event_purchase_id = ${sqlUuid(invoice.purchaseId)};
+
+    update event_purchase
+    set
+      refunded_at = null,
+      status = 'refund-pending',
+      updated_at = current_timestamp
+    where event_purchase_id = ${sqlUuid(refund.purchaseId)};
+
+    update event_refund_request
+    set
+      review_note = 'Approved for webhook finalization.',
+      reviewed_at = current_timestamp - interval '1 day',
+      reviewed_by_user_id = ${sqlUuid(TEST_USER_IDS.organizer1)},
+      status = 'approving',
+      updated_at = current_timestamp
+    where event_refund_request_id = ${sqlUuid(refund.refundRequestId)};
+
+    update payment_job
+    set
+      attempt_count = 0,
+      claim_id = null,
+      claimed_at = null,
+      completed_at = null,
+      failure_message = null,
+      next_attempt_at = current_timestamp + interval '1 year',
+      status = 'pending',
+      updated_at = current_timestamp
+    where payment_job_id = ${sqlUuid(refund.paymentJobId)};
+
+    update event_purchase_refund
+    set
+      finalized_at = null,
+      provider_refund_id = ${sqlString(refund.providerRefundId)},
+      provider_refunded_at = null,
+      review_note = 'Approved for webhook finalization.',
+      status = 'provider-pending',
+      terminal_failure = false,
+      updated_at = current_timestamp
+    where event_purchase_refund_id = ${sqlUuid(refund.refundId)};
+
+    insert into event_attendee (
+      event_id,
+      user_id
+    )
+    values (
+      ${sqlUuid(refund.id)},
+      ${sqlUuid(TEST_USER_IDS.member2)}
+    )
+    on conflict (event_id, user_id) do update
+    set
+      attendance_canceled_at = null,
+      attendance_canceled_by_user_id = null,
+      checked_in = false,
+      checked_in_at = null,
+      status = 'confirmed';
+  `);
+};
+
+/**
+ * Sets the countries whose groups may collect ticket payments outside the platform, as the server
+ * syncs its configuration, keeping the e2e payment window limits. `resetExternalPaymentFixtures`
+ * restores the seeded `US` allowlist.
+ * @param {string[]} countryCodes - ISO country codes, such as `["US", "CA"]`.
+ * @returns {void}
+ */
+export const setExternalPaymentCountries = (countryCodes) => {
+  queryE2eDatabase(`
+    select sync_external_payments_config(
+      ${sqlTextArray(countryCodes)},
+      ${EXTERNAL_PAYMENT_DEFAULT_WINDOW_HOURS},
+      ${EXTERNAL_PAYMENT_MAX_WINDOW_HOURS}
+    );
+  `);
+};
+
+/**
+ * Replaces the external payment instructions of an event, which checkout copies into each new
+ * pending purchase. `resetExternalPaymentFixtures` restores the seeded ones.
+ * @param {{ eventId: string, instructions: string }} input - Event and instructions text.
+ * @returns {void}
+ */
+export const setExternalPaymentInstructions = ({ eventId, instructions }) => {
+  queryE2eDatabase(`
+    update event
+    set external_payment_instructions = ${sqlString(instructions)}
+    where event_id = ${sqlUuid(eventId)};
   `);
 };
 
@@ -498,6 +752,20 @@ export const setupExternalRefundRequestGraph = ({
   `);
 
   return { attendeeName, eventId, purchaseId, refundRequestId, userId };
+};
+
+/**
+ * Moves the checkout hold of a user's purchase a minute into the past, as if its payment window
+ * ran out, so the next availability check expires the purchase and releases its seat.
+ * @param {{ eventId: string, userId: string }} input - Purchase event and buyer.
+ * @returns {void}
+ */
+export const setupLapsedCheckoutHold = ({ eventId, userId }) => {
+  queryE2eDatabase(`
+    update event_purchase
+    set hold_expires_at = current_timestamp - interval '1 minute'
+    where event_id = ${sqlUuid(eventId)} and user_id = ${sqlUuid(userId)};
+  `);
 };
 
 /**

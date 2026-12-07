@@ -1,6 +1,12 @@
 import { expect, test } from "../../fixtures.js";
 
-import { cleanupEventsByIds, setupNotificationEvent } from "../../data-graphs/events.js";
+import {
+  cleanupEventsByIds,
+  enqueueDueEventReminders,
+  enqueueDueEventSurveyNotifications,
+  setupNotificationEvent,
+} from "../../data-graphs/events.js";
+import { cleanupGroupMember, setupGroupMember } from "../../data-graphs/groups.js";
 import { cleanupGroupTeamInvitation } from "../../data-graphs/invitations.js";
 import {
   cleanupEventSurveys,
@@ -12,7 +18,6 @@ import {
   restoreNotificationPreference,
   setupGroupMute,
 } from "../../data-graphs/notification-preferences.js";
-import { queryE2eDatabase } from "../../database.js";
 import { TEST_GROUP_AUDIENCE_IDS, TEST_GROUP_IDS, TEST_GROUP_NAMES, TEST_USER_IDS } from "../../seed.js";
 import { buildE2eUrl, navigateToPath, SAME_ORIGIN_HEADERS, waitForActionResponse } from "../../utils.js";
 
@@ -257,7 +262,7 @@ test.describe("notification preferences workflow", () => {
     });
 
     // Run the reminder enqueue step the server worker runs on its schedule.
-    queryE2eDatabase("select enqueue_due_event_reminders();");
+    enqueueDueEventReminders();
 
     // Assert only Pending One receives the reminder.
     notifications.expectNew(
@@ -294,7 +299,7 @@ test.describe("notification preferences workflow", () => {
     );
 
     // Run the survey email enqueue step the server worker runs on its schedule.
-    queryE2eDatabase("select enqueue_due_event_survey_notifications();");
+    enqueueDueEventSurveyNotifications();
 
     // Assert only Pending One receives the opening email with a site-relative dashboard survey link.
     notifications.expectNew(
@@ -315,7 +320,7 @@ test.describe("notification preferences workflow", () => {
 
     // Assert the survey is marked handled so it never emails again.
     expect(readSurveyOpenNotification(survey.id)).toEqual({ processed: true, recipients: 1 });
-    queryE2eDatabase("select enqueue_due_event_survey_notifications();");
+    enqueueDueEventSurveyNotifications();
     expect(readSurveyOpenNotification(survey.id)).toEqual({ processed: true, recipients: 1 });
   });
 
@@ -354,15 +359,6 @@ test.describe("notification preferences workflow", () => {
   });
 });
 
-/** Removes a temporary group membership. */
-const cleanupGroupMember = (groupId, userId) => {
-  queryE2eDatabase(`
-    delete from group_member
-    where group_id = '${groupId}'::uuid
-    and user_id = '${userId}'::uuid;
-  `);
-};
-
 /** Returns one notification preference toggle's checked state. */
 const getNotificationPreference = async (page, category) =>
   page.locator(`#toggle-preference-${category}`).isChecked();
@@ -385,8 +381,7 @@ const setupOwnedCategoryOptOut = (owned, category, userId) => {
 
 /** Adds one temporary group membership and defers its removal. */
 const setupOwnedGroupMember = (owned, groupId, userId) => {
-  owned.defer(() => cleanupGroupMember(groupId, userId));
-  setupGroupMember(groupId, userId);
+  setupGroupMember(owned.track({ groupId, userId }, cleanupGroupMember));
 };
 
 /** Mutes one group for a user and defers removing the mute. */
@@ -413,13 +408,4 @@ const saveGroupAnnouncementsPreference = async (page, enabled) => {
       urlIncludes: "/dashboard/user/notifications/preferences",
     },
   );
-};
-
-/** Adds one temporary group membership. */
-const setupGroupMember = (groupId, userId) => {
-  queryE2eDatabase(`
-    insert into group_member (group_id, user_id)
-    values ('${groupId}'::uuid, '${userId}'::uuid)
-    on conflict do nothing;
-  `);
 };

@@ -1,0 +1,30 @@
+- /children: deep-equal
+- text: Additional Information
+- paragraph: Optional event settings and external links.
+- checkbox "Enable Waitlist"
+- text: Enable Waitlist
+- paragraph: Allow full events, including paid ticket events, to add people to a waiting list instead of rejecting them. Capacity is the total of ticket seats. Invitation approval and the waitlist cannot be enabled together.
+- checkbox "Require Invitation Approval"
+- text: Require Invitation Approval
+- paragraph: Let people request organizer approval before attending or claiming a ticket. Paid ticket events can use invitation approval. Invitation approval and the waitlist cannot be enabled together. Accept pending requests and reissue expired offers while the event is still active, including outside the public registration window.
+- checkbox "Test Event"
+- text: Test Event
+- paragraph: Exclude this event from discovery, stats, and broadcast notifications.
+- text: Meetup.com URL
+- textbox "Meetup.com URL":
+  - /placeholder: https://meetup.com/group/events/123456
+- paragraph: Link to the Meetup.com event page.
+- text: Luma URL
+- textbox "Luma URL":
+  - /placeholder: https://luma.com/event
+- paragraph: Link to the Luma event page.
+- text: Photos
+- paragraph: Optional photos related to the event. Drag and drop thumbnails to change their order before submitting.
+- button "Add images to gallery":
+  - text: + Add images
+  - status "Uploading..."
+- text: Tags
+- textbox "Tag 1"
+- button "Remove item" [disabled]
+- paragraph: /Optional tags to help categorize and find the event\. Max \d+ characters per tag\./
+- button "Add Tag"

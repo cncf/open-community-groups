@@ -45,7 +45,12 @@ import {
   TEST_PAYMENT_EVENT_NAMES,
   TEST_USER_IDS,
 } from "../../seed.js";
-import { navigateToPath, waitForActionResponse } from "../../utils.js";
+import {
+  expectTableColumns,
+  expectTableHeaders,
+  navigateToPath,
+  waitForActionResponse,
+} from "../../utils.js";
 import { openDashboardView } from "../aria-helpers.js";
 import {
   addDiscountCode,
@@ -57,34 +62,34 @@ import {
   showEventEditorSection,
 } from "../group/events/helpers.js";
 
-// Classic-scrollbar fit checks (plan §2.1): every case measures its view at the narrowest width of
+// Classic-scrollbar fit checks: every case measures its view at the narrowest width of
 // each band with a 15px scrollbar taking room from the page, as on Windows and Linux desktops.
 // Class locators here mark the element whose layout is measured, not a user-facing handle.
 
 // Subpixel rounding allowed when comparing edges.
 const EDGE_TOLERANCE_PX = 0.5;
 
-// Narrowest widths of the md, lg and xl bands, the 2xl return width and the review widths of the
-// original notes.
+// Narrowest widths of the md, lg and xl bands, one width inside each of those bands (`*Inner`), and
+// the 2xl return width.
 const WIDTHS = {
   lg: 1024,
-  lgReview: 1027,
+  lgInner: 1027,
   md: 768,
-  mdReview: 771,
+  mdInner: 771,
   xl: 1280,
-  xlReview: 1373,
+  xlInner: 1373,
   xxl: 1536,
 };
 
-// Widths every case measures, plus the ones that also check 2xl returns or the review widths.
+// Widths every case measures, plus the ones that also check 2xl returns or the widths inside the bands.
 const PAGE_WIDTHS = [WIDTHS.md, WIDTHS.lg, WIDTHS.xl];
 const PAGE_WIDTHS_2XL = [...PAGE_WIDTHS, WIDTHS.xxl];
-const REVIEW_WIDTHS = [WIDTHS.md, WIDTHS.mdReview, WIDTHS.lg, WIDTHS.lgReview, WIDTHS.xl, WIDTHS.xlReview];
+const PAGE_WIDTHS_INNER = [WIDTHS.md, WIDTHS.mdInner, WIDTHS.lg, WIDTHS.lgInner, WIDTHS.xl, WIDTHS.xlInner];
 
-// Smallest width of a table's primary column at every width (fit criterion, plan §2.1).
+// Smallest width of a table's primary column at every width.
 const PRIMARY_COLUMN_MIN_PX = 160;
 
-// D1 gate (user decision): the award Badge and Source columns keep this content width.
+// Smallest content width of the award Badge and Source columns.
 const AWARD_DETAIL_COLUMN_MIN_PX = 80;
 
 // Content width the financial work Event column keeps from xl, where it gets its own column.
@@ -97,7 +102,7 @@ const SHORT_DESKTOP_VIEWPORT_HEIGHT = 720;
 // Table header and filter menu font sizes of `.dashboard-table-head` below xl and from xl.
 const TABLE_HEAD_FONT_SIZE = { belowXl: "10.4px", xl: "12px" };
 
-// Question option rows font sizes below lg and from lg (E6).
+// Question option rows font sizes below lg and from lg.
 const OPTION_ROW_FONT_SIZE = { belowLg: "12px", lg: "14px" };
 
 // Long data: 44-character names, 60-character titles and emails, 40-character discount codes.
@@ -117,11 +122,35 @@ const LONG_REVOCATION_REASON = [
   "Keep this note for the audit review at the end of the quarter.",
 ].join(" ");
 
+// Columns of the community and group audit log tables.
+const AUDIT_LOG_COLUMNS = {
+  table: (view) => view.table,
+  headers: ["Action", "Actor", "Target", "Date", "Details"],
+  breakpoints: [
+    { width: 768, visible: ["Action", "Actor", "Details"], hidden: ["Target", "Date"] },
+    { width: 1024, visible: ["Action", "Actor", "Date", "Details"], hidden: ["Target"] },
+    { width: 1280, visible: ["Action", "Actor", "Target", "Date", "Details"], hidden: [] },
+  ],
+};
+
+// Columns of the community and group team tables.
+const TEAM_COLUMNS = {
+  table: (view) => view.table,
+  headers: ["Member", "Position", "Role", "Actions"],
+  breakpoints: [
+    { width: 1024, visible: ["Member", "Role", "Actions"], hidden: ["Position"] },
+    { width: 1280, visible: ["Member", "Position", "Role", "Actions"], hidden: [] },
+  ],
+};
+
 // One case per dashboard view. `setup(owned)` seeds owned long data once, `open(page, data)`
 // navigates once and returns the view: `regions` (key regions that must fit the client width),
 // `wrappers` (table wrappers or containers that must not overflow), `show(width)` (re-shows a
 // client-side editor section after a resize) and any locators `check(page, view, width)` uses.
-// `openWidth` is the viewport used to open the view (default: the first width).
+// `openWidth` is the viewport used to open the view (default: the first width). `columns` lists
+// the view's tables whose column headers are checked once and whose column visibility is checked
+// at each of their `breakpoints`; a breakpoint width missing from `widths` gets a step of its own
+// with only that check.
 const FIT_CASES = [
   // User dashboard.
   {
@@ -149,9 +178,9 @@ const FIT_CASES = [
       const row = table.locator("tbody tr", { hasText: event.name });
       await expect(row).toBeVisible();
 
-      return { regions: [table], row, wrappers: [table.locator("xpath=..")] };
+      return { regions: [table], row, table, wrappers: [table.locator("xpath=..")] };
     },
-    check: async (page, { row }, width) => {
+    check: async (page, { row }) => {
       const rowHeader = row.locator('th[scope="row"]');
       await expectMinWidth(rowHeader, PRIMARY_COLUMN_MIN_PX, "event row header");
       await expectInsideCell(row.locator(".custom-badge"), "role and status badges");
@@ -160,11 +189,30 @@ const FIT_CASES = [
         rowHeader.locator("a").first(),
         "group preheader",
       );
-      await annotateWidths("user events", width, {
-        event: rowHeader,
-        statusRole: row.locator("td").nth(2),
-      });
     },
+    columns: [
+      {
+        table: (view) => view.table,
+        headers: ["Title", "Location", "Date", "Role", "Status", "Actions"],
+        breakpoints: [
+          {
+            width: 1024,
+            visible: ["Title", "Status / role", "Actions"],
+            hidden: ["Location", "Date", "Status"],
+          },
+          {
+            width: 1280,
+            visible: ["Title", "Date", "Role", "Status", "Actions"],
+            hidden: ["Location"],
+          },
+          {
+            width: 1536,
+            visible: ["Title", "Location", "Date", "Role", "Status", "Actions"],
+            hidden: [],
+          },
+        ],
+      },
+    ],
   },
   {
     name: "user groups",
@@ -202,6 +250,16 @@ const FIT_CASES = [
         await expect(memberSinceHeader).toBeVisible();
       }
     },
+    columns: [
+      {
+        table: (view) => view.table,
+        headers: ["Group", "Member since", "Role", "Actions"],
+        breakpoints: [
+          { width: 768, visible: ["Group", "Role", "Actions"], hidden: ["Member since"] },
+          { width: 1024, visible: ["Group", "Member since", "Role", "Actions"], hidden: [] },
+        ],
+      },
+    ],
   },
   {
     name: "user inbox",
@@ -231,6 +289,26 @@ const FIT_CASES = [
         "community preheader",
       );
     },
+    columns: [
+      {
+        table: (view) => view.table,
+        headers: ["Group", "Event", "Last message", "Status", "Last activity"],
+        breakpoints: [
+          { width: 768, visible: ["Group", "Event", "Status"], hidden: ["Last message", "Last activity"] },
+          { width: 1024, visible: ["Group", "Event", "Status"], hidden: ["Last message", "Last activity"] },
+          {
+            width: 1280,
+            visible: ["Group", "Event", "Last message", "Status"],
+            hidden: ["Last activity"],
+          },
+          {
+            width: 1536,
+            visible: ["Group", "Event", "Last message", "Status", "Last activity"],
+            hidden: [],
+          },
+        ],
+      },
+    ],
   },
   {
     name: "user inbox conversation",
@@ -274,8 +352,15 @@ const FIT_CASES = [
       await expect(groupRow).toBeVisible();
 
       return {
+        communityTable: content.locator("table", {
+          has: page.getByRole("columnheader", { name: "Community" }),
+        }),
         eventRow,
+        eventTable: content.locator("table", { has: page.getByRole("columnheader", { name: "Event" }) }),
         groupRow,
+        groupTable: content
+          .locator("table", { has: page.getByRole("columnheader", { name: "Group", exact: true }) })
+          .first(),
         regions: [content.getByRole("table").first()],
         wrappers: [content.getByRole("table").locator("xpath=..")],
       };
@@ -303,23 +388,56 @@ const FIT_CASES = [
         await expect(startsLine).toBeHidden();
         await expect(createdLine).toBeHidden();
       }
-      await annotateWidths("user invitations", width, {
-        event: eventCell,
-        offer: eventRow.locator("td").nth(1),
-      });
     },
+    columns: [
+      {
+        table: (view) => view.communityTable,
+        headers: ["Community", "Role", "Created", "Actions"],
+        breakpoints: [
+          { width: 768, visible: ["Community", "Role", "Actions"], hidden: ["Created"] },
+          { width: 1024, visible: ["Community", "Role", "Created", "Actions"], hidden: [] },
+        ],
+      },
+      {
+        table: (view) => view.eventTable,
+        headers: ["Event", "Offer", "Starts", "Expires", "Actions"],
+        breakpoints: [
+          { width: 768, visible: ["Event", "Offer", "Expires", "Actions"], hidden: ["Starts"] },
+          { width: 1024, visible: ["Event", "Offer", "Starts", "Expires", "Actions"], hidden: [] },
+        ],
+      },
+      {
+        table: (view) => view.groupTable,
+        headers: ["Group", "Role", "Created", "Actions"],
+        breakpoints: [
+          { width: 768, visible: ["Group", "Role", "Actions"], hidden: ["Created"] },
+          { width: 1024, visible: ["Group", "Role", "Created", "Actions"], hidden: [] },
+        ],
+      },
+    ],
   },
   {
     name: "user logs",
     fixture: "member1Page",
-    widths: REVIEW_WIDTHS,
+    widths: PAGE_WIDTHS_INNER,
     open: (page) => openAuditLogs(page, "/dashboard/user?tab=logs"),
-    check: (page, view, width) => expectAuditLogsFit(page, view, width, "user logs"),
+    check: (page, view, width) => expectAuditLogsFit(page, view, width),
+    columns: [
+      {
+        table: (view) => view.table,
+        headers: ["Action", "Target", "Date", "Details"],
+        breakpoints: [
+          { width: 768, visible: ["Action", "Date", "Details"], hidden: ["Target"] },
+          { width: 1024, visible: ["Action", "Date", "Details"], hidden: ["Target"] },
+          { width: 1280, visible: ["Action", "Target", "Date", "Details"], hidden: [] },
+        ],
+      },
+    ],
   },
   {
     name: "user purchases",
     fixture: "adminCommunityPage",
-    widths: [...REVIEW_WIDTHS, WIDTHS.xxl],
+    widths: [...PAGE_WIDTHS_INNER, WIDTHS.xxl],
     open: async (page) => {
       const content = page.locator("#dashboard-content");
       const table = content.getByRole("table");
@@ -338,6 +456,17 @@ const FIT_CASES = [
         await expectSameRow(canceledRow.locator(".custom-badge"), "canceled purchase badges");
       }
     },
+    columns: [
+      {
+        table: (view) => view.table,
+        headers: ["Event", "Purchased", "Amount", "Status", "Actions"],
+        breakpoints: [
+          { width: 768, visible: ["Event", "Amount", "Actions"], hidden: ["Purchased", "Status"] },
+          { width: 1024, visible: ["Event", "Amount", "Status", "Actions"], hidden: ["Purchased"] },
+          { width: 1280, visible: ["Event", "Purchased", "Amount", "Status", "Actions"], hidden: [] },
+        ],
+      },
+    ],
   },
   {
     name: "user session proposals",
@@ -370,6 +499,7 @@ const FIT_CASES = [
         coSpeaker,
         invitationRow,
         proposalRow,
+        proposalsTable: content.locator("table", { has: page.getByText(ownProposal.title, { exact: true }) }),
         regions: [content.getByRole("table").first(), content.getByRole("table").last()],
         wrappers: [content.getByRole("table").locator("xpath=..")],
       };
@@ -398,13 +528,18 @@ const FIT_CASES = [
         .filter({ visible: true });
       await expectCompactStatusLabel(statusBadge, width, "proposal status badge");
       await expectSingleLine(proposalRow.locator(".custom-badge").filter({ visible: true }), "status badge");
-      await annotateWidths("user session proposals", width, {
-        invitedBy: invitationRow.locator("td").nth(1),
-        invitationActions: invitationRow.locator("td").last(),
-        invitationProposal: invitationRow.locator("td").first(),
-        proposal: proposalCell,
-      });
     },
+    columns: [
+      {
+        table: (view) => view.proposalsTable,
+        headers: ["Proposal", "Co-speaker", "Updated", "Status", "Actions"],
+        breakpoints: [
+          { width: 1024, visible: ["Proposal", "Status", "Actions"], hidden: ["Co-speaker", "Updated"] },
+          { width: 1280, visible: ["Proposal", "Co-speaker", "Status", "Actions"], hidden: ["Updated"] },
+          { width: 1536, visible: ["Proposal", "Co-speaker", "Updated", "Status", "Actions"], hidden: [] },
+        ],
+      },
+    ],
   },
   {
     name: "user submissions",
@@ -417,7 +552,7 @@ const FIT_CASES = [
       const labelsRow = table.locator("tr", { hasText: "Scaling Community Workshops" });
       await expect(row).toBeVisible();
 
-      return { labelsRow, regions: [table], row, wrappers: [table.locator("xpath=..")] };
+      return { labelsRow, regions: [table], row, table, wrappers: [table.locator("xpath=..")] };
     },
     check: async (page, { labelsRow, row }, width) => {
       const labelsTrigger = labelsRow.getByRole("button", { exact: true, name: "2 labels" });
@@ -426,7 +561,7 @@ const FIT_CASES = [
         return;
       }
 
-      // fG6: the compact status and the info button stay inside the Proposal cell, clear of the actions.
+      // The compact status and the info button stay inside the Proposal cell, clear of the actions.
       const proposalCell = row.locator("td").nth(1);
       // The cell also shows the session kind chip, so pick the status badge by its full label.
       const statusBadge = proposalCell
@@ -472,11 +607,22 @@ const FIT_CASES = [
         "user-submission-labels-99999999-9999-9999-9999-999999999913",
       );
     },
+    columns: [
+      {
+        table: (view) => view.table,
+        headers: ["Event", "Proposal", "Status", "Updated", "Actions"],
+        breakpoints: [
+          { width: 1024, visible: ["Event", "Proposal", "Actions"], hidden: ["Status", "Updated"] },
+          { width: 1280, visible: ["Event", "Proposal", "Status", "Actions"], hidden: ["Updated"] },
+          { width: 1536, visible: ["Event", "Proposal", "Status", "Updated", "Actions"], hidden: [] },
+        ],
+      },
+    ],
   },
   {
     name: "user surveys",
     fixture: "emptyUserPage",
-    widths: [WIDTHS.md, WIDTHS.mdReview, WIDTHS.lg, WIDTHS.lgReview, WIDTHS.xl, WIDTHS.xlReview],
+    widths: PAGE_WIDTHS_INNER,
     setup: (owned) => {
       const event = owned.track(
         setupOwnedSurveyEvent({
@@ -500,7 +646,7 @@ const FIT_CASES = [
       const row = table.locator(`[data-user-event-survey="${survey.id}"]`);
       await expect(row).toBeVisible();
 
-      return { regions: [table], row, wrappers: [content] };
+      return { regions: [table], row, table, wrappers: [content] };
     },
     check: async (page, { row }, width) => {
       const rowHeader = row.locator('th[scope="row"]');
@@ -515,15 +661,25 @@ const FIT_CASES = [
         const closingCell = row.locator("td").nth(1);
         await expect(closingCell).toHaveCSS("white-space", "nowrap");
       }
-      await annotateWidths("user surveys", width, { survey: rowHeader });
     },
+    columns: [
+      {
+        table: (view) => view.table,
+        headers: ["Survey", "Status", "Closing", "Actions"],
+        breakpoints: [
+          { width: 768, visible: ["Survey", "Actions"], hidden: ["Status", "Closing"] },
+          { width: 1024, visible: ["Survey", "Status", "Actions"], hidden: ["Closing"] },
+          { width: 1280, visible: ["Survey", "Status", "Closing", "Actions"], hidden: [] },
+        ],
+      },
+    ],
   },
 
   // Community dashboard.
   {
     name: "community analytics",
     fixture: "adminCommunityPage",
-    widths: [...REVIEW_WIDTHS, 1279, WIDTHS.xxl].sort((a, b) => a - b),
+    widths: [...PAGE_WIDTHS_INNER, 1279, WIDTHS.xxl].sort((a, b) => a - b),
     open: async (page) => {
       const tabList = page.getByRole("tablist", { name: "Analytics tabs" });
       await openDashboardView(page, "/dashboard/community?tab=analytics", { regions: [tabList] });
@@ -547,7 +703,6 @@ const FIT_CASES = [
             activeBottom: activeTab.getBoundingClientRect().bottom,
             clientBottom: box.top + wrapper.clientTop + wrapper.clientHeight,
             clientHeight: wrapper.clientHeight,
-            listWidth: wrapper.firstElementChild.getBoundingClientRect().width,
             scrollHeight: wrapper.scrollHeight,
           };
         });
@@ -557,7 +712,6 @@ const FIT_CASES = [
         expect(fit.activeBottom, "the active tab underline is not clipped").toBeLessThanOrEqual(
           fit.clientBottom + EDGE_TOLERANCE_PX,
         );
-        recordMeasurement(`community analytics tab bar at ${width}px: ul ${fit.listWidth}px`);
         return;
       }
 
@@ -572,7 +726,7 @@ const FIT_CASES = [
   {
     name: "community contact",
     fixture: "adminCommunityPage",
-    widths: REVIEW_WIDTHS,
+    widths: PAGE_WIDTHS_INNER,
     open: async (page) => {
       const form = page.locator("#community-contact-form");
       await openDashboardView(page, "/dashboard/community?tab=contact", { regions: [form] });
@@ -586,7 +740,7 @@ const FIT_CASES = [
   {
     name: "community groups",
     fixture: "adminCommunityPage",
-    widths: [...REVIEW_WIDTHS, WIDTHS.xxl],
+    widths: [...PAGE_WIDTHS_INNER, WIDTHS.xxl],
     setup: (owned) => ({
       group: trackGroup(owned, {
         active: false,
@@ -599,7 +753,7 @@ const FIT_CASES = [
       const row = table.locator("tbody tr", { hasText: group.groupName });
       await expect(row).toBeVisible();
 
-      return { regions: [table], row, wrappers: [table.locator("xpath=..")] };
+      return { regions: [table], row, table, wrappers: [table.locator("xpath=..")] };
     },
     check: async (page, { row }, width) => {
       const rowHeader = row.locator('th[scope="row"]');
@@ -613,20 +767,31 @@ const FIT_CASES = [
       } else {
         await expect(preheader).toBeHidden();
       }
-      await annotateWidths("community groups", width, { name: nameButton, rowHeader });
     },
+    columns: [
+      {
+        table: (view) => view.table,
+        headers: ["Name", "Location", "Created", "Category", "Actions"],
+        breakpoints: [
+          { width: 1024, visible: ["Name", "Actions"], hidden: ["Location", "Created", "Category"] },
+          { width: 1280, visible: ["Name", "Location", "Category", "Actions"], hidden: ["Created"] },
+          { width: 1536, visible: ["Name", "Location", "Created", "Category", "Actions"], hidden: [] },
+        ],
+      },
+    ],
   },
   {
     name: "community logs",
     fixture: "adminCommunityPage",
-    widths: REVIEW_WIDTHS,
+    widths: PAGE_WIDTHS_INNER,
     open: (page) => openAuditLogs(page, "/dashboard/community?tab=logs"),
-    check: (page, view, width) => expectAuditLogsFit(page, view, width, "community logs"),
+    check: (page, view, width) => expectAuditLogsFit(page, view, width),
+    columns: [AUDIT_LOG_COLUMNS],
   },
   {
     name: "community settings",
     fixture: "adminCommunityPage",
-    widths: REVIEW_WIDTHS,
+    widths: PAGE_WIDTHS_INNER,
     open: async (page) => {
       const galleryField = page.locator('gallery-field[field-name="photos_urls"]');
       await openDashboardView(page, "/dashboard/community?tab=settings", { regions: [galleryField] });
@@ -646,16 +811,12 @@ const FIT_CASES = [
       if ([WIDTHS.md, WIDTHS.lg].includes(width)) {
         await expectMinWidth(galleryGrid.locator(":scope > div").first(), 128, "gallery tile");
       }
-      await annotateWidths("community settings", width, {
-        galleryTile: galleryGrid.locator(":scope > div").first(),
-        toggleTrack,
-      });
     },
   },
   {
     name: "community team",
     fixture: "adminCommunityPage",
-    widths: [...REVIEW_WIDTHS, WIDTHS.xxl],
+    widths: [...PAGE_WIDTHS_INNER, WIDTHS.xxl],
     setup: (owned) => {
       const member = trackUser(owned, "fit-community-team");
       const invitation = { communityId: TEST_COMMUNITY_IDS.community1, userId: member.userId };
@@ -665,7 +826,8 @@ const FIT_CASES = [
       return { member };
     },
     open: (page, { member }) => openTeamList(page, "/dashboard/community?tab=team", member.name),
-    check: (page, view, width) => expectTeamFit(view, width, "community team"),
+    check: (page, view, width) => expectTeamFit(view, width),
+    columns: [TEAM_COLUMNS],
   },
 
   // Group dashboard.
@@ -718,6 +880,7 @@ const FIT_CASES = [
         regions: [table],
         revokedRow: table.locator("tbody tr").filter({ hasText: "registration desk" }),
         rows: table.locator("tbody tr"),
+        table,
         wrappers: [table.locator("xpath=..")],
       };
     },
@@ -746,22 +909,38 @@ const FIT_CASES = [
         await expect(revokedRow.getByRole("button", { exact: true, name: "Revoked" })).toBeVisible();
       }
 
-      // D1 gate: the recipient keeps the primary column floor at xl; record every column width.
-      const cells = revokedRow.locator("td");
-      const widths = await annotateWidths("group awards", width, {
-        actions: cells.nth(5),
-        awarded: cells.nth(3),
-        badge: cells.nth(1),
-        recipient: cells.nth(0),
-        source: cells.nth(2),
-        status: cells.nth(4),
-      });
+      // From xl the recipient column keeps the primary column floor.
       if (width >= WIDTHS.xl) {
-        expect(widths.recipient, "D1 gate: recipient column width at xl").toBeGreaterThanOrEqual(
+        await expectMinWidth(
+          revokedRow.locator("td").first(),
           PRIMARY_COLUMN_MIN_PX,
+          "recipient column at xl",
         );
       }
     },
+    columns: [
+      {
+        table: (view) => view.table,
+        headers: ["Recipient", "Badge", "Source", "Awarded", "Status", "Actions"],
+        breakpoints: [
+          {
+            width: 768,
+            visible: ["Recipient", "Badge", "Status", "Actions"],
+            hidden: ["Source", "Awarded"],
+          },
+          {
+            width: 1024,
+            visible: ["Recipient", "Badge", "Status", "Actions"],
+            hidden: ["Source", "Awarded"],
+          },
+          {
+            width: 1280,
+            visible: ["Recipient", "Badge", "Source", "Awarded", "Status", "Actions"],
+            hidden: [],
+          },
+        ],
+      },
+    ],
   },
   {
     name: "group cohosts",
@@ -794,7 +973,7 @@ const FIT_CASES = [
       await expect(row).toBeVisible();
       await expect(respondableRow).toBeVisible();
 
-      return { regions: [table], respondableRow, row, wrappers: [table.locator("xpath=..")] };
+      return { regions: [table], respondableRow, row, table, wrappers: [table.locator("xpath=..")] };
     },
     check: async (page, { respondableRow, row }, width) => {
       const rowHeader = row.locator('th[scope="row"]');
@@ -814,8 +993,19 @@ const FIT_CASES = [
         await expectTruncated(row.locator("td").first().locator(".truncate").first(), "owning group");
       }
       await expectInsideViewport(page, respondableRow.locator("summary"), "co-host actions trigger");
-      await annotateWidths("group cohosts", width, { event: rowHeader });
     },
+    columns: [
+      {
+        table: (view) => view.table,
+        headers: ["Event", "Owning group", "Date", "Status", "Actions"],
+        breakpoints: [
+          { width: 768, visible: ["Event", "Status", "Actions"], hidden: ["Owning group", "Date"] },
+          { width: 1024, visible: ["Event", "Status", "Actions"], hidden: ["Owning group", "Date"] },
+          { width: 1280, visible: ["Event", "Owning group", "Status", "Actions"], hidden: ["Date"] },
+          { width: 1536, visible: ["Event", "Owning group", "Date", "Status", "Actions"], hidden: [] },
+        ],
+      },
+    ],
   },
   {
     name: "group events list",
@@ -848,7 +1038,7 @@ const FIT_CASES = [
       );
       await expectMinWidth(row.locator("td").last(), 152 - EDGE_TOLERANCE_PX, "actions cell");
 
-      // D11: no visible sibling wraps or collapses next to the `w-full max-w-0` name.
+      // No visible sibling wraps or collapses next to the `w-full max-w-0` name.
       const siblings = await row.evaluate((tableRow) => {
         const names = ["location", "date", "type", "status", "attendees", "actions"];
 
@@ -878,7 +1068,6 @@ const FIT_CASES = [
           return [
             {
               collapsed: width < minWidth - 0.5 || cell.scrollWidth > cell.clientWidth,
-              minWidth,
               name: names[index],
               width: Math.round(width * 10) / 10,
               wraps,
@@ -886,12 +1075,6 @@ const FIT_CASES = [
           ];
         });
       });
-      const nameWidth = (await rowHeader.boundingBox()).width;
-      recordMeasurement(
-        `group events list at ${width}px: name ${Math.round(nameWidth)}px, ${siblings
-          .map(({ name, width: cellWidth }) => `${name} ${cellWidth}px`)
-          .join(", ")}`,
-      );
       for (const sibling of siblings) {
         expect(sibling.wraps, `${sibling.name} column wraps at ${width}px`).toBe(false);
         expect(sibling.collapsed, `${sibling.name} column collapses at ${width}px (${sibling.width}px)`).toBe(
@@ -933,6 +1116,22 @@ const FIT_CASES = [
         await expect(table.locator("thead summary")).toHaveCSS("font-size", fontSize);
       }
     },
+    columns: [
+      {
+        table: (view) => view.table,
+        headers: ["Event", "User", "Last message", "Status", "Last activity"],
+        breakpoints: [
+          { width: 768, visible: ["Event", "User", "Status"], hidden: ["Last message", "Last activity"] },
+          { width: 1024, visible: ["Event", "User", "Status"], hidden: ["Last message", "Last activity"] },
+          { width: 1280, visible: ["Event", "User", "Last message", "Status"], hidden: ["Last activity"] },
+          {
+            width: 1536,
+            visible: ["Event", "User", "Last message", "Status", "Last activity"],
+            hidden: [],
+          },
+        ],
+      },
+    ],
   },
   {
     name: "group inbox conversation",
@@ -945,7 +1144,7 @@ const FIT_CASES = [
         return;
       }
 
-      // D4: the header actions don't cover the status badge at md.
+      // The header actions don't cover the status badge at md.
       const statusBadge = conversation.locator(".custom-badge").first();
       await expectApart(
         statusBadge,
@@ -957,20 +1156,31 @@ const FIT_CASES = [
   {
     name: "group logs",
     fixture: "organizerGroupPage",
-    widths: REVIEW_WIDTHS,
+    widths: PAGE_WIDTHS_INNER,
     open: (page) => openAuditLogs(page, "/dashboard/group?tab=logs"),
-    check: (page, view, width) => expectAuditLogsFit(page, view, width, "group logs"),
+    check: (page, view, width) => expectAuditLogsFit(page, view, width),
+    columns: [AUDIT_LOG_COLUMNS],
   },
   {
     name: "group members",
     fixture: "organizerGroupPage",
     widths: PAGE_WIDTHS,
     open: (page) => openGroupTable(page, "/dashboard/group?tab=members"),
+    columns: [
+      {
+        table: (view) => view.table,
+        headers: ["Member", "Position", "Joined"],
+        breakpoints: [
+          { width: 1024, visible: ["Member", "Position"], hidden: ["Joined"] },
+          { width: 1280, visible: ["Member", "Position", "Joined"], hidden: [] },
+        ],
+      },
+    ],
   },
   {
     name: "group refunds",
     fixture: "organizerGroupPage",
-    widths: [...REVIEW_WIDTHS, WIDTHS.xxl],
+    widths: [...PAGE_WIDTHS_INNER, WIDTHS.xxl],
     setup: (owned) => {
       const event = owned.event({
         groupId: TEST_GROUP_IDS.community1.alpha,
@@ -1001,7 +1211,9 @@ const FIT_CASES = [
 
       return {
         financialRow,
+        financialTable,
         refundRow,
+        refundsTable,
         regions: [refundsTable, financialTable],
         wrappers: [refundsTable.locator("xpath=.."), financialTable.locator("xpath=..")],
       };
@@ -1040,26 +1252,69 @@ const FIT_CASES = [
       if (width === WIDTHS.xl) {
         await expectFinancialRecoveryModalFit(page, financialRow, width);
       }
-
-      await annotateWidths("group refunds", width, {
-        financialAmount: financialRow.locator("td").nth(2),
-        financialAttendee: financialRow.locator("td").nth(0),
-        financialEvent: financialRow.locator("td").nth(1),
-        financialStatus: financialRow.locator("td").nth(4),
-        refund: refundRow.locator("td").nth(2),
-      });
     },
+    columns: [
+      {
+        table: (view) => view.financialTable,
+        headers: ["Attendee", "Event", "Amount", "Operation", "Status", "Actions"],
+        breakpoints: [
+          {
+            width: 768,
+            visible: ["Attendee", "Amount", "Status", "Actions"],
+            hidden: ["Event", "Operation"],
+          },
+          {
+            width: 1024,
+            visible: ["Attendee", "Amount", "Status", "Actions"],
+            hidden: ["Event", "Operation"],
+          },
+          {
+            width: 1280,
+            visible: ["Attendee", "Event", "Amount", "Status", "Actions"],
+            hidden: ["Operation"],
+          },
+          {
+            width: 1536,
+            visible: ["Attendee", "Event", "Amount", "Operation", "Status", "Actions"],
+            hidden: [],
+          },
+        ],
+      },
+      {
+        table: (view) => view.refundsTable,
+        headers: ["Attendee", "Event", "Refund", "Status", "Updated", "Actions"],
+        breakpoints: [
+          { width: 1024, visible: ["Attendee", "Refund", "Actions"], hidden: ["Event", "Status", "Updated"] },
+          { width: 1280, visible: ["Attendee", "Event", "Refund", "Status", "Actions"], hidden: ["Updated"] },
+          {
+            width: 1536,
+            visible: ["Attendee", "Event", "Refund", "Status", "Updated", "Actions"],
+            hidden: [],
+          },
+        ],
+      },
+    ],
   },
   {
     name: "group sponsors",
     fixture: "organizerGroupPage",
     widths: PAGE_WIDTHS,
     open: (page) => openGroupTable(page, "/dashboard/group?tab=sponsors"),
+    columns: [
+      {
+        table: (view) => view.table,
+        headers: ["Sponsor", "Website", "Featured", "Actions"],
+        breakpoints: [
+          { width: 1024, visible: ["Sponsor", "Featured", "Actions"], hidden: ["Website"] },
+          { width: 1280, visible: ["Sponsor", "Website", "Featured", "Actions"], hidden: [] },
+        ],
+      },
+    ],
   },
   {
     name: "group team",
     fixture: "organizerGroupPage",
-    widths: [...REVIEW_WIDTHS, WIDTHS.xxl],
+    widths: [...PAGE_WIDTHS_INNER, WIDTHS.xxl],
     setup: (owned) => {
       const member = trackUser(owned, "fit-group-team");
       const invitation = { groupId: TEST_GROUP_IDS.community1.alpha, userId: member.userId };
@@ -1069,7 +1324,8 @@ const FIT_CASES = [
       return { member };
     },
     open: (page, { member }) => openTeamList(page, "/dashboard/group?tab=team", member.name),
-    check: (page, view, width) => expectTeamFit(view, width, "group team"),
+    check: (page, view, width) => expectTeamFit(view, width),
+    columns: [TEAM_COLUMNS],
   },
 
   // Group events tab: the event editor body is ≈639px at 1280 with the classic scrollbar.
@@ -1184,6 +1440,7 @@ const FIT_CASES = [
         regions: [content],
         row,
         show: () => waitForChartsToFit(content),
+        table,
         wrappers: [table.locator("xpath=..")],
       };
     },
@@ -1192,23 +1449,64 @@ const FIT_CASES = [
         return;
       }
 
-      // E5: the compact ticket and status block starts at the attendee cell content edge.
+      // The compact ticket and status block starts at the attendee cell content edge.
       // e2e-locator-allow: the compact block is the measured element and has no other handle.
       const offset = await row.locator("div.mt-2.min-w-0.lg\\:hidden").evaluate((block) => {
         const cell = block.closest("td");
         const contentLeft =
           cell.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(cell).paddingLeft);
 
-        return {
-          offset: block.getBoundingClientRect().left - contentLeft,
-          width: block.getBoundingClientRect().width,
-        };
+        return block.getBoundingClientRect().left - contentLeft;
       });
-      expect(Math.abs(offset.offset), "compact block starts at the cell content edge").toBeLessThanOrEqual(
+      expect(Math.abs(offset), "compact block starts at the cell content edge").toBeLessThanOrEqual(
         EDGE_TOLERANCE_PX,
       );
-      recordMeasurement(`event editor attendees at ${width}px: compact block ${offset.width}px`);
     },
+    columns: [
+      {
+        table: (view) => view.table,
+        headers: [
+          "Select for email",
+          "Attendee",
+          "Position",
+          "Status",
+          "Ticket type",
+          "Enrollment Date",
+          "Checked In",
+          "Actions",
+        ],
+        breakpoints: [
+          {
+            width: 1024,
+            visible: ["Attendee", "Ticket type", "Checked In", "Actions"],
+            hidden: ["Select for email", "Position", "Status", "Enrollment Date"],
+          },
+          {
+            width: 1280,
+            visible: ["Attendee", "Ticket type", "Checked In", "Actions"],
+            hidden: ["Select for email", "Position", "Status", "Enrollment Date"],
+          },
+          {
+            width: 1536,
+            visible: ["Attendee", "Status", "Ticket type", "Checked In", "Actions"],
+            hidden: ["Select for email", "Position", "Enrollment Date"],
+          },
+          {
+            width: 1920,
+            visible: [
+              "Attendee",
+              "Position",
+              "Status",
+              "Ticket type",
+              "Enrollment Date",
+              "Checked In",
+              "Actions",
+            ],
+            hidden: ["Select for email"],
+          },
+        ],
+      },
+    ],
   },
   {
     name: "event editor contributors",
@@ -1283,6 +1581,24 @@ const FIT_CASES = [
         );
       }
     },
+    columns: [
+      {
+        table: (view) => view.sessionSpeakersTable,
+        headers: ["Name", "Featured", "Sessions", "Actions"],
+        breakpoints: [
+          { width: 1280, visible: ["Name", "Sessions", "Actions"], hidden: ["Featured"] },
+          { width: 1536, visible: ["Name", "Featured", "Sessions", "Actions"], hidden: [] },
+        ],
+      },
+      {
+        table: (view) => view.speakersTable,
+        headers: ["Name", "Featured", "Actions"],
+        breakpoints: [
+          { width: 1280, visible: ["Name", "Actions"], hidden: ["Featured"] },
+          { width: 1536, visible: ["Name", "Featured", "Actions"], hidden: [] },
+        ],
+      },
+    ],
   },
   {
     name: "event editor sessions",
@@ -1306,16 +1622,7 @@ const FIT_CASES = [
         show: () => showEventEditorSection(page, "sessions"),
       };
     },
-    check: async (page, { card, labelsCount }, width) => {
-      await expectSessionLabelsFit(card, labelsCount);
-      const split = await card.evaluate(
-        (sessionCard) =>
-          `${sessionCard.querySelectorAll("[data-session-labels] [data-session-label]").length} chips + ${sessionCard
-            .querySelector("[data-session-labels-more] button")
-            ?.textContent.trim()}`,
-      );
-      recordMeasurement(`event editor sessions at ${width}px: ${split}`);
-    },
+    check: (page, { card, labelsCount }) => expectSessionLabelsFit(card, labelsCount),
   },
   {
     name: "event editor submissions",
@@ -1349,9 +1656,6 @@ const FIT_CASES = [
       }
       await expect(labelsTrigger).toBeVisible();
       await expectInsideCell(labelsTrigger, "labels trigger");
-      await annotateWidths("event editor submissions", width, {
-        speaker: labelsTrigger.locator("xpath=ancestor::td[1]"),
-      });
     },
   },
   {
@@ -1380,10 +1684,9 @@ const FIT_CASES = [
         wrappers: [table.locator("xpath=..")],
       };
     },
-    check: async (page, { row }, width) => {
+    check: async (page, { row }) => {
       await expectCellsContainContent(row, "long survey row");
       await expectInsideCell(row.locator(".custom-badge"), "state badge");
-      await annotateWidths("event editor surveys list", width, { survey: row.locator("th, td").first() });
     },
   },
   {
@@ -1466,15 +1769,18 @@ const FIT_CASES = [
       const discountRow = discountWrapper.locator("tbody tr", { hasText: LONG_DISCOUNT_CODE });
       await expect(discountRow).toBeVisible();
 
+      const ticketTypesWrapper = page.locator('#ticket-types-ui [data-ticketing-role="table-wrapper"]');
+
       return {
         discountRow,
         discountWrapper,
         regions: [page.locator('[data-content="payments"]')],
         show: () => showEventEditorSection(page, "payments"),
-        wrappers: [discountWrapper, page.locator('#ticket-types-ui [data-ticketing-role="table-wrapper"]')],
+        ticketTypesWrapper,
+        wrappers: [discountWrapper, ticketTypesWrapper],
       };
     },
-    check: async (page, { discountRow, discountWrapper }, width) => {
+    check: async (page, { discountRow, discountWrapper }) => {
       await expectMinWidth(
         discountWrapper.locator("thead th").first(),
         PRIMARY_COLUMN_MIN_PX,
@@ -1484,11 +1790,33 @@ const FIT_CASES = [
         LONG_DISCOUNT_CODE,
       );
       await expectCellsContainContent(discountRow, "long discount code row");
-      await annotateWidths("event editor ticketing", width, {
-        discountName: discountWrapper.locator("thead th").first(),
-        ticketTypesTable: page.locator("#ticket-types-ui table"),
-      });
     },
+    columns: [
+      {
+        table: (view) => view.discountWrapper.locator("table"),
+        headers: ["Name", "Redemptions", "Status", "Availability", "Value", "Code", "Actions"],
+        breakpoints: [
+          {
+            width: 1024,
+            visible: ["Name", "Availability", "Actions"],
+            hidden: ["Redemptions", "Status", "Value", "Code"],
+          },
+          {
+            width: 1536,
+            visible: ["Name", "Redemptions", "Status", "Availability", "Value", "Code", "Actions"],
+            hidden: [],
+          },
+        ],
+      },
+      {
+        table: (view) => view.ticketTypesWrapper.locator("table"),
+        headers: ["Name", "Price", "Seats", "Status", "Actions"],
+        breakpoints: [
+          { width: 1024, visible: ["Name", "Seats", "Status", "Actions"], hidden: ["Price"] },
+          { width: 1280, visible: ["Name", "Price", "Seats", "Status", "Actions"], hidden: [] },
+        ],
+      },
+    ],
   },
   {
     name: "event add editor ticketing",
@@ -1508,15 +1836,8 @@ const FIT_CASES = [
 
       return {
         regions: [page.locator('[data-content="payments"]')],
-        ticketTypesWrapper,
         wrappers: [ticketTypesWrapper],
       };
-    },
-    check: async (page, { ticketTypesWrapper }, width) => {
-      await annotateWidths("event add editor ticketing", width, {
-        ticketTypesTable: ticketTypesWrapper.locator("table"),
-        ticketTypesWrapper,
-      });
     },
   },
 ];
@@ -1525,7 +1846,12 @@ test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
 
 test.describe("dashboard responsive fit", () => {
   for (const fitCase of FIT_CASES) {
-    test(`${fitCase.name} fits every width with the classic scrollbar`, async ({ owned, pageAs }) => {
+    const columns = fitCase.columns ?? [];
+    const title = columns.length
+      ? `${fitCase.name} fits every width with the classic scrollbar and exposes its columns per breakpoint`
+      : `${fitCase.name} fits every width with the classic scrollbar`;
+
+    test(title, async ({ owned, pageAs }) => {
       // Seed the long data, then open the view once with the classic scrollbar.
       const page = await pageAs(fitCase.fixture);
       await page.addInitScript(addClassicScrollbar);
@@ -1533,16 +1859,30 @@ test.describe("dashboard responsive fit", () => {
       const data = fitCase.setup?.(owned) ?? {};
       const view = await fitCase.open(page, data);
 
-      // Measure the view at every width without navigating again.
-      for (const width of fitCase.widths) {
+      // Verify the column headers of each checked table.
+      for (const { headers, table } of columns) {
+        await expectTableHeaders(table(view), headers);
+      }
+
+      // Measure the view at every width without navigating again; a width only a column breakpoint
+      // lists checks the columns alone.
+      for (const width of listStepWidths(fitCase.widths, columns)) {
         await test.step(`${width}px`, async () => {
           await page.setViewportSize({ width, height: VIEWPORT_HEIGHT });
           await view.show?.(width);
-          await expectFitsClientWidth(page, view.regions ?? []);
-          for (const wrapper of view.wrappers ?? []) {
-            await expectNoHorizontalOverflow(wrapper);
+          if (fitCase.widths.includes(width)) {
+            await expectFitsClientWidth(page, view.regions ?? []);
+            for (const wrapper of view.wrappers ?? []) {
+              await expectNoHorizontalOverflow(wrapper);
+            }
+            await fitCase.check?.(page, view, width);
           }
-          await fitCase.check?.(page, view, width);
+          for (const { breakpoints, table } of columns) {
+            const breakpoint = breakpoints.find((entry) => entry.width === width);
+            if (breakpoint) {
+              await expectTableColumns(table(view), breakpoint);
+            }
+          }
         });
       }
     });
@@ -1561,28 +1901,6 @@ const addClassicScrollbar = () => {
     style.textContent = "html{overflow-y:scroll}html::-webkit-scrollbar{width:15px}";
     document.head.append(style);
   });
-};
-
-/**
- * Records the rounded widths of some elements as a `fit-measurement` annotation and returns them.
- * Hidden elements are recorded as `hidden` and returned as `null`.
- * @param {string} label - View measured.
- * @param {number} width - Viewport width.
- * @param {Record<string, import("@playwright/test").Locator>} elements - Elements by name.
- * @returns {Promise<Record<string, number|null>>}
- */
-const annotateWidths = async (label, width, elements) => {
-  const widths = {};
-  for (const [name, locator] of Object.entries(elements)) {
-    const box = (await locator.count()) > 0 ? await locator.first().boundingBox() : null;
-    widths[name] = box ? Math.round(box.width * 10) / 10 : null;
-  }
-  const description = Object.entries(widths)
-    .map(([name, value]) => `${name} ${value === null ? "hidden" : `${value}px`}`)
-    .join(", ");
-  recordMeasurement(`${label} at ${width}px: ${description}`);
-
-  return widths;
 };
 
 /**
@@ -1633,12 +1951,10 @@ const expectApart = async (element, others, label) => {
  * @param {import("@playwright/test").Page} page - Page showing the logs.
  * @param {{ firstRow: import("@playwright/test").Locator }} view - View opened by `openAuditLogs`.
  * @param {number} width - Viewport width.
- * @param {string} label - View measured.
  */
-const expectAuditLogsFit = async (page, { firstRow }, width, label) => {
+const expectAuditLogsFit = async (page, { firstRow }, width) => {
   const actionCell = firstRow.getByRole("cell").nth(0);
   await expectMinWidth(actionCell, PRIMARY_COLUMN_MIN_PX, "action cell");
-  await annotateWidths(label, width, { action: actionCell });
   if (width !== WIDTHS.md) {
     return;
   }
@@ -2065,17 +2381,27 @@ const expectTruncated = async (locator, label) => {
  * and 2xl, whichever cell shows the invitation badge.
  * @param {{ row: import("@playwright/test").Locator }} view - View opened by `openTeamList`.
  * @param {number} width - Viewport width.
- * @param {string} label - View measured.
  */
-const expectTeamFit = async ({ row }, width, label) => {
+const expectTeamFit = async ({ row }, width) => {
   // Position is hidden below xl, so cells are located by DOM index, not by role.
   const name = row.locator("td").nth(0).locator(".font-medium.truncate");
   await expectInsideCell(row.locator(".custom-badge"), "invitation badge");
   if (width >= WIDTHS.xl) {
     await expectMinWidth(name, PRIMARY_COLUMN_MIN_PX, "pending member name");
   }
-  await annotateWidths(label, width, { name, role: row.locator("td").nth(2) });
 };
+
+/**
+ * Lists the widths a case steps through: its fit widths and the breakpoint widths of its column
+ * checks, in ascending order.
+ * @param {number[]} widths - Widths the fit checks measure.
+ * @param {{ breakpoints: { width: number }[] }[]} columns - Column checks of the case.
+ * @returns {number[]}
+ */
+const listStepWidths = (widths, columns) =>
+  [
+    ...new Set([...widths, ...columns.flatMap(({ breakpoints }) => breakpoints.map(({ width }) => width))]),
+  ].sort((a, b) => a - b);
 
 /**
  * Builds a unique long text: the prefix, then a 32-character hex token, padded or cut to `length`.
@@ -2106,7 +2432,7 @@ const openAnalyticsSection = async (page, eventName, eventId) => {
  * Opens an audit logs tab and returns its view.
  * @param {import("@playwright/test").Page} page - Page of a user who sees the logs.
  * @param {string} path - Logs tab path.
- * @returns {Promise<object>} View with the first log row.
+ * @returns {Promise<object>} View with the table and its first log row.
  */
 const openAuditLogs = async (page, path) => {
   const table = page.locator("#dashboard-content").getByRole("table");
@@ -2114,20 +2440,20 @@ const openAuditLogs = async (page, path) => {
   const firstRow = table.locator("tr.audit-log-row").first();
   await expect(firstRow).toBeVisible();
 
-  return { firstRow, regions: [table], wrappers: [table.locator("xpath=..")] };
+  return { firstRow, regions: [table], table, wrappers: [table.locator("xpath=..")] };
 };
 
 /**
  * Opens a group dashboard tab with one table and returns its view.
  * @param {import("@playwright/test").Page} page - Organizer page.
  * @param {string} path - Tab path.
- * @returns {Promise<object>} View with the table as region and its wrapper.
+ * @returns {Promise<object>} View with the table, also a region, and its wrapper.
  */
 const openGroupTable = async (page, path) => {
   const table = page.locator("#dashboard-content").getByRole("table").first();
   await openDashboardView(page, path, { regions: [table] });
 
-  return { regions: [table], wrappers: [table.locator("xpath=..")] };
+  return { regions: [table], table, wrappers: [table.locator("xpath=..")] };
 };
 
 /**
@@ -2186,15 +2512,7 @@ const openTeamList = async (page, path, memberName) => {
   const row = table.locator("tbody tr", { hasText: memberName });
   await expect(row).toBeVisible();
 
-  return { regions: [table], row, wrappers: [table.locator("xpath=..")] };
-};
-
-/**
- * Records one measurement as a `fit-measurement` annotation of the running test.
- * @param {string} description - What was measured and its value.
- */
-const recordMeasurement = (description) => {
-  test.info().annotations.push({ type: "fit-measurement", description });
+  return { regions: [table], row, table, wrappers: [table.locator("xpath=..")] };
 };
 
 /**

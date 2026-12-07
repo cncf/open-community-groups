@@ -1,3 +1,4 @@
+- /children: deep-equal
 - dialog "Event preview":
   - button "Close event preview"
   - heading "Event preview" [level=3]

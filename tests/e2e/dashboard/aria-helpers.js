@@ -1,9 +1,40 @@
-import { expect } from "../fixtures.js";
-import { expectPageLayout } from "../snapshots.js";
+import { expect, test } from "../fixtures.js";
+import { enableDesktopVersion, expectPageLayout } from "../snapshots.js";
 import { navigateToPath } from "../utils.js";
 
 // Shown instead of the dashboard content on mobile, except on Check-In and user Invitations.
 export const MOBILE_NOTICE = "This dashboard is not optimized yet for mobile devices";
+
+/**
+ * Loads every tab of a dashboard in the desktop version, one step per tab, and checks that each
+ * renders its own content instead of the mobile notice, with the header, the menu and the main
+ * content area inside the viewport. Meant for mobile tests: the page's context keeps the desktop
+ * version afterwards.
+ * @param {import("@playwright/test").Page} page - Page of the user who sees the tabs.
+ * @param {{
+ *   path: string,
+ *   tabs: {
+ *     ready: (content: import("@playwright/test").Locator) => import("@playwright/test").Locator,
+ *     tab: string
+ *   }[]
+ * }} options - Dashboard path, such as `/dashboard/group`, and its tabs, each with a locator in
+ *   the dashboard content that only that tab renders.
+ */
+export const expectTabsLoadInDesktopVersion = async (page, { path, tabs }) => {
+  const notice = getMobileNotice(page);
+  await enableDesktopVersion(page);
+
+  for (const { ready, tab } of tabs) {
+    await test.step(tab, async () => {
+      // Load the tab and check the layout at desktop width.
+      const content = await openDashboardView(page, `${path}?tab=${tab}`);
+
+      // Verify the requested tab rendered its content instead of the mobile notice.
+      await expect(ready(content)).toBeVisible();
+      await expect(notice).toBeHidden();
+    });
+  }
+};
 
 /**
  * Returns the dashboard menu, a navigation landmark on every viewport.
@@ -11,6 +42,16 @@ export const MOBILE_NOTICE = "This dashboard is not optimized yet for mobile dev
  * @returns {import("@playwright/test").Locator}
  */
 export const getDashboardMenu = (page) => page.getByRole("navigation", { name: "Dashboard navigation" });
+
+/**
+ * Returns the innermost block of a container holding every given part, such as a form section
+ * from its title and one of its fields. Dashboard form sections have no landmark of their own.
+ * @param {import("@playwright/test").Locator} container - Container to search.
+ * @param {import("@playwright/test").Locator[]} parts - Page-level locators of the parts.
+ * @returns {import("@playwright/test").Locator}
+ */
+export const getInnermostBlock = (container, parts) =>
+  parts.reduce((block, part) => block.filter({ has: part }), container.locator("div")).last();
 
 /**
  * Returns the box of the mobile notice that replaces the dashboard content.

@@ -1,3 +1,4 @@
+- /children: deep-equal
 - dialog "New session proposal":
   - heading "New session proposal" [level=3]
   - button "Close modal"
@@ -35,5 +36,6 @@
       - text: "|"
       - button "Undo"
       - button "Redo"
+    - textbox
   - button "Cancel"
   - button "Save"

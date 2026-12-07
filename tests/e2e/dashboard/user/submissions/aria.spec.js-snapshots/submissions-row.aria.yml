@@ -1,6 +1,7 @@
+- /children: deep-equal
 - row "Platform Ops Meetup Event With Active CFS E2E ARIA submitted proposal Not reviewed":
   - cell "Platform Ops Meetup Event With Active CFS":
-    - text: ""
+    - text: Platform Ops Meetup
     - link "Event With Active CFS":
       - /url: /e2e-test-community/group/test-group-alpha/event/alpha-cfs-summit
   - cell "E2E ARIA submitted proposal"

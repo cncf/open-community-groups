@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { queryE2eDatabase, sqlNullableString, sqlString, sqlUuid, sqlUuidArray } from "../database.js";
-import { TEST_EVENT_CATEGORY_IDS, TEST_USER_IDS } from "../seed.js";
+import { TEST_EVENT_CANCELLATION, TEST_EVENT_CATEGORY_IDS, TEST_USER_IDS } from "../seed.js";
 import { shortId, uniqueName } from "../utils.js";
 import { setupTemporaryUser } from "./users.js";
 
@@ -76,6 +76,33 @@ export const cleanupEventsByIds = (eventIds) => {
       delete from event_series where event_series_id = any(v_event_series_ids);
     end $$;
   `);
+};
+
+/**
+ * Removes every speaker from the given events, such as speakers added with `setupEventSpeakers`.
+ * @param {{ eventIds: string[] }} options - Exact event identifiers.
+ * @returns {void}
+ */
+export const cleanupEventSpeakers = ({ eventIds }) => {
+  queryE2eDatabase(`delete from event_speaker where event_id = any(${sqlUuidArray(eventIds)});`);
+};
+
+/**
+ * Runs the event reminder enqueue step the server worker runs on its schedule, queuing reminder
+ * notifications for the events now due one.
+ * @returns {void}
+ */
+export const enqueueDueEventReminders = () => {
+  queryE2eDatabase("select enqueue_due_event_reminders();");
+};
+
+/**
+ * Runs the event survey enqueue step the server worker runs on its schedule, queuing opening
+ * emails for the surveys now due and marking them handled.
+ * @returns {void}
+ */
+export const enqueueDueEventSurveyNotifications = () => {
+  queryE2eDatabase("select enqueue_due_event_survey_notifications();");
 };
 
 /**
@@ -324,6 +351,135 @@ export const insertOwnedEvent = ({
 };
 
 /**
+ * Publishes an owned draft event directly in the database, so it shows up where only published
+ * events are listed (such as the copy event selector) without sending publish notifications.
+ * @param {{ eventId: string, publishedByUserId: string }} options - Event and the user recorded as
+ *   its publisher.
+ */
+export const publishOwnedEvent = ({ eventId, publishedByUserId }) => {
+  queryE2eDatabase(`
+    update event
+    set published = true, published_at = current_timestamp, published_by = ${sqlUuid(publishedByUserId)}
+    where event_id = ${sqlUuid(eventId)};
+  `);
+};
+
+/**
+ * Restores the seeded Event Cancellation Lifecycle event after `setupCanceledEventHistory`: the
+ * event is not canceled, admin1 is a confirmed attendee checked in an hour ago, and admin2 and
+ * organizer2 hold pending organizer invitation and waitlist offers for the first ticket type.
+ */
+export const restoreCanceledEventHistory = () => {
+  const eventId = sqlUuid(TEST_EVENT_CANCELLATION.id);
+
+  queryE2eDatabase(`
+    update event
+    set canceled = false
+    where event_id = ${eventId};
+
+    update event_attendee
+    set
+      attendance_canceled_at = null,
+      attendance_canceled_by_user_id = null,
+      checked_in = true,
+      checked_in_at = current_timestamp - interval '1 hour',
+      status = 'confirmed'
+    where event_id = ${eventId}
+    and user_id = ${sqlUuid(TEST_USER_IDS.admin1)};
+
+    delete from admission_offer
+    where event_id = ${eventId}
+    and user_id in (
+      ${sqlUuid(TEST_USER_IDS.admin2)},
+      ${sqlUuid(TEST_USER_IDS.organizer2)}
+    );
+
+    insert into admission_offer (
+      event_id,
+      event_ticket_type_id,
+      expires_at,
+      source,
+      status,
+      user_id
+    ) values (
+      ${eventId},
+      (select event_ticket_type_id from event_ticket_type where event_id = ${eventId} order by "order" limit 1),
+      '2099-12-31 00:00:00+00',
+      'organizer_invitation',
+      'pending',
+      ${sqlUuid(TEST_USER_IDS.admin2)}
+    ), (
+      ${eventId},
+      (select event_ticket_type_id from event_ticket_type where event_id = ${eventId} order by "order" limit 1),
+      '2099-12-31 00:00:00+00',
+      'waitlist',
+      'pending',
+      ${sqlUuid(TEST_USER_IDS.organizer2)}
+    );
+  `);
+};
+
+/**
+ * Puts event label colors back, such as colors the event editor rewrites when it saves an event.
+ * @param {{ color: string, id: string }[]} labels - Label identifiers and the colors to restore.
+ * @returns {void}
+ */
+export const restoreEventLabelColors = (labels) => {
+  for (const label of labels) {
+    queryE2eDatabase(`
+      update event_label
+      set color = ${sqlString(label.color)}
+      where event_label_id = ${sqlUuid(label.id)}
+    `);
+  }
+};
+
+/**
+ * Puts back the recording URLs of a meeting captured with `snapshotMeetingRecordings`, along with
+ * its update time.
+ * @param {{ meetingId: string, rowJson: string }} snapshot - Value returned by
+ *   `snapshotMeetingRecordings`.
+ * @returns {void}
+ */
+export const restoreMeetingRecordings = ({ meetingId, rowJson }) => {
+  queryE2eDatabase(`
+    update meeting m
+    set
+      recording_urls = s.recording_urls,
+      updated_at = s.updated_at
+    from jsonb_populate_record(null::meeting, ${sqlString(rowJson)}::jsonb) s
+    where m.meeting_id = ${sqlUuid(meetingId)};
+  `);
+};
+
+/**
+ * Stores a venue name and city on an event, leaving its address and coordinates as they are.
+ * @param {{ eventId: string, venueCity: string, venueName: string }} options - Event and venue.
+ * @returns {void}
+ */
+export const setEventVenue = ({ eventId, venueCity, venueName }) => {
+  queryE2eDatabase(`
+    update event
+    set venue_city = ${sqlString(venueCity)}, venue_name = ${sqlString(venueName)}
+    where event_id = ${sqlUuid(eventId)}
+  `);
+};
+
+/**
+ * Marks events as test events or not. Public listings and searches, such as the copy event
+ * selector, leave test events out.
+ * @param {{ eventIds: string[], testEvent: boolean }} options - Exact event identifiers and flag.
+ * @returns {void}
+ */
+export const setTestEventFlag = ({ eventIds, testEvent }) => {
+  queryE2eDatabase(`
+    update event
+    set test_event = ${testEvent === true}
+    where event_id = any(${sqlUuidArray(eventIds)});
+  `);
+};
+
+/**
  * Creates a published free virtual event 70 days ahead that requires organizer approval for
  * attendees, with only the default free tier. Inserting it published sends no notifications.
  * Release it with `cleanupEventsByIds([eventId])`.
@@ -395,6 +551,71 @@ export const setupCancelableEvent = ({ groupId }) => {
 };
 
 /**
+ * Creates a canceled organizer event (see `setupOrganizerEvent`) with the given organizers, one
+ * host and one speaker who is not featured. Release it with `cleanupEventsByIds([eventId])`.
+ * @param {{
+ *   groupId: string,
+ *   hostUserId: string,
+ *   organizerUserIds: string[],
+ *   speakerUserId: string
+ * }} options - Group that owns the event and its contributors.
+ * @returns {{ eventId: string, name: string, slug: string, ticketTypeIds: Record<string, string> }}
+ */
+export const setupCanceledContributorEvent = ({ groupId, hostUserId, organizerUserIds, speakerUserId }) => {
+  const event = setupOrganizerEvent({ groupId, organizerUserIds });
+  const eventUuid = sqlUuid(event.eventId);
+
+  // The caller cannot register cleanup before this returns, so a failed step removes the event.
+  try {
+    queryE2eDatabase(`
+      insert into event_host (event_id, user_id)
+      values (${eventUuid}, ${sqlUuid(hostUserId)});
+
+      insert into event_speaker (event_id, user_id, featured)
+      values (${eventUuid}, ${sqlUuid(speakerUserId)}, false);
+
+      update event set canceled = true where event_id = ${eventUuid};
+    `);
+  } catch (error) {
+    cleanupEventsByIds([event.eventId]);
+    throw error;
+  }
+
+  return event;
+};
+
+/**
+ * Puts the seeded Event Cancellation Lifecycle event into the state a cancellation leaves without
+ * calling the cancellation endpoint: the event is canceled, admin1's attendance is canceled by
+ * organizer1 with check-in cleared, and its pending offers are canceled. Undo it with
+ * `restoreCanceledEventHistory`.
+ */
+export const setupCanceledEventHistory = () => {
+  const eventId = sqlUuid(TEST_EVENT_CANCELLATION.id);
+
+  queryE2eDatabase(`
+    update event
+    set canceled = true
+    where event_id = ${eventId};
+
+    update event_attendee
+    set
+      attendance_canceled_at = current_timestamp,
+      attendance_canceled_by_user_id = ${sqlUuid(TEST_USER_IDS.organizer1)},
+      checked_in = false,
+      checked_in_at = null,
+      status = 'attendance-canceled'
+    where event_id = ${eventId}
+    and user_id = ${sqlUuid(TEST_USER_IDS.admin1)};
+
+    update admission_offer
+    set status = 'canceled', updated_at = current_timestamp
+    where event_id = ${eventId}
+    and status in ('checkout_pending', 'pending');
+  `);
+};
+
+/**
  * Creates a published free event starting tomorrow with one confirmed, not checked-in temporary
  * attendee. Release it with `cleanupEventsByIds([eventId])` and `cleanupTemporaryUser(userId)`.
  * @param {{ groupId: string }} options - Group that owns the event.
@@ -457,6 +678,39 @@ export const setupCompletedFreePurchases = ({ eventId, ticketTypeId, userIds }) 
     cross join unnest(${sqlUuidArray(userIds)}) as buyer(user_id)
     where ett.event_id = ${sqlUuid(eventId)}
     and ett.event_ticket_type_id = ${sqlUuid(ticketTypeId)};
+  `);
+};
+
+/**
+ * Adds a user as a speaker, not featured, on every given event. Remove them with
+ * `cleanupEventSpeakers`, or with the events.
+ * @param {{ eventIds: string[], userId: string }} options - Exact event identifiers and speaker.
+ * @returns {void}
+ */
+export const setupEventSpeakers = ({ eventIds, userId }) => {
+  queryE2eDatabase(`
+    insert into event_speaker (event_id, user_id, featured)
+    select event_id, ${sqlUuid(userId)}, false
+    from unnest(${sqlUuidArray(eventIds)}) as event_id;
+  `);
+};
+
+/**
+ * Puts a seeded automatic meeting event back into a just-claimed, in-flight sync state, since the
+ * meetings worker marks claims older than 15 minutes as unknown. Snapshot the event row first and
+ * restore it afterwards.
+ * @param {string} eventId - Seeded event with an automatic meeting.
+ * @returns {void}
+ */
+export const setupInFlightMeetingSync = (eventId) => {
+  queryE2eDatabase(`
+    update event
+    set
+      meeting_error = null,
+      meeting_in_sync = false,
+      meeting_provider_host_user = null,
+      meeting_sync_claimed_at = current_timestamp
+    where event_id = ${sqlUuid(eventId)};
   `);
 };
 
@@ -713,21 +967,29 @@ export const setupTicketInvitationRequest = ({ eventId, status = "pending", tick
 };
 
 /**
- * Records one admission offer for a ticket allocation event.
- * Pending and checkout pending offers reserve a seat; expired offers can be
- * reissued. Completed and declined offers keep a future deadline to cover
- * closed offers before expiry.
+ * Records one admission offer from organizer1 for a ticket tier of any event, such as a ticket
+ * allocation or an external payment event. The offer was created a minute ago and expires
+ * `expiresIn` (a SQL interval, one day by default) from now, or, when expired, was created two
+ * days ago and expired a day ago. Pending and checkout pending offers reserve a seat; expired
+ * offers can be reissued. Completed and declined offers keep the future deadline to cover closed
+ * offers before expiry. Checkout pending and completed offers carry a free ticket snapshot (zero
+ * amounts and the tier title). `cleanupEventsByIds` removes the offer with its event.
  * @param {{
  *   eventId: string,
+ *   expiresIn?: string,
  *   source: "approval" | "organizer_invitation",
  *   status: "checkout_pending" | "completed" | "declined" | "expired" | "pending",
  *   ticketTypeId: string,
  *   userId: string
- * }} options - Offer fields.
+ * }} options - Offer fields; `expiresIn` is ignored for expired offers.
  */
-export const setupTicketOffer = ({ eventId, source, status, ticketTypeId, userId }) => {
+export const setupTicketOffer = ({ eventId, expiresIn = "1 day", source, status, ticketTypeId, userId }) => {
   const expired = status === "expired";
   const snapshot = status === "checkout_pending" || status === "completed";
+  const createdAgo = expired ? "2 days" : "1 minute";
+  const expiresAtSql = expired
+    ? "current_timestamp - interval '1 day'"
+    : `current_timestamp + ${sqlString(expiresIn)}::interval`;
 
   // Checkout pending and completed offers require a free ticket snapshot.
   queryE2eDatabase(`
@@ -745,16 +1007,16 @@ export const setupTicketOffer = ({ eventId, source, status, ticketTypeId, userId
       user_id
     ) values (
       ${snapshot ? "0" : "null"},
-      current_timestamp - interval '${expired ? "2 days" : "1 minute"}',
+      current_timestamp - ${sqlString(createdAgo)}::interval,
       ${snapshot ? "0" : "null"},
-      '${eventId}',
-      '${ticketTypeId}',
-      current_timestamp ${expired ? "- interval '1 day'" : "+ interval '1 day'"},
-      '${TEST_USER_IDS.organizer1}',
-      '${source}',
-      '${status}',
-      ${snapshot ? `(select title from event_ticket_type where event_ticket_type_id = '${ticketTypeId}')` : "null"},
-      '${userId}'
+      ${sqlUuid(eventId)},
+      ${sqlUuid(ticketTypeId)},
+      ${expiresAtSql},
+      ${sqlUuid(TEST_USER_IDS.organizer1)},
+      ${sqlString(source)},
+      ${sqlString(status)},
+      ${snapshot ? `(select title from event_ticket_type where event_ticket_type_id = ${sqlUuid(ticketTypeId)})` : "null"},
+      ${sqlUuid(userId)}
     );
   `);
 };
@@ -769,6 +1031,19 @@ export const setupTicketWaitlistEntry = ({ eventId, ticketTypeId, userId }) => {
     values ('${eventId}', '${ticketTypeId}', '${userId}');
   `);
 };
+
+/**
+ * Captures a seeded meeting row, such as one whose recording URLs a Zoom webhook changes, so
+ * `restoreMeetingRecordings` can put them back.
+ * @param {{ meetingId: string }} options - Meeting identifier.
+ * @returns {{ meetingId: string, rowJson: string }} Snapshot holding the row as JSON.
+ */
+export const snapshotMeetingRecordings = ({ meetingId }) => ({
+  meetingId,
+  rowJson: queryE2eDatabase(
+    `select to_jsonb(m)::text from meeting m where meeting_id = ${sqlUuid(meetingId)}`,
+  ),
+});
 
 /**
  * Builds the name and slug of an owned event from a label and the event ID, such as

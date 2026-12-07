@@ -1,3 +1,4 @@
+- /children: deep-equal
 - text: Group Team
 - link "Open documentation":
   - /url: /docs#/guides/group-dashboard?id=team-organizer-capacity
@@ -20,7 +21,7 @@
           - option "Check-In Manager"
           - option "Events Manager"
           - option "Viewer" [selected]
-        - text: ""
+        - text: Invitation sent
       - cell:
         - group
     - row "EO E2E Organizer One e2e-organizer-1 - Admin":

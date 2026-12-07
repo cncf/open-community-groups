@@ -1,3 +1,4 @@
+- /children: deep-equal
 - row "E2E ARIA session proposal Ready for submission":
   - cell "E2E ARIA session proposal"
   - cell

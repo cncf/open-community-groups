@@ -1,7 +1,13 @@
 import { expect } from "../../../fixtures.js";
 
 import { TEST_EVENT_CATEGORY_IDS } from "../../../seed.js";
-import { confirmAlert, futureDate, navigateToPath, selectTimezone } from "../../../utils.js";
+import {
+  confirmAlert,
+  futureDate,
+  navigateToPath,
+  selectTimezone,
+  setToggleChecked,
+} from "../../../utils.js";
 import { fillMarkdownEditor } from "../../form-helpers.js";
 import { openPaymentsSection, waitForEventEditorAfterSave } from "./helpers.js";
 
@@ -45,10 +51,7 @@ export const addTicketType = async (page, values) => {
   await modal.locator("#ticket-seats-draft").fill(values.seatsTotal);
   await modal.locator("#ticket-description-draft").fill(values.description);
 
-  const activeCheckbox = modal.locator('[data-ticket-field="active"]');
-  if (!(await activeCheckbox.isChecked())) {
-    await activeCheckbox.check({ force: true });
-  }
+  await setToggleChecked(modal.locator('[data-ticket-field="active"]'), true);
 
   for (let index = 0; index < values.priceWindows.length; index += 1) {
     const priceWindow = values.priceWindows[index];
@@ -197,7 +200,7 @@ export const openDetailsSection = async (page) => {
   const detailsSectionButton = page.locator('button[data-section="details"]');
 
   await scrollSectionButtonIntoView(detailsSectionButton);
-  await detailsSectionButton.click({ force: true });
+  await detailsSectionButton.click();
   await expect(detailsSectionButton).toHaveAttribute("data-active", "true");
 };
 
@@ -206,7 +209,7 @@ export const openLabelsSection = async (page) => {
   const labelsSectionButton = page.locator('button[data-section="labels"]');
 
   await scrollSectionButtonIntoView(labelsSectionButton);
-  await labelsSectionButton.click({ force: true });
+  await labelsSectionButton.click();
   await expect(labelsSectionButton).toHaveAttribute("data-active", "true");
 };
 
@@ -215,7 +218,7 @@ export const openSessionsSection = async (page) => {
   const sessionsSectionButton = page.locator('button[data-section="sessions"]');
 
   await scrollSectionButtonIntoView(sessionsSectionButton);
-  await sessionsSectionButton.click({ force: true });
+  await sessionsSectionButton.click();
   await expect(sessionsSectionButton).toHaveAttribute("data-active", "true");
 };
 

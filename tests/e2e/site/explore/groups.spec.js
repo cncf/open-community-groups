@@ -307,10 +307,11 @@ test.describe("site explore groups page", () => {
     expect(styleRequests).toEqual([BASEMAP_STYLE_URLS.dark]);
 
     // Switch to Light and verify the map requests the bright style and keeps its pins.
-    await Promise.all([
-      page.waitForResponse(BASEMAP_STYLE_URLS.light),
-      pickThemeFromAccountMenu(page, "light"),
-    ]);
+    await waitForActionResponse(page, () => pickThemeFromAccountMenu(page, "light"), {
+      method: "GET",
+      status: 200,
+      urlEndsWith: BASEMAP_STYLE_URLS.light,
+    });
     expect(styleRequests).toEqual([BASEMAP_STYLE_URLS.dark, BASEMAP_STYLE_URLS.light]);
     await expect(markers).toHaveCount(markerCount);
     await expect(externalPaymentsMarker).toBeVisible();

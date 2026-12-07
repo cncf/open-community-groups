@@ -1,3 +1,4 @@
+- /children: deep-equal
 - table "Financial work needing attention":
   - caption: Financial work needs attention Automatic retries are exhausted. Retry the operation or record work completed directly in Stripe.
   - rowgroup:
@@ -13,6 +14,6 @@
       - cell "E2E ARIA event"
       - cell /\$\d+\.\d+ Credit note/
       - 'cell "Needs retry: view last failure for Credit note"':
-        - 'button "Needs retry: view last failure for Credit note"'
+        - 'button "Needs retry: view last failure for Credit note"': Needs retry
       - cell:
         - group
