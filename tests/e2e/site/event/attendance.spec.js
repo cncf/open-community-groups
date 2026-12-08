@@ -38,8 +38,10 @@ import {
 import {
   buildE2eUrl,
   confirmAlert,
+  dismissAlert,
   expectDarkTheme,
   expectDialogClosed,
+  leaveThroughHeaderLinkAndGoBack,
   navigateToEvent,
   navigateToPath,
   resolveCssColor,
@@ -650,6 +652,29 @@ test.describe("event attendance", () => {
       );
       await expect(getRefundButton(eventsManagerGroupPage)).toContainText("Request refund");
       await expect.poll(() => new URL(eventsManagerGroupPage.url()).searchParams.has("payment")).toBe(false);
+    });
+
+    test("Back after a payment return restores the cached page under the cleaned URL", async ({
+      eventsManagerGroupPage,
+    }) => {
+      const event = TEST_TICKETING_EVENTS.paymentReturn;
+      const eventPath = `/${TEST_COMMUNITY_NAME}/group/${TEST_GROUP_SLUGS.community1.alpha}/event/${event.slug}`;
+
+      // Return from checkout for a confirmed purchase and close the success alert, which offers to
+      // complete the seeded profile (no title, bio or links).
+      await navigateToPath(eventsManagerGroupPage, `${eventPath}?payment=success`);
+      await dismissAlert(eventsManagerGroupPage, {
+        button: "Maybe later",
+        message: "Your payment is complete. You're registered for this event.",
+      });
+      await expect(eventsManagerGroupPage).toHaveURL(buildE2eUrl(eventPath));
+
+      // Leave through the boosted Home header link, so HTMX saves the event page snapshot, and go back.
+      const historyRestore = await leaveThroughHeaderLinkAndGoBack(eventsManagerGroupPage, "Home");
+      await expect(getRefundButton(eventsManagerGroupPage)).toContainText("Request refund");
+
+      // Verify HTMX restored the snapshot saved under the cleaned URL from its history cache.
+      await historyRestore.expectCacheHit();
     });
 
     test("successful payment returns poll pending checkout until attendance is confirmed", async ({

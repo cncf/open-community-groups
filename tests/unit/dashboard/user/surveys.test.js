@@ -8,7 +8,12 @@ import {
   dispatchHtmxAfterRequest,
   dispatchHtmxAfterSwap,
   dispatchHtmxLoad,
+  HTMX_HISTORY_PATH_STORAGE_KEY,
 } from "/tests/unit/test-utils/htmx.js";
+
+// Surveys tab URL an opening email links to.
+const REQUESTED_SURVEY_PATH =
+  "/dashboard/user?tab=surveys&event_survey_id=00000000-0000-0000-0000-000000000001";
 
 /**
  * Renders the survey modal shell of the surveys list with an open survey form.
@@ -99,6 +104,14 @@ describe("dashboard user surveys", () => {
     withHtmx: true,
     withScroll: true,
     withSwal: true,
+  });
+
+  beforeEach(() => {
+    sessionStorage.removeItem(HTMX_HISTORY_PATH_STORAGE_KEY);
+  });
+
+  afterEach(() => {
+    sessionStorage.removeItem(HTMX_HISTORY_PATH_STORAGE_KEY);
   });
 
   it("asks before Cancel discards changed survey answers", async () => {
@@ -214,7 +227,7 @@ describe("dashboard user surveys", () => {
 
   it("closes the survey modal and forgets the requested survey", () => {
     // Render the survey modal opened from an opening email link.
-    setLocationPath("/dashboard/user?tab=surveys&event_survey_id=00000000-0000-0000-0000-000000000001");
+    setLocationPath(REQUESTED_SURVEY_PATH);
     const { modal } = renderSurveyModal({ openOnLoad: true });
     initializeUserSurveyModal(document);
 
@@ -224,6 +237,23 @@ describe("dashboard user surveys", () => {
     // Verify the modal closes and a reload will not open it again.
     expect(modal.classList.contains("hidden")).to.equal(true);
     expect(window.location.search).to.equal("?tab=surveys");
+  });
+
+  it("points the HTMX history path to the URL without the requested survey", () => {
+    // Render the survey modal opened from an opening email link HTMX recorded.
+    setLocationPath(`${REQUESTED_SURVEY_PATH}#survey`);
+    sessionStorage.setItem(HTMX_HISTORY_PATH_STORAGE_KEY, REQUESTED_SURVEY_PATH);
+    const { modal } = renderSurveyModal({ openOnLoad: true });
+    initializeUserSurveyModal(document);
+
+    // Cancel the survey.
+    modal.querySelector("button[data-user-event-survey-close]").click();
+
+    // Verify Back restores the snapshot HTMX saves under the cleaned URL.
+    expect(`${window.location.pathname}${window.location.search}${window.location.hash}`).to.equal(
+      "/dashboard/user?tab=surveys#survey",
+    );
+    expect(sessionStorage.getItem(HTMX_HISTORY_PATH_STORAGE_KEY)).to.equal("/dashboard/user?tab=surveys");
   });
 
   it("closes the survey modal on Escape", () => {

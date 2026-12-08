@@ -784,6 +784,8 @@ pub(crate) fn sample_group_cfs_submission(
 pub(crate) fn sample_group_events(event_id: Uuid) -> GroupEvents {
     let summary = sample_event_summary(event_id);
     GroupEvents {
+        community_active: true,
+        group_active: true,
         past: crate::types::dashboard::group::events::PaginatedEvents {
             events: vec![summary.clone()],
             total: 1,
@@ -1087,6 +1089,7 @@ pub(crate) fn sample_user_groups_by_community(
             logo_dark_url: None,
             og_image_url: None,
         },
+        community_active: true,
         groups: vec![sample_group_minimal(group_id)],
     }]
 }

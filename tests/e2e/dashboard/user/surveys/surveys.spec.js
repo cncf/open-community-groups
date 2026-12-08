@@ -13,11 +13,19 @@ import {
 } from "../../../data-graphs/surveys.js";
 import { TEST_USER_CREDENTIALS, TEST_USER_IDS } from "../../../seed.js";
 import {
+  buildE2eUrl,
+  dismissAlert,
   expectCurrentPaginationNavigation,
+  leaveThroughHeaderLinkAndGoBack,
   navigateToPath,
+  recordHistoryRestores,
   waitForActionResponse,
   waitForActionResponses,
 } from "../../../utils.js";
+import { getDashboardMenu } from "../../aria-helpers.js";
+
+// Menu link of the My Events tab.
+const MY_EVENTS_TAB = { name: "My Events", tab: "events" };
 
 // Message shown when the survey an email links to isn't available.
 const UNAVAILABLE_SURVEY_WARNING = "This survey is closed or isn't available to you.";
@@ -432,6 +440,88 @@ test.describe("user dashboard event surveys", () => {
     await expect(modal).toBeHidden();
   });
 
+  test("a closed email-linked survey stays closed after a reload and Back", async ({
+    member1Page,
+    owned,
+  }) => {
+    const survey = setupOpenSurvey(owned);
+
+    // Open the survey from its email link and close it untouched.
+    await navigateToPath(member1Page, surveyLinkPath(survey.id));
+    const modal = member1Page.locator("#user-event-survey-modal");
+    await expect(modal).toBeVisible();
+    await member1Page.keyboard.press("Escape");
+    await expect(modal).toBeHidden();
+    await expect(member1Page).toHaveURL(
+      (url) => url.searchParams.get("tab") === "surveys" && !url.searchParams.has("event_survey_id"),
+    );
+
+    // Leave through the boosted Home header link, so HTMX saves the Surveys snapshot, reload Home,
+    // and go back.
+    const historyRestore = await leaveThroughHeaderLinkAndGoBack(member1Page, "Home", { reload: true });
+
+    // Verify the restored page ran the surveys module, which marks the document outside the
+    // snapshot, and the survey stays closed.
+    await expect(member1Page.locator("html")).toHaveAttribute("data-user-surveys-ready", "true");
+    const row = member1Page.locator(`[data-user-event-survey="${survey.id}"]`);
+    await expect(row).toBeVisible();
+    await expect(modal).toBeHidden();
+
+    // Verify HTMX restored the snapshot saved under the cleaned URL from its history cache.
+    await historyRestore.expectCacheHit();
+
+    // Verify the survey still opens from its row and closes with Escape.
+    await waitForActionResponse(member1Page, () => row.getByRole("button", { name: /Answer/ }).click(), {
+      method: "GET",
+      pathname: `/dashboard/user/surveys/${survey.id}`,
+      status: 200,
+    });
+    await expect(modal).toBeVisible();
+    await member1Page.keyboard.press("Escape");
+    await expect(modal).toBeHidden();
+  });
+
+  test("Back after answering an email-linked survey shows it answered", async ({ member1Page, owned }) => {
+    const survey = setupOpenSurvey(owned);
+    const row = member1Page.locator(`[data-user-event-survey="${survey.id}"]`);
+
+    // Load the Surveys tab and leave it for My Events, so HTMX caches the survey left to answer.
+    await navigateToPath(member1Page, "/dashboard/user?tab=surveys");
+    await expect(row).toContainText("To answer");
+    await openUserDashboardTab(member1Page, MY_EVENTS_TAB);
+
+    // Open the survey from its email link and answer it.
+    await navigateToPath(member1Page, surveyLinkPath(survey.id));
+    const modal = member1Page.locator("#user-event-survey-modal");
+    const form = modal.locator("[data-user-event-survey-form]");
+    await expect(modal).toBeVisible();
+    await form.getByLabel("Yes").check();
+    await waitForActionResponses(
+      member1Page,
+      () => form.getByRole("button", { name: "Submit answers" }).click(),
+      [
+        { method: "PUT", pathname: `/dashboard/user/surveys/${survey.id}/response`, status: 204 },
+        { method: "GET", params: { tab: "surveys" }, pathname: "/dashboard/user", status: 200 },
+      ],
+    );
+    await dismissAlert(member1Page, { message: "Survey answers saved." });
+    await expect(modal).toBeHidden();
+    await expect(row).toContainText("Answered");
+
+    // Leave the answered survey for My Events and go back.
+    await openUserDashboardTab(member1Page, MY_EVENTS_TAB);
+    const historyRestore = await recordHistoryRestores(member1Page, "/dashboard/user?tab=surveys");
+    await member1Page.goBack();
+
+    // Verify Back restores the cached survey answered, under the URL without the requested survey.
+    await expect(member1Page).toHaveURL(buildE2eUrl("/dashboard/user?tab=surveys"));
+    await expect(row).toContainText("Answered");
+    await expect(row).not.toContainText("To answer");
+    await expect(row.getByRole("button", { name: /Edit answers/ })).toBeVisible();
+    await expect(modal).toBeHidden();
+    await historyRestore.expectCacheHit();
+  });
+
   test("users without surveys see the empty state", async ({ emptyUserPage }) => {
     // Load the Surveys tab for the user without event participation.
     await navigateToPath(emptyUserPage, "/dashboard/user?tab=surveys");
@@ -446,6 +536,24 @@ test.describe("user dashboard event surveys", () => {
 
 /** Returns a short unique suffix for owned survey titles. */
 const id8 = () => randomUUID().slice(0, 8);
+
+/**
+ * Opens a user dashboard tab from its menu link, which HTMX loads and pushes to the history.
+ * @param {import("@playwright/test").Page} page - User dashboard page.
+ * @param {{ name: string, tab: string }} link - Accessible name of the menu link and its tab
+ *   query value.
+ * @returns {Promise<void>} Resolves once the tab is loaded under its URL.
+ */
+const openUserDashboardTab = async (page, { name, tab }) => {
+  const link = getDashboardMenu(page).getByRole("link", { name, exact: true });
+  await waitForActionResponse(page, () => link.click(), {
+    method: "GET",
+    params: { tab },
+    pathname: "/dashboard/user",
+    status: 200,
+  });
+  await expect(page).toHaveURL(buildE2eUrl(`/dashboard/user?tab=${tab}`));
+};
 
 /**
  * Creates an open survey with a required single-select and an optional free-text question,

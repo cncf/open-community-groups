@@ -4,7 +4,7 @@ import { PHONE_MEDIA_QUERY } from "/static/js/common/phone-viewport.js";
 import { initializeGroupCheckInScanner } from "/static/js/dashboard/group/check-in/scanner.js";
 import { resetDom } from "/tests/unit/test-utils/dom.js";
 import { stubMatchMedia } from "/tests/unit/test-utils/media.js";
-import { mockFetch } from "/tests/unit/test-utils/network.js";
+import { mockFetch, mockStorageUnavailable } from "/tests/unit/test-utils/network.js";
 import { mockWakeLock } from "/tests/unit/test-utils/wake-lock.js";
 
 const SOUND_MUTED_STORAGE_KEY = "ocg.checkInScannerMuted";
@@ -688,14 +688,7 @@ describe("group check-in scanner controls", () => {
     }
 
     // Make every storage read and write fail.
-    const originalGetItem = Storage.prototype.getItem;
-    const originalSetItem = Storage.prototype.setItem;
-    Storage.prototype.getItem = () => {
-      throw new Error("Storage unavailable");
-    };
-    Storage.prototype.setItem = () => {
-      throw new Error("Storage unavailable");
-    };
+    const storage = mockStorageUnavailable();
 
     try {
       // Open the scanner and toggle sound without storage.
@@ -718,8 +711,7 @@ describe("group check-in scanner controls", () => {
       );
     } finally {
       // Restore browser storage.
-      Storage.prototype.getItem = originalGetItem;
-      Storage.prototype.setItem = originalSetItem;
+      storage.restore();
     }
   });
 

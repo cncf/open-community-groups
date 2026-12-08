@@ -1,7 +1,13 @@
 import { expect, test } from "../../../fixtures.js";
 import { queryE2eDatabase, restoreRow, snapshotRow } from "../../../database.js";
 import { resetCfsSubmissionReview } from "../../../data-graphs/cfs.js";
-import { TEST_COMMUNITY_NAME, TEST_EVENT_IDS, TEST_EVENT_SLUGS, TEST_GROUP_SLUGS } from "../../../seed.js";
+import {
+  TEST_CFS_WORKSHOP_LABEL_ID,
+  TEST_COMMUNITY_NAME,
+  TEST_EVENT_IDS,
+  TEST_EVENT_SLUGS,
+  TEST_GROUP_SLUGS,
+} from "../../../seed.js";
 import { expectCurrentPaginationNavigation, navigateToPath, waitForActionResponse } from "../../../utils.js";
 import { selectLabels } from "./event-form-helpers.js";
 import { openCfsEventSubmissionsTab, waitForEventEditorAfterSave } from "./helpers.js";
@@ -19,8 +25,6 @@ const CFS_EVENT_ID = TEST_EVENT_IDS.alpha.cfsSummit;
 const CFS_EVENT_PUBLIC_PATH = `/${TEST_COMMUNITY_NAME}/group/${TEST_GROUP_SLUGS.community1.alpha}/event/${TEST_EVENT_SLUGS.alphaDashboard[0]}`;
 
 const CFS_SPEAKER_NAME = "E2E Member One";
-
-const WORKSHOP_LABEL_ID = "99999999-9999-9999-9999-999999999702";
 
 test.describe("group dashboard submissions tab", () => {
   test("events manager can move between submission result pages", async ({ eventsManagerGroupPage }) => {
@@ -142,7 +146,7 @@ test.describe("group dashboard submissions tab", () => {
     const labelFilter = submissionsContent.locator("label-selector#submissions-label-filter");
     await waitForActionResponse(eventsManagerGroupPage, () => selectLabels(labelFilter, ["Workshop"]), {
       method: "GET",
-      params: { "label_ids[]": WORKSHOP_LABEL_ID },
+      params: { "label_ids[]": TEST_CFS_WORKSHOP_LABEL_ID },
       pathname: `/dashboard/group/events/${CFS_EVENT_ID}/submissions`,
       status: 200,
     });

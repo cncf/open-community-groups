@@ -1,9 +1,15 @@
 import { expect, test } from "../../fixtures.js";
 
-import { TEST_CFS_WINDOW_EVENTS, TEST_COMMUNITY_NAME, TEST_EVENT_IDS, TEST_GROUP_SLUGS } from "../../seed.js";
-import { expectDialogClosed, navigateToEvent, waitForActionResponse } from "../../utils.js";
-
-const CFS_EVENT_SLUG = "alpha-cfs-summit";
+import {
+  TEST_CFS_EVENT_SLUG,
+  TEST_CFS_WINDOW_EVENTS,
+  TEST_CFS_WORKSHOP_LABEL_ID,
+  TEST_COMMUNITY_NAME,
+  TEST_EVENT_IDS,
+  TEST_GROUP_SLUGS,
+  TEST_USER_IDS,
+} from "../../seed.js";
+import { expectDialogClosed, navigateToEvent, uniqueName, waitForActionResponse } from "../../utils.js";
 
 test.describe("event page call for speakers", () => {
   test("upcoming submission windows explain why proposals are disabled", async ({ page }) => {
@@ -36,7 +42,7 @@ test.describe("event page call for speakers", () => {
 
   test("public event page renders the call for speakers section for an open event", async ({ page }) => {
     // Load the event page with an open call for speakers.
-    await navigateToEvent(page, TEST_COMMUNITY_NAME, TEST_GROUP_SLUGS.community1.alpha, CFS_EVENT_SLUG);
+    await navigateToEvent(page, TEST_COMMUNITY_NAME, TEST_GROUP_SLUGS.community1.alpha, TEST_CFS_EVENT_SLUG);
 
     // Verify the call for speakers section describes the open submission.
     await expect(page.getByText("Call for Speakers", { exact: true })).toBeVisible();
@@ -46,7 +52,7 @@ test.describe("event page call for speakers", () => {
 
   test("anonymous users are prompted to sign in before opening the submission flow", async ({ page }) => {
     // Load the CFS event as a guest.
-    await navigateToEvent(page, TEST_COMMUNITY_NAME, TEST_GROUP_SLUGS.community1.alpha, CFS_EVENT_SLUG);
+    await navigateToEvent(page, TEST_COMMUNITY_NAME, TEST_GROUP_SLUGS.community1.alpha, TEST_CFS_EVENT_SLUG);
 
     // Request proposal submission from the public event page.
     await page.getByRole("button", { name: "Submit session proposal" }).click();
@@ -64,7 +70,7 @@ test.describe("event page call for speakers", () => {
       adminCommunityPage,
       TEST_COMMUNITY_NAME,
       TEST_GROUP_SLUGS.community1.alpha,
-      CFS_EVENT_SLUG,
+      TEST_CFS_EVENT_SLUG,
     );
 
     // Open the proposal submission modal.
@@ -93,7 +99,7 @@ test.describe("event page call for speakers", () => {
       member1Page,
       TEST_COMMUNITY_NAME,
       TEST_GROUP_SLUGS.community1.alpha,
-      CFS_EVENT_SLUG,
+      TEST_CFS_EVENT_SLUG,
     );
 
     // Open the proposal submission modal.
@@ -132,7 +138,7 @@ test.describe("event page call for speakers", () => {
       member1Page,
       TEST_COMMUNITY_NAME,
       TEST_GROUP_SLUGS.community1.alpha,
-      CFS_EVENT_SLUG,
+      TEST_CFS_EVENT_SLUG,
     );
 
     // Open the proposal submission modal.
@@ -170,7 +176,7 @@ test.describe("event page call for speakers", () => {
       member1Page,
       TEST_COMMUNITY_NAME,
       TEST_GROUP_SLUGS.community1.alpha,
-      CFS_EVENT_SLUG,
+      TEST_CFS_EVENT_SLUG,
     );
     const openModalButton = member1Page.getByRole("button", { name: "Submit session proposal" });
     const modal = member1Page.getByRole("dialog", { name: "Submit a proposal" });
@@ -194,7 +200,7 @@ test.describe("event page call for speakers", () => {
       member1Page,
       TEST_COMMUNITY_NAME,
       TEST_GROUP_SLUGS.community1.alpha,
-      CFS_EVENT_SLUG,
+      TEST_CFS_EVENT_SLUG,
     );
     const submissionPath = `**/${TEST_COMMUNITY_NAME}/event/${TEST_EVENT_IDS.alpha.cfsSummit}/cfs-submissions`;
     try {
@@ -231,5 +237,60 @@ test.describe("event page call for speakers", () => {
       // Restore the real proposal submission endpoint.
       await member1Page.unroute(submissionPath);
     }
+  });
+
+  test("a member submits a labeled proposal from the bottom sheet @mobile", async ({
+    owned,
+    pending1Page,
+  }) => {
+    // Own a ready proposal for the member.
+    const { proposalId, title } = owned.sessionProposal({
+      title: uniqueName("phone cfs proposal"),
+      userId: TEST_USER_IDS.pending1,
+    });
+
+    // Open the proposal sheet from the full-width button.
+    await navigateToEvent(
+      pending1Page,
+      TEST_COMMUNITY_NAME,
+      TEST_GROUP_SLUGS.community1.alpha,
+      TEST_CFS_EVENT_SLUG,
+    );
+    const openModalButton = pending1Page.getByRole("button", { name: "Submit session proposal" });
+    await openModalButton.click();
+    const sheet = pending1Page.getByRole("dialog", { name: "Submit a proposal" });
+    await expect(sheet.locator(".sheet-panel")).toHaveAttribute("data-sheet-drag", "");
+
+    // Pick the proposal, then a label from a list that opens fully inside the viewport.
+    await sheet.getByLabel("Session proposal").selectOption({ label: title });
+    const labelSelector = sheet.locator("label-selector#cfs-submission-labels");
+    await labelSelector.getByRole("combobox").click();
+    const workshopOption = labelSelector.getByRole("option", { name: "Workshop", exact: true });
+    await expect(workshopOption).toBeInViewport({ ratio: 1 });
+    await workshopOption.click();
+    await expect(labelSelector.getByRole("button", { name: "Remove Workshop", exact: true })).toBeVisible();
+
+    // Submit from the sheet's own action; the click scrolls the sheet body and fails if the
+    // action is clipped or covered.
+    const submitButton = sheet.getByRole("button", { name: "Submit proposal" });
+    const response = await waitForActionResponse(pending1Page, () => submitButton.click(), {
+      method: "POST",
+      pathname: `/${TEST_COMMUNITY_NAME}/event/${TEST_EVENT_IDS.alpha.cfsSummit}/cfs-submissions`,
+      status: 200,
+    });
+
+    // Verify the request carried the picked proposal and its Workshop label.
+    const submitted = new URLSearchParams(response.request().postData() ?? "");
+    expect(submitted.get("session_proposal_id")).toBe(proposalId);
+    expect(submitted.getAll("label_ids[]")).toEqual([TEST_CFS_WORKSHOP_LABEL_ID]);
+
+    // Verify the swapped notice shows in the still-open sheet and the proposal is now taken.
+    await expect(sheet.getByText("Submission received. We'll review it soon.")).toBeInViewport();
+    await expect(sheet.locator(`option[value="${proposalId}"]`)).toBeDisabled();
+    await expect(sheet.locator(".sheet-panel")).toHaveAttribute("data-sheet-drag", "");
+
+    // Close the sheet and verify focus returns to the page action.
+    await sheet.getByRole("button", { name: "Close modal", exact: true }).click();
+    await expectDialogClosed(pending1Page, sheet, { opener: openModalButton });
   });
 });

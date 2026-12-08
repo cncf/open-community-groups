@@ -2,6 +2,7 @@ import { expect, test, testAtBothWidths } from "../../fixtures.js";
 
 import { expectNoAxeViolations } from "../../axe.js";
 import {
+  TEST_CFS_EVENT_SLUG,
   TEST_COMMUNITY_NAME,
   TEST_COMMUNITY_NAME_2,
   TEST_EVENT_NAME,
@@ -9,9 +10,26 @@ import {
   TEST_GROUP_NAMES,
   TEST_GROUP_SLUG,
   TEST_GROUP_SLUGS,
+  TEST_PAYMENT_EVENT_SLUGS,
+  TEST_REGISTRATION_QUESTIONS_EVENT,
 } from "../../seed.js";
-import { expectDarkTheme, navigateToEvent, navigateToGroup, useTheme } from "../../utils.js";
+import {
+  expectDarkTheme,
+  navigateToEvent,
+  navigateToGroup,
+  useTheme,
+  waitForHtmxSettle,
+} from "../../utils.js";
 import { openContents } from "../docs/helpers.js";
+import {
+  getAttendButton,
+  getCheckoutButton,
+  getTicketModal,
+  REGISTRATION_MODAL_SELECTOR,
+  TICKET_MODAL_SELECTOR,
+  waitForAttendanceState,
+} from "../event/helpers.js";
+import { setupResetPasswordPage } from "../reset-password/helpers.js";
 import { openAccountMenuOnStats, openExploreFilters, openOrganizerProfileOnGroup } from "./helpers.js";
 import { loadPublicPage, PUBLIC_PAGES } from "./public-pages.js";
 
@@ -34,22 +52,12 @@ const DOCS_GUIDE_PAGE = {
     page.locator(".ocg-docs-root").getByRole("heading", { level: 1, name: "Public Site Guide" }),
 };
 
+// Phone scan keys that differ from the default `<page name> mobile`; every `PUBLIC_PAGES` row is
+// also scanned on phones.
 const MOBILE_SCAN_KEYS = {
   "badge verification": "badge verify mobile",
   documentation: "docs mobile",
 };
-const MOBILE_SCAN_PAGE_NAMES = new Set([
-  "badge credential",
-  "badge verification",
-  "community",
-  "documentation",
-  "event",
-  "explore events",
-  "explore groups",
-  "group",
-  "home",
-  "statistics",
-]);
 
 test.describe("public pages axe scan", () => {
   for (const publicPage of PUBLIC_PAGES) {
@@ -64,7 +72,7 @@ test.describe("public pages axe scan", () => {
 });
 
 test.describe("public pages mobile axe scan @mobile", () => {
-  for (const publicPage of PUBLIC_PAGES.filter(({ name }) => MOBILE_SCAN_PAGE_NAMES.has(name))) {
+  for (const publicPage of PUBLIC_PAGES) {
     test(`${publicPage.name} has no critical or serious axe violations on phones`, async ({ page }) => {
       // Load a seeded public page and let it settle before scanning.
       await loadPublicPage(page, publicPage);
@@ -130,7 +138,7 @@ test.describe("public pages dark axe scan", () => {
 });
 
 test.describe("public pages mobile dark axe scan @mobile", () => {
-  for (const publicPage of PUBLIC_PAGES.filter(({ name }) => MOBILE_SCAN_PAGE_NAMES.has(name))) {
+  for (const publicPage of PUBLIC_PAGES) {
     test(`${publicPage.name} has no critical or serious color violations on phones in dark`, async ({
       page,
     }) => {
@@ -146,6 +154,35 @@ test.describe("public pages mobile dark axe scan @mobile", () => {
       });
     });
   }
+});
+
+test.describe("reset password axe scan", () => {
+  testAtBothWidths(
+    "reset password has no critical or serious axe violations",
+    async ({ isMobile, owned, page }) => {
+      // Load the reset password page of an owned token.
+      await loadPublicPage(page, setupResetPasswordPage(owned));
+
+      // Verify the rendered page, with a scan key of its own on phones.
+      await expectNoAxeViolations(page, { scan: isMobile ? "reset password mobile" : "reset password" });
+    },
+  );
+
+  testAtBothWidths(
+    "reset password has no critical or serious color violations in dark",
+    async ({ isMobile, owned, page }) => {
+      // Load the reset password page of an owned token in the dark theme.
+      await useTheme(page, { stored: "dark" });
+      await loadPublicPage(page, setupResetPasswordPage(owned));
+      await expectDarkTheme(page);
+
+      // Verify the dark colors under the light key plus " dark".
+      await expectNoAxeViolations(page, {
+        colorOnly: true,
+        scan: isMobile ? "reset password mobile dark" : "reset password dark",
+      });
+    },
+  );
 });
 
 test.describe("overlay dark axe scan", () => {
@@ -255,6 +292,93 @@ test.describe("overlay dark axe scan", () => {
       scan: "user profile dark",
     });
   });
+
+  test("event ticket dialog has no critical or serious color violations in dark", async ({ member1Page }) => {
+    // Open the ticket dialog of the paid event in the dark theme.
+    await useTheme(member1Page, { stored: "dark" });
+    await openEventAttendance(member1Page, TEST_PAYMENT_EVENT_SLUGS.draft);
+    await expectDarkTheme(member1Page);
+    await getAttendButton(member1Page).click();
+    const ticketModal = getTicketModal(member1Page);
+    await expect(ticketModal).toBeVisible();
+
+    // Select a paid tier, which enables checkout, without checking out.
+    await ticketModal.locator("label", { hasText: "General admission" }).click();
+    await expect(getCheckoutButton(member1Page)).toBeEnabled();
+    await waitForHtmxSettle(member1Page);
+
+    // Verify the open dialog with its selected tier.
+    await expectNoAxeViolations(member1Page, {
+      colorOnly: true,
+      include: [TICKET_MODAL_SELECTOR],
+      scan: "event ticket dialog dark",
+    });
+  });
+
+  test("event registration questions dialog has no critical or serious color violations in dark", async ({
+    pending2Page,
+  }) => {
+    // Open the registration questions of the questions event in the dark theme.
+    await useTheme(pending2Page, { stored: "dark" });
+    await openEventAttendance(pending2Page, TEST_REGISTRATION_QUESTIONS_EVENT.slug);
+    await expectDarkTheme(pending2Page);
+    await getAttendButton(pending2Page).click();
+    const registrationModal = pending2Page.getByRole("dialog", { name: "Registration questions" });
+    await expect(registrationModal).toBeVisible();
+    await waitForHtmxSettle(pending2Page);
+
+    // Verify the open dialog without submitting answers.
+    await expectNoAxeViolations(pending2Page, {
+      colorOnly: true,
+      include: [REGISTRATION_MODAL_SELECTOR],
+      scan: "event registration questions dialog dark",
+    });
+  });
+
+  test("event proposal dialog has no critical or serious color violations in dark", async ({
+    member1Page,
+  }) => {
+    // Open the proposal dialog of the open call for speakers in the dark theme.
+    await useTheme(member1Page, { stored: "dark" });
+    await navigateToEvent(
+      member1Page,
+      TEST_COMMUNITY_NAME,
+      TEST_GROUP_SLUGS.community1.alpha,
+      TEST_CFS_EVENT_SLUG,
+    );
+    await expectDarkTheme(member1Page);
+    await member1Page.getByRole("button", { name: "Submit session proposal" }).click();
+    const proposalModal = member1Page.getByRole("dialog", { name: "Submit a proposal" });
+    await expect(proposalModal.getByLabel("Session proposal")).toBeVisible();
+    await waitForHtmxSettle(member1Page);
+
+    // Verify the open dialog without submitting a proposal.
+    await expectNoAxeViolations(member1Page, {
+      colorOnly: true,
+      include: ["#cfs-modal"],
+      scan: "event proposal dialog dark",
+    });
+  });
+
+  test("event contact dialog has no critical or serious color violations in dark", async ({
+    member1Page,
+  }) => {
+    // Open the contact form of the seeded event in the dark theme.
+    await useTheme(member1Page, { stored: "dark" });
+    await navigateToEvent(member1Page, TEST_COMMUNITY_NAME, TEST_GROUP_SLUG, TEST_EVENT_SLUG);
+    await expectDarkTheme(member1Page);
+    await member1Page.getByRole("button", { name: "Contact organizers" }).click();
+    const contactModal = member1Page.getByRole("dialog", { name: "Contact organizers" });
+    await expect(contactModal.getByLabel("Message")).toBeVisible();
+    await waitForHtmxSettle(member1Page);
+
+    // Verify the open dialog without sending a message.
+    await expectNoAxeViolations(member1Page, {
+      colorOnly: true,
+      include: ["#contact-modal"],
+      scan: "event contact dialog dark",
+    });
+  });
 });
 
 test.describe("widget dark axe scan", () => {
@@ -331,3 +455,15 @@ test.describe("group advertisement dark axe scan", () => {
     await expectNoAxeViolations(page, { colorOnly: true, scan: "group advertisement dark" });
   });
 });
+
+// Helpers.
+
+/**
+ * Opens an alpha group event and waits for its attendance controls to settle.
+ * @param {import("@playwright/test").Page} page - Page to open the event on.
+ * @param {string} eventSlug - Slug of the alpha group event.
+ */
+const openEventAttendance = async (page, eventSlug) => {
+  await navigateToEvent(page, TEST_COMMUNITY_NAME, TEST_GROUP_SLUGS.community1.alpha, eventSlug);
+  await waitForAttendanceState(page);
+};

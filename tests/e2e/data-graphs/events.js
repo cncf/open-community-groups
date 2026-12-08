@@ -107,9 +107,10 @@ export const enqueueDueEventSurveyNotifications = () => {
 
 /**
  * Inserts an owned event graph in one transaction: the event, its ticket tiers and their price
- * windows, organizers, confirmed attendees, waitlist entries and featured speakers. Event
- * capacity is the sum of the tier seats. Every other event insert in the suite goes through this
- * primitive. Remove the graph with `cleanupEventsByIds([eventId])` or create it with `owned.event`.
+ * windows, organizers, confirmed attendees, lapsed waitlist offers, waitlist entries and featured
+ * speakers, so the enrollment worker never sees part of it. Event capacity is the sum of the tier
+ * seats. Every other event insert in the suite goes through this primitive. Remove the graph with
+ * `cleanupEventsByIds([eventId])` or create it with `owned.event`.
  * @param {{
  *   approvalRequired?: boolean,
  *   attendeeUserIds?: string[],
@@ -126,6 +127,7 @@ export const enqueueDueEventSurveyNotifications = () => {
  *   eventId?: string,
  *   groupId: string,
  *   kind?: "hybrid" | "in-person" | "virtual",
+ *   lapsedOfferUserIds?: string[],
  *   logoDarkUrl?: string | null,
  *   logoUrl?: string | null,
  *   meetingJoinUrl?: string | null,
@@ -155,7 +157,9 @@ export const enqueueDueEventSurveyNotifications = () => {
  * without a window when both registration bounds are omitted. A published event was published `publishedAgo` (a SQL
  * interval) before now, now when omitted, and has no `published_at` when it is null. `publishedBy`
  * defaults to organizer1 when published.
- * `waitlist` lists user IDs queued for the first tier, oldest first. The event has no logo or
+ * `waitlist` lists user IDs queued for the first tier, oldest first. `lapsedOfferUserIds` lists
+ * users holding a pending waitlist offer for the first tier that was made two days ago and lapsed a
+ * day ago, which the enrollment worker expires on its next pass. The event has no logo or
  * banners of its own, so it shows the group and community ones, unless `logoUrl`, `bannerUrl` or
  * `bannerMobileUrl` set them, each with an optional dark mode variant.
  * @returns {{ eventId: string, name: string, slug: string, ticketTypeIds: Record<string, string> }}
@@ -176,6 +180,7 @@ export const insertOwnedEvent = ({
   eventId = randomUUID(),
   groupId,
   kind = "virtual",
+  lapsedOfferUserIds = [],
   logoDarkUrl = null,
   logoUrl = null,
   meetingJoinUrl = null,
@@ -332,6 +337,18 @@ export const insertOwnedEvent = ({
     insert into event_attendee (event_id, user_id, status)
     select ${eventUuid}, user_id, 'confirmed'
     from unnest(${sqlUuidArray(attendeeUserIds)}) as user_id;
+
+    -- Lapsed offers keep their status, so the worker, not this insert, expires them.
+    insert into admission_offer (created_at, event_id, event_ticket_type_id, expires_at, source, status, user_id)
+    select
+      current_timestamp - interval '2 days',
+      ${eventUuid},
+      ${sqlUuid(ownedTiers[0].ticketTypeId)},
+      current_timestamp - interval '1 day',
+      'waitlist',
+      'pending',
+      user_id
+    from unnest(${sqlUuidArray(lapsedOfferUserIds)}) as user_id;
 
     -- Entries are a second apart in list order, so promotion order is deterministic.
     insert into event_waitlist (event_id, event_ticket_type_id, user_id, created_at)

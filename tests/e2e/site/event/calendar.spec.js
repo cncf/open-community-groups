@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+
 import { expect, test } from "../../fixtures.js";
 
 import {
@@ -9,14 +11,17 @@ import {
   TEST_OPEN_CHECK_IN_EVENT,
   TEST_UNPUBLISHED_EVENT,
 } from "../../seed.js";
-import { buildE2eUrl } from "../../utils.js";
+import { buildE2eUrl, getIntroSection, navigateToEvent } from "../../utils.js";
 
 /** Builds the public calendar file path of an event in the seeded group. */
 const getCalendarPath = (eventSlug) =>
   `/${TEST_COMMUNITY_NAME}/group/${TEST_GROUP_SLUG}/event/${eventSlug}/calendar.ics`;
 
 /** Reads a calendar response, joining the lines folded by the iCalendar format. */
-const readCalendar = async (response) => (await response.text()).replace(/\r?\n[ \t]/g, "");
+const readCalendar = async (response) => unfoldCalendar(await response.text());
+
+/** Joins the lines folded by the iCalendar format. */
+const unfoldCalendar = (text) => text.replace(/\r?\n[ \t]/g, "");
 
 test.describe("event calendar file", () => {
   test("downloads the calendar entry of a published event", async ({ request }) => {
@@ -78,5 +83,26 @@ test.describe("event calendar file", () => {
 
     // Verify the route answers as missing.
     expect(response.status()).toBe(404);
+  });
+
+  test("the phone Add to calendar pill downloads the file and keeps the event page @mobile", async ({
+    page,
+  }) => {
+    // Load the primary event and find the pill in the summary action row.
+    await navigateToEvent(page, TEST_COMMUNITY_NAME, TEST_GROUP_SLUG, TEST_EVENT_SLUG);
+    const eventUrl = page.url();
+    const calendarLink = getIntroSection(page).getByRole("link", { name: "Add to calendar" });
+    await expect(calendarLink).toBeInViewport();
+
+    // Follow the pill and wait for the download it starts.
+    const [download] = await Promise.all([page.waitForEvent("download"), calendarLink.click()]);
+    const calendar = unfoldCalendar(await readFile(await download.path(), "utf8"));
+
+    // Verify the browser saved the event's calendar entry instead of opening it.
+    expect(download.suggestedFilename()).toBe(`event-${TEST_EVENT_SLUG}.ics`);
+    expect(calendar).toContain("BEGIN:VCALENDAR");
+    expect(calendar).toContain(`SUMMARY:${TEST_EVENT_NAME}`);
+    expect(page.url()).toBe(eventUrl);
+    await expect(page.getByRole("heading", { level: 1, name: TEST_EVENT_NAME })).toBeVisible();
   });
 });

@@ -13,12 +13,16 @@ import { initializeGroupDashboardTabModules } from "/static/js/dashboard/group/t
 import { createDeferred, waitForMicrotask } from "/tests/unit/test-utils/async.js";
 import { setLocationPath, trackAddedEventListeners } from "/tests/unit/test-utils/dom.js";
 import { mockSwal } from "/tests/unit/test-utils/globals.js";
-import { installMockXhr, loadBundledHtmx } from "/tests/unit/test-utils/htmx.js";
+import {
+  HTMX_HISTORY_PATH_STORAGE_KEY,
+  installMockXhr,
+  loadBundledHtmx,
+} from "/tests/unit/test-utils/htmx.js";
 
 /** Renders a group dashboard fixture with a Settings form and Sponsors menu link. */
 const renderGroupDashboardFixture = (htmxInstance) => {
   setLocationPath("/dashboard/group?tab=settings");
-  sessionStorage.setItem("htmx-current-path-for-history", "/dashboard/group?tab=settings");
+  sessionStorage.setItem(HTMX_HISTORY_PATH_STORAGE_KEY, "/dashboard/group?tab=settings");
   document.body.setAttribute("hx-get", "");
   document.body.setAttribute("hx-trigger", "refresh-body");
   document.body.innerHTML = `
@@ -86,7 +90,7 @@ describe("refresh body coordination", () => {
     htmxInstance.process(document.body);
     sessionStorage.removeItem("htmx-history-cache");
     setLocationPath(originalLocation);
-    sessionStorage.setItem("htmx-current-path-for-history", originalLocation);
+    sessionStorage.setItem(HTMX_HISTORY_PATH_STORAGE_KEY, originalLocation);
     resetRefreshBodyState();
   });
 
@@ -721,10 +725,7 @@ describe("refresh body coordination", () => {
     try {
       renderGroupDashboardFixture(htmxInstance);
       setLocationPath("/dashboard/user?tab=groups&limit=50&offset=50");
-      sessionStorage.setItem(
-        "htmx-current-path-for-history",
-        "/dashboard/user?tab=groups&limit=50&offset=50",
-      );
+      sessionStorage.setItem(HTMX_HISTORY_PATH_STORAGE_KEY, "/dashboard/user?tab=groups&limit=50&offset=50");
       sessionStorage.setItem(
         "htmx-history-cache",
         JSON.stringify([

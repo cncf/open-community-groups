@@ -1,14 +1,20 @@
 import { expect, test } from "../../fixtures.js";
+import { setupCompletedFreePurchases } from "../../data-graphs/events.js";
 import { resetWaitlistLab } from "../../data-graphs/waitlist.js";
-import { TEST_COMMUNITY_NAME, TEST_EVENT_IDS, TEST_GROUP_SLUGS, TEST_USER_IDS } from "../../seed.js";
+import {
+  TEST_COMMUNITY_NAME,
+  TEST_EVENT_IDS,
+  TEST_GROUP_IDS,
+  TEST_GROUP_SLUGS,
+  TEST_USER_IDS,
+} from "../../seed.js";
 import { getAttendButton, getLeaveButton, waitForAttendanceState } from "../../site/event/helpers.js";
 import { confirmAlert, navigateToEvent, navigateToPath, waitForActionResponse } from "../../utils.js";
+import { WAITLIST_OFFER_KIND } from "./helpers.js";
 
 const WAITLIST_EVENT_NAME = "Full Event With Waitlist";
 
 const WAITLIST_EVENT_SLUG = "alpha-waitlist-lab";
-
-const WAITLIST_PROMOTION_KIND = "event-ticket-waitlist-offer";
 
 test.describe("event waitlist promotion workflow", () => {
   test.afterEach(() => {
@@ -89,7 +95,7 @@ test.describe("event waitlist promotion workflow", () => {
     notifications.expectNew(
       [
         { kind: "event-attendance-canceled", userIds: [TEST_USER_IDS.organizer1] },
-        { kind: WAITLIST_PROMOTION_KIND, userIds: [TEST_USER_IDS.member2] },
+        { kind: WAITLIST_OFFER_KIND, userIds: [TEST_USER_IDS.member2] },
       ],
       { since: promotionCheckpoint },
     );
@@ -158,6 +164,84 @@ test.describe("event waitlist promotion workflow", () => {
     await expect(remainingCaption).toBeVisible();
     await expect(page.locator("[data-availability-remaining]")).toHaveText("1");
     await expect(waitlistCaption).toBeHidden();
+  });
+});
+
+test.describe("event waitlist promotion on phones @mobile", () => {
+  test("a member waitlisted from a phone claims the promoted seat from phone invitations", async ({
+    member1Page,
+    member2Page,
+    notifications,
+    owned,
+  }) => {
+    // Own a one-seat event whose only seat the first member holds.
+    const event = owned.event({
+      attendeeUserIds: [TEST_USER_IDS.member1],
+      capacity: 1,
+      groupId: TEST_GROUP_IDS.community1.alpha,
+      waitlistEnabled: true,
+    });
+    setupCompletedFreePurchases({
+      eventId: event.eventId,
+      ticketTypeId: event.ticketTypeIds.general,
+      userIds: [TEST_USER_IDS.member1],
+    });
+
+    // Join the waiting list from the second member's phone action bar.
+    await navigateToEvent(member2Page, TEST_COMMUNITY_NAME, TEST_GROUP_SLUGS.community1.alpha, event.slug);
+    await waitForAttendanceState(member2Page);
+    await expect(getAttendButton(member2Page)).toContainText("Join waiting list");
+    await waitForActionResponse(member2Page, () => getAttendButton(member2Page).click(), {
+      method: "POST",
+      pathname: `/${TEST_COMMUNITY_NAME}/event/${event.eventId}/attend`,
+      status: 200,
+    });
+    await expect(getLeaveButton(member2Page)).toContainText("Leave waiting list");
+
+    // Cancel the first member's attendance from their phone action bar.
+    await navigateToEvent(member1Page, TEST_COMMUNITY_NAME, TEST_GROUP_SLUGS.community1.alpha, event.slug);
+    await waitForAttendanceState(member1Page);
+    await expect(getLeaveButton(member1Page)).toContainText("Cancel attendance");
+    await getLeaveButton(member1Page).click();
+    const promotionCheckpoint = notifications.checkpoint();
+    await waitForActionResponse(
+      member1Page,
+      () => confirmAlert(member1Page, { message: "Are you sure you want to cancel your attendance?" }),
+      {
+        method: "DELETE",
+        pathname: `/${TEST_COMMUNITY_NAME}/event/${event.eventId}/leave`,
+        status: 200,
+      },
+    );
+    notifications.expectNew(
+      [
+        { kind: "event-attendance-canceled", userIds: [TEST_USER_IDS.member1] },
+        { kind: WAITLIST_OFFER_KIND, userIds: [TEST_USER_IDS.member2] },
+      ],
+      { since: promotionCheckpoint },
+    );
+
+    // Claim the promoted seat from the offer card of the second member's phone invitations.
+    await navigateToPath(member2Page, "/dashboard/user?tab=invitations");
+    const offerCard = member2Page.locator("#dashboard-content article", { hasText: event.name });
+    await expect(offerCard).toContainText("Waiting list offer");
+    await offerCard.getByRole("button", { name: "Claim offer", exact: true }).click();
+    const claimSheet = member2Page.getByRole("dialog", { name: "Claim offer" });
+    await waitForActionResponse(
+      member2Page,
+      () => claimSheet.getByRole("button", { name: "Claim offer", exact: true }).click(),
+      {
+        method: "POST",
+        pathname: `/${TEST_COMMUNITY_NAME}/event/${event.eventId}/checkout`,
+        status: 200,
+      },
+    );
+
+    // Verify the event page bar now shows the second member attending.
+    await navigateToEvent(member2Page, TEST_COMMUNITY_NAME, TEST_GROUP_SLUGS.community1.alpha, event.slug);
+    await waitForAttendanceState(member2Page);
+    await expect(getLeaveButton(member2Page)).toContainText("Cancel attendance");
+    await expect(getLeaveButton(member2Page)).toBeInViewport({ ratio: 1 });
   });
 });
 

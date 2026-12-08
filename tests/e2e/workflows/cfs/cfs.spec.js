@@ -1,7 +1,13 @@
 import { expect, test } from "../../fixtures.js";
 import { restoreEventLabelColors } from "../../data-graphs/events.js";
 import { queryE2eDatabase, queryE2eDatabaseRows, restoreRow, snapshotRow } from "../../database.js";
-import { TEST_COMMUNITY_NAME, TEST_EVENT_IDS, TEST_GROUP_SLUGS, TEST_USER_IDS } from "../../seed.js";
+import {
+  TEST_CFS_EVENT_SLUG,
+  TEST_COMMUNITY_NAME,
+  TEST_EVENT_IDS,
+  TEST_GROUP_SLUGS,
+  TEST_USER_IDS,
+} from "../../seed.js";
 import { navigateToEvent, uniqueName, waitForActionResponse } from "../../utils.js";
 import {
   listEventLabels,
@@ -346,7 +352,7 @@ test.describe("CFS submission workflow", () => {
       pending2Page,
       TEST_COMMUNITY_NAME,
       TEST_GROUP_SLUGS.community1.alpha,
-      "alpha-cfs-summit",
+      TEST_CFS_EVENT_SLUG,
     );
     await pending2Page.getByRole("button", { name: "Submit session proposal" }).click();
     const submitModal = pending2Page.getByRole("dialog", { name: "Submit a proposal" });

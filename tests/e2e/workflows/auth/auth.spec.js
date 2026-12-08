@@ -172,6 +172,87 @@ test.describe("authentication", () => {
     await expect(page.getByRole("button", { name: "Create Account" })).toBeInViewport();
   });
 
+  test("forgot-password request is reachable from login on mobile @mobile", async ({ page }) => {
+    // Follow the forgot-password link from the phone login form.
+    await navigateToPath(page, "/log-in");
+    const forgotPasswordLink = page.getByRole("link", { name: "Forgot password?" });
+    await expect(forgotPasswordLink).toBeInViewport();
+    await forgotPasswordLink.click();
+    await expect(page).toHaveURL(/\/forgot-password$/);
+
+    // Verify the whole form fits the phone viewport without scrolling.
+    const form = page.getByRole("form", { name: "Forgot Password" });
+    const emailField = form.getByLabel("Email Address");
+    const sendButton = form.getByRole("button", { name: "Send Reset Link" });
+    await expect(emailField).toBeInViewport({ ratio: 1 });
+    await expect(sendButton).toBeInViewport({ ratio: 1 });
+
+    // Request a reset for an address no account uses, which writes nothing.
+    await emailField.fill(buildAuthUser().email);
+    await waitForActionResponse(page, () => sendButton.click(), {
+      method: "POST",
+      pathname: "/forgot-password",
+      settle: false,
+      status: 303,
+    });
+
+    // Verify the generic confirmation shows on the login page.
+    await expect(page).toHaveURL(/\/log-in$/);
+    await expect(
+      page.getByText(
+        "If an eligible account matches that email address, we've sent password reset instructions.",
+        { exact: true },
+      ),
+    ).toBeInViewport();
+  });
+
+  test("verification resend issues a new code from the login disclosure on mobile @mobile", async ({
+    notifications,
+    owned,
+    page,
+  }) => {
+    // Sign up an unverified user and age its code past the resend cooldown.
+    const user = buildAuthUser();
+    owned.defer(() => deleteUserByUsername(user.username));
+    await signUpWithEmail(page, user);
+    const userId = readUserIdByUsername(user.username);
+    const initialCode = await waitForEmailVerificationCode(user.email);
+    ageEmailVerificationCode(user.email);
+
+    // Open the resend disclosure at the end of the phone login form.
+    await navigateToPath(page, "/log-in");
+    const resendForm = page.getByRole("form", { name: "Resend verification email" });
+    await expect(resendForm).toBeHidden();
+    await page.getByText("Didn't receive your verification email?", { exact: true }).click();
+
+    // Fill and submit the revealed form, which ends below the fold; the actions scroll it into
+    // view and fail if anything covers it.
+    const emailField = resendForm.getByLabel("Email Address");
+    const resendButton = resendForm.getByRole("button", { name: "Resend Verification Email" });
+    await expect(emailField).toBeVisible();
+    await emailField.fill(user.email);
+    await waitForActionResponse(page, () => resendButton.click(), {
+      method: "POST",
+      pathname: "/resend-verification",
+      settle: false,
+      status: 303,
+    });
+
+    // Verify the confirmation and that the code was replaced.
+    await expect(page).toHaveURL(/\/log-in$/);
+    await expect(
+      page.getByText(
+        "If an unverified account matches that email address, we've sent a new verification email.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect.poll(() => waitForEmailVerificationCode(user.email)).not.toBe(initialCode);
+    notifications.expectNew([
+      { kind: "email-verification", userIds: [userId] },
+      { kind: "email-verification", userIds: [userId] },
+    ]);
+  });
+
   test("email sign up requires verification before log in", async ({ notifications, owned, page }) => {
     // Create a unique email user for the verification-gated login flow.
     const user = buildAuthUser();

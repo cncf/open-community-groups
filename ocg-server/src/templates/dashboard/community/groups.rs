@@ -2,9 +2,12 @@
 
 use askama::Template;
 
-use crate::types::{
-    group::{GroupCategory, GroupFull, GroupParentOption, GroupRegion, GroupSummary},
-    pagination,
+use crate::{
+    templates::helpers,
+    types::{
+        group::{GroupCategory, GroupFull, GroupParentOption, GroupRegion, GroupSummary},
+        pagination,
+    },
 };
 
 #[cfg(test)]
@@ -30,6 +33,8 @@ pub(crate) struct AddPage {
 pub(crate) struct ListPage {
     /// Whether the current user can manage groups.
     pub can_manage_groups: bool,
+    /// Whether the community is active, which public group pages require.
+    pub community_active: bool,
     /// List of groups in the community.
     pub groups: Vec<GroupSummary>,
     /// Pagination navigation links.
@@ -41,6 +46,17 @@ pub(crate) struct ListPage {
     pub offset: Option<usize>,
     /// Text search query used to filter results.
     pub ts_query: Option<String>,
+}
+
+impl ListPage {
+    /// Returns why the group's public page is unavailable, or `None` when the
+    /// page is publicly reachable.
+    pub(crate) fn group_page_unavailable_reason(
+        &self,
+        group: &GroupSummary,
+    ) -> Option<&'static str> {
+        helpers::group_page_unavailable_reason(self.community_active, group.active)
+    }
 }
 
 /// Update group page template.

@@ -213,7 +213,9 @@ test.describe("group badge artwork", () => {
     expect(uploadRequests).toHaveLength(1);
   });
 
-  test("artwork uploads crop non-square sources to the badge size", async ({ organizerEmptyGroupPage }) => {
+  test("artwork uploads crop non-square sources to the badge size @smoke", async ({
+    organizerEmptyGroupPage,
+  }) => {
     // Load the artwork field and capture the file sent to the image endpoint.
     await navigateToPath(organizerEmptyGroupPage, ARTWORK_PATH);
     const artworkField = organizerEmptyGroupPage.locator('image-field[name="badge_artwork_url"]');

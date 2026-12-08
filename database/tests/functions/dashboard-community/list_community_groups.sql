@@ -5,7 +5,7 @@
 -- ============================================================================
 
 begin;
-select plan(4);
+select plan(5);
 
 -- ============================================================================
 -- VARIABLES
@@ -28,8 +28,8 @@ select plan(4);
 -- Inactive community whose groups are listed
 select fx_community(:'communityID', jsonb_build_object('active', false));
 
--- Community whose groups are never listed for the inactive community
-select fx_community(:'communityOtherID');
+-- Active community whose groups are never listed for the inactive community
+select fx_community(:'communityOtherID', jsonb_build_object('active', true));
 
 -- Group category of the inactive community
 select fx_group_category(:'groupCategoryID', :'communityID');
@@ -74,6 +74,7 @@ select is(
         '{"limit": 10, "offset": 0, "ts_query": "rus"}'::jsonb
     )::jsonb,
     jsonb_build_object(
+        'community_active', false,
         'groups', jsonb_build_array(
             get_group_summary(:'communityID'::uuid, :'groupActiveID'::uuid)::jsonb
         ),
@@ -89,6 +90,7 @@ select is(
         '{"limit": 10, "offset": 0}'::jsonb
     )::jsonb,
     jsonb_build_object(
+        'community_active', false,
         'groups', jsonb_build_array(
             get_group_summary(:'communityID'::uuid, :'groupActiveID'::uuid)::jsonb,
             get_group_summary(:'communityID'::uuid, :'groupInactiveID'::uuid)::jsonb
@@ -98,6 +100,22 @@ select is(
     'Should list active and inactive groups of an inactive community sorted by name'
 );
 
+-- Should list the groups of an active community
+select is(
+    list_community_groups(
+        :'communityOtherID'::uuid,
+        '{"limit": 10, "offset": 0}'::jsonb
+    )::jsonb,
+    jsonb_build_object(
+        'community_active', true,
+        'groups', jsonb_build_array(
+            get_group_summary(:'communityOtherID'::uuid, :'groupOtherID'::uuid)::jsonb
+        ),
+        'total', 1
+    ),
+    'Should list the groups of an active community'
+);
+
 -- Should paginate groups and count every match
 select is(
     list_community_groups(
@@ -105,6 +123,7 @@ select is(
         '{"limit": 1, "offset": 1}'::jsonb
     )::jsonb,
     jsonb_build_object(
+        'community_active', false,
         'groups', jsonb_build_array(
             get_group_summary(:'communityID'::uuid, :'groupInactiveID'::uuid)::jsonb
         ),
@@ -120,6 +139,7 @@ select is(
         '{"limit": 10, "offset": 0}'::jsonb
     )::jsonb,
     jsonb_build_object(
+        'community_active', false,
         'groups', '[]'::jsonb,
         'total', 0
     ),

@@ -491,6 +491,39 @@ test.describe("group dashboard settings view", () => {
     expect(await readMarkdownEditorValue(editor)).toBe(typedValue);
   });
 
+  test("organizer types a markdown description with the toolbar and saves it @smoke", async ({
+    organizerGroupPage,
+  }) => {
+    // Restore the seeded group row after the save.
+    await withRowRestore(ALPHA_GROUP_ROW, async () => {
+      // Load group settings and wait for the description editor.
+      await navigateToPath(organizerGroupPage, SETTINGS_PATH);
+      const editorHost = organizerGroupPage.locator("markdown-editor#description");
+      const editor = editorHost.locator(".CodeMirror");
+      await expect(editor).toBeVisible();
+
+      // Replace the description by typing, with a bold word from the toolbar.
+      const description = "Typed description with a **bold** word";
+      await editor.click();
+      await organizerGroupPage.keyboard.press("ControlOrMeta+A");
+      await organizerGroupPage.keyboard.type("Typed description with a ");
+      await editorHost.locator(".editor-toolbar").getByRole("button", { name: /^Bold/ }).click();
+      await organizerGroupPage.keyboard.type("bold");
+      await organizerGroupPage.keyboard.press("End");
+      await organizerGroupPage.keyboard.type(" word");
+      await expect.poll(() => readMarkdownEditorValue(editor)).toBe(description);
+
+      // Save and verify the typed markdown is the submitted description.
+      const saveResponse = await saveGroupSettings(organizerGroupPage);
+      const savedForm = new URLSearchParams(saveResponse.request().postData() ?? "");
+      expect(savedForm.get("description")).toBe(description);
+
+      // Reload group settings and verify the description persisted.
+      await navigateToPath(organizerGroupPage, SETTINGS_PATH);
+      await expect(editorHost).toHaveAttribute("content", description);
+    });
+  });
+
   test("viewer sees read-only controls on group settings", async ({ groupViewerPage }) => {
     // Load the group settings tab as a read-only viewer.
     await navigateToPath(groupViewerPage, "/dashboard/group?tab=settings");

@@ -6,12 +6,10 @@ import {
   trackPageView,
 } from "/static/js/common/charts/page-views.js";
 import { stripMirroredDatasetAttributesForSnapshot } from "/static/js/common/dom.js";
-import { VENDOR_BUNDLES } from "/__ocg__/vendor-bundles.js";
 import { waitForMicrotask } from "/tests/unit/test-utils/async.js";
 import { resetDom, setLocationPath, trackAddedEventListeners } from "/tests/unit/test-utils/dom.js";
+import { HTMX_HISTORY_PATH_STORAGE_KEY } from "/tests/unit/test-utils/htmx.js";
 import { mockFetch, mockSendBeacon, mockVisibilityState } from "/tests/unit/test-utils/network.js";
-
-const HTMX_HISTORY_PATH_STORAGE_KEY = "htmx-current-path-for-history";
 
 describe("page views", () => {
   let eventListeners;
@@ -277,15 +275,5 @@ describe("page views", () => {
     // The request uses the expected endpoint and options.
     expect(sendBeaconMock.calls).to.have.length(0);
     expect(fetchMock.calls).to.have.length(0);
-  });
-});
-
-describe("page views HTMX history contract", () => {
-  it("syncs the history path key used by the HTMX bundle the base template loads", async () => {
-    // Load the HTMX bundle the base template uses.
-    const bundle = await (await fetch(`/ocg-server${VENDOR_BUNDLES.htmx}`)).text();
-
-    // The bundle records the history path under the key the tracker syncs.
-    expect(bundle).to.include(`"${HTMX_HISTORY_PATH_STORAGE_KEY}"`);
   });
 });

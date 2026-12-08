@@ -2,6 +2,8 @@ import { expect, test } from "../../fixtures.js";
 
 import { TEST_UPLOAD_ASSET_PATHS } from "../../dashboard/form-helpers.js";
 import { deleteAuthSession } from "../../data-graphs/auth-sessions.js";
+import { cleanupTemporaryGroup, setupTemporaryGroup } from "../../data-graphs/groups.js";
+import { cleanupStoredImage, setupStoredImage } from "../../data-graphs/images.js";
 import { queryE2eDatabaseRows } from "../../database.js";
 import {
   TEST_COMMUNITY_NAME,
@@ -9,6 +11,8 @@ import {
   TEST_EVENT_SLUGS,
   TEST_GROUP_SLUGS,
   TEST_OPEN_CHECK_IN_EVENT,
+  TEST_SPEAKER_IMAGE_FILE_NAME,
+  TEST_STORED_IMAGE_FILE_NAME,
   TEST_USER_CREDENTIALS,
 } from "../../seed.js";
 import {
@@ -22,10 +26,20 @@ import {
 const FAVICON_CACHE_CONTROL = "public, max-age=604800";
 const SITE_FAVICON_URL = "https://static.example.com/e2e/favicon.ico";
 
-const E2E_STORED_IMAGE_PATH = "/images/7744970faed216a0b2d3be30ffef5aeb1bd6b65c5407ccc4f3dd824d132f1656.png";
+const E2E_STORED_IMAGE_PATH = `/images/${TEST_STORED_IMAGE_FILE_NAME}`;
 const FOREIGN_ORIGIN = "https://attacker.example";
 const IMAGE_CACHE_CONTROL = "public, max-age=31536000, immutable";
+const CROSS_ORIGIN_RESOURCE_POLICY = "cross-origin";
 const SAME_ORIGIN_RESOURCE_POLICY = "same-origin";
+
+// The seeded image on each serving route, embedded by a page fulfilled at EMBED_PAGE_PATH.
+const EMBED_PAGE_PATH = "/e2e-image-embed";
+const EMBEDDED_IMAGE_WIDTH = 512;
+const EMBEDDED_IMAGES = [
+  { key: "stored", path: E2E_STORED_IMAGE_PATH },
+  { key: "open-graph", path: `/images/og/${TEST_STORED_IMAGE_FILE_NAME}` },
+  { key: "badge", path: `/images/badges/${TEST_STORED_IMAGE_FILE_NAME}` },
+];
 
 const APPLE_TOUCH_ICON_PATHS = ["/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"];
 const DISABLED_IDENTITY_PROVIDER_PATHS = [
@@ -457,6 +471,107 @@ test.describe("site platform request contracts", () => {
     expect(response.status()).toBe(403);
   });
 
+  test("Open Graph and badge image routes serve a stored image only while it is referenced", async ({
+    owned,
+    request,
+  }) => {
+    // Store two images with different bytes that no community, group or badge references yet.
+    const openGraphImage = owned.track(setupStoredImage(), cleanupStoredImage);
+    const artworkImage = owned.track(
+      setupStoredImage({ sourceFileName: TEST_SPEAKER_IMAGE_FILE_NAME }),
+      cleanupStoredImage,
+    );
+
+    // Read both from the plain route, so the public routes' 404s come from the missing reference
+    // and each public response can be compared with its own image.
+    const storedBytes = {};
+    for (const { fileName } of [openGraphImage, artworkImage]) {
+      const response = await request.get(buildE2eUrl(`/images/${fileName}`), {
+        headers: { Referer: buildE2eUrl(`/${TEST_COMMUNITY_NAME}`) },
+      });
+      expect(response.status(), fileName).toBe(200);
+      storedBytes[fileName] = await response.body();
+    }
+    expect(storedBytes[openGraphImage.fileName]).not.toEqual(storedBytes[artworkImage.fileName]);
+    await expectPublicImagesNotFound(request, [openGraphImage, artworkImage]);
+
+    // Reference one as the Open Graph image and the other as badge artwork of an active group.
+    const { groupId } = owned.track(
+      setupTemporaryGroup({
+        artworkFileName: artworkImage.fileName,
+        ogImageUrl: `/images/${openGraphImage.fileName}`,
+        withArtwork: true,
+      }),
+      ({ groupId: trackedGroupId }) => cleanupTemporaryGroup(trackedGroupId),
+    );
+
+    // Verify each public route serves only the image referenced for it, for embedding anywhere.
+    for (const { referenced, unreferenced, route } of [
+      { referenced: openGraphImage, route: "og", unreferenced: artworkImage },
+      { referenced: artworkImage, route: "badges", unreferenced: openGraphImage },
+    ]) {
+      const url = buildE2eUrl(`/images/${route}/${referenced.fileName}`);
+      const response = await request.get(url);
+      expect(response.status(), url).toBe(200);
+      expect(response.headers()["cross-origin-resource-policy"], url).toBe(CROSS_ORIGIN_RESOURCE_POLICY);
+      expect(await response.body(), url).toEqual(storedBytes[referenced.fileName]);
+
+      const otherUrl = buildE2eUrl(`/images/${route}/${unreferenced.fileName}`);
+      expect((await request.get(otherUrl)).status(), otherUrl).toBe(404);
+    }
+
+    // Remove the group, and with it both references: both public routes refuse the images again.
+    cleanupTemporaryGroup(groupId);
+    await expectPublicImagesNotFound(request, [openGraphImage, artworkImage]);
+  });
+
+  test("browsers embed Open Graph and badge images across origins but not stored images", async ({
+    page,
+  }) => {
+    // The embedder page is fulfilled by the route below and never reaches the stack, so its origin
+    // only needs to be another site: the other loopback hostname.
+    const siteOrigin = new URL(buildE2eUrl("/")).origin;
+    const crossOriginUrl = new URL(buildE2eUrl(EMBED_PAGE_PATH));
+    crossOriginUrl.hostname = crossOriginUrl.hostname === "localhost" ? "127.0.0.1" : "localhost";
+    expect(crossOriginUrl.origin).not.toBe(siteOrigin);
+
+    // A fulfilled page sits in Chromium's public address space, whose Local Network Access check
+    // would refuse the loopback server before it answers; a public embedder never meets that check.
+    await page.context().grantPermissions(["local-network-access"], { origin: crossOriginUrl.origin });
+
+    await test.step("a same-origin page renders the image from every route", async () => {
+      await loadImageEmbedPage(page, buildE2eUrl(EMBED_PAGE_PATH), {
+        badge: 200,
+        "open-graph": 200,
+        stored: 200,
+      });
+
+      for (const { key } of EMBEDDED_IMAGES) {
+        await expect.poll(() => readImageWidth(page, key), { message: key }).toBe(EMBEDDED_IMAGE_WIDTH);
+      }
+    });
+
+    await test.step("a cross-origin page renders only the Open Graph and badge images", async () => {
+      const responses = await loadImageEmbedPage(page, crossOriginUrl.href, {
+        badge: 200,
+        "open-graph": 200,
+        stored: 403,
+      });
+
+      for (const { key } of EMBEDDED_IMAGES) {
+        // Verify the browser sent the evidence the server reads: only the embedder's origin as Referer.
+        const requestHeaders = await responses[key].request().allHeaders();
+        expect(requestHeaders.origin, key).toBeUndefined();
+        expect(requestHeaders.referer, key).toBe(`${crossOriginUrl.origin}/`);
+
+        // Verify the refused stored image stays empty while the public ones render.
+        await expect
+          .poll(() => readImageWidth(page, key), { message: key })
+          .toBe(key === "stored" ? 0 : EMBEDDED_IMAGE_WIDTH);
+      }
+    });
+  });
+
   for (const crossSiteCase of CROSS_SITE_MUTATION_CASES) {
     test(`cross-site POST is rejected for ${crossSiteCase.name}`, async ({ request }) => {
       // router.rs::enforce_browser_same_origin rejects unsafe browser signals before handlers run.
@@ -660,6 +775,21 @@ const expectAnonymousPublicPage = async (request, path, headers = {}) => {
 };
 
 /**
+ * Checks that the Open Graph and badge image routes both answer 404 for each stored image.
+ * @param {import("@playwright/test").APIRequestContext} request - Request context.
+ * @param {{ fileName: string }[]} images - Images created by `setupStoredImage`.
+ * @returns {Promise<void>}
+ */
+const expectPublicImagesNotFound = async (request, images) => {
+  for (const { fileName } of images) {
+    for (const route of ["og", "badges"]) {
+      const url = buildE2eUrl(`/images/${route}/${fileName}`);
+      expect((await request.get(url)).status(), url).toBe(404);
+    }
+  }
+};
+
+/**
  * Returns the `<html>` start tag of a page. Only the tag is inspected: the critical style holds
  * `data-theme` and the user menu buttons carry `data-viewport-mode`.
  * @param {string} body - Response body.
@@ -675,3 +805,47 @@ const getSessionCookie = async (context) => {
 
   return sessionCookie;
 };
+
+/**
+ * Opens a bare HTML page, fulfilled at a URL without the site's CSP, that embeds every
+ * `EMBEDDED_IMAGES` route of the site origin with its key as alt text, and waits for each image
+ * response with the expected status.
+ * @param {import("@playwright/test").Page} page - Page to load the embed page in.
+ * @param {string} url - Absolute URL of the embed page, on any origin.
+ * @param {Record<string, number>} statuses - Expected response status by `EMBEDDED_IMAGES` key.
+ * @returns {Promise<Record<string, import("@playwright/test").Response>>} Image responses by key.
+ */
+const loadImageEmbedPage = async (page, url, statuses) => {
+  const siteOrigin = new URL(buildE2eUrl("/")).origin;
+  const images = EMBEDDED_IMAGES.map(({ key, path }) => `<img alt="${key}" src="${siteOrigin}${path}">`);
+  await page.route(url, (route) =>
+    route.fulfill({
+      body: `<!doctype html><html lang="en"><title>Embed</title><main>${images.join("")}</main></html>`,
+      contentType: "text/html",
+    }),
+  );
+
+  // Wait for every image route while the page loads.
+  const [responses] = await Promise.all([
+    Promise.all(
+      EMBEDDED_IMAGES.map(({ key, path }) =>
+        waitForResponseMatching(page, { method: "GET", status: statuses[key], urlEndsWith: path }),
+      ),
+    ),
+    page.goto(url),
+  ]);
+
+  return Object.fromEntries(EMBEDDED_IMAGES.map(({ key }, index) => [key, responses[index]]));
+};
+
+/**
+ * Returns the rendered width of an embedded image once the browser has finished loading it, 0
+ * when it was refused, or -1 while it is still loading.
+ * @param {import("@playwright/test").Page} page - Page showing the embed page.
+ * @param {string} key - `EMBEDDED_IMAGES` key, the image's alt text.
+ * @returns {Promise<number>} Natural width of the image.
+ */
+const readImageWidth = (page, key) =>
+  page
+    .getByRole("img", { exact: true, name: key })
+    .evaluate((image) => (image.complete ? image.naturalWidth : -1));

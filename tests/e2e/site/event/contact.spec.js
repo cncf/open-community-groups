@@ -1,14 +1,19 @@
 import { expect, test } from "../../fixtures.js";
-import { cleanupInboxConversations, insertClosedUserConversations } from "../../data-graphs/inbox.js";
+import {
+  cleanupInboxConversations,
+  cleanupUserInboxConversations,
+  insertClosedUserConversations,
+} from "../../data-graphs/inbox.js";
 import {
   TEST_COMMUNITY_NAME,
+  TEST_EVENT_IDS,
   TEST_EVENT_SLUG,
   TEST_GROUP_IDS,
   TEST_GROUP_NAME,
   TEST_GROUP_SLUG,
   TEST_USER_IDS,
 } from "../../seed.js";
-import { expectDialogClosed, navigateToEvent } from "../../utils.js";
+import { expectDialogClosed, navigateToEvent, uniqueName, waitForActionResponse } from "../../utils.js";
 
 test.describe("event page contact organizers modal", () => {
   test("organizer contact modal links to the group inbox", async ({ organizerGroupPage }) => {
@@ -77,6 +82,55 @@ test.describe("event page contact organizers modal", () => {
       // Remove the owned conversations
       cleanupInboxConversations(conversationIds);
     }
+  });
+
+  test("member sends a message from the contact sheet @mobile", async ({
+    member1Page,
+    notifications,
+    owned,
+  }) => {
+    // Remove the conversation the message starts
+    owned.defer(() => cleanupUserInboxConversations(TEST_USER_IDS.member1));
+    const message = uniqueName("phone contact question");
+
+    // Open the contact sheet and verify the message field is focused inside the viewport
+    const modal = await openContactModal(member1Page);
+    const opener = member1Page.getByRole("button", { name: "Contact organizers" });
+    const messageField = modal.getByLabel("Message");
+    await expect(modal.locator(".sheet-panel")).toHaveAttribute("data-sheet-drag", "");
+    await expect(messageField).toBeFocused();
+    await expect(messageField).toBeInViewport({ ratio: 1 });
+
+    // Send the message from the sheet's own action; the click scrolls the sheet body and fails
+    // if the action is clipped or covered
+    await messageField.fill(message);
+    const sendButton = modal.getByRole("button", { name: "Send" });
+    await waitForActionResponse(member1Page, () => sendButton.click(), {
+      method: "POST",
+      pathname: `/${TEST_COMMUNITY_NAME}/event/${TEST_EVENT_IDS.alpha.one}/contact`,
+      status: 200,
+    });
+
+    // Verify the sent notice replaces the form in the open sheet and the organizers are told
+    const sentNotice = modal.locator("[data-contact-sent-notice]");
+    await expect(sentNotice).toBeFocused();
+    await expect(sentNotice).toBeInViewport({ ratio: 1 });
+    notifications.expectNew([
+      {
+        kind: "inbox-message-received",
+        templateDataContains: { body: message, group_name: TEST_GROUP_NAME },
+        userIds: [TEST_USER_IDS.eventsManager1, TEST_USER_IDS.organizer1],
+      },
+    ]);
+
+    // Close the sheet and verify focus returns to the page action
+    await modal.getByRole("button", { name: "Close modal", exact: true }).click();
+    await expectDialogClosed(member1Page, modal, { opener });
+
+    // Reopen the sheet and verify it now points to the open conversation
+    await opener.click();
+    await expect(modal.locator("[data-contact-open-conversation]")).toBeVisible();
+    await expect(modal.locator("#contact-form")).toHaveCount(0);
   });
 });
 

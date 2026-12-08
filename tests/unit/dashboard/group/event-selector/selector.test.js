@@ -261,6 +261,60 @@ describe("event-selector", () => {
     expect(button.hasAttribute("aria-busy")).to.equal(false);
   });
 
+  it("describes a labelled trigger with the prompt and reports the dropdown state", async () => {
+    // Render the selector named by an external label, without a selected event.
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      '<label for="copy-event-trigger">Choose an event to copy from (optional)</label>',
+    );
+    const element = await renderSelector();
+    const button = element.querySelector("#copy-event-trigger");
+
+    // Verify the label keeps naming the trigger and the prompt describes it.
+    expect(button.getAttribute("aria-describedby")).to.equal("copy-event-trigger-value");
+    expect(
+      element.querySelector("#copy-event-trigger-value")?.textContent.replace(/\s+/g, " ").trim(),
+    ).to.equal("Select event Choose an event to copy");
+
+    // Verify the trigger reports the dropdown it opens and closes.
+    expect(button.getAttribute("aria-expanded")).to.equal("false");
+    element._isOpen = true;
+    await element.updateComplete;
+    expect(button.getAttribute("aria-expanded")).to.equal("true");
+  });
+
+  it("describes a labelled trigger with the selected event", async () => {
+    // Render the selector named by an external label, with a selected event.
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      '<label for="copy-event-trigger">Choose an event to copy from (optional)</label>',
+    );
+    const element = await renderSelector({
+      selectedEvent: { event_id: "event-9", name: "Cloud Native Málaga" },
+      selectedEventId: "event-9",
+    });
+    const button = element.querySelector("#copy-event-trigger");
+
+    // Verify the selected event preview describes the trigger.
+    const preview = element.querySelector("#copy-event-trigger-value");
+    expect(button.getAttribute("aria-describedby")).to.equal("copy-event-trigger-value");
+    expect(button.contains(preview)).to.equal(true);
+    expect(preview.textContent).to.contain("Cloud Native Málaga");
+  });
+
+  it("leaves an unlabelled trigger named by its content", async () => {
+    // Render one selector without an external label and one without a button id.
+    const labelless = await renderSelector();
+    const idless = await renderSelector({ buttonId: "" });
+
+    // Verify neither trigger points a description at its own content.
+    expect(labelless.querySelector("button").hasAttribute("aria-describedby")).to.equal(false);
+    expect(labelless.querySelector("#copy-event-trigger-value")).not.to.equal(null);
+    expect(idless.querySelector("button").hasAttribute("aria-describedby")).to.equal(false);
+    expect(idless.querySelector('[id$="-value"]')).to.equal(null);
+    expect(idless.querySelector("button").getAttribute("aria-expanded")).to.equal("false");
+  });
+
   it("applies copied event details into the form and resets meeting state", async () => {
     // Render the DOM fixture for applying copied event details into the form.
     document.body.innerHTML = `

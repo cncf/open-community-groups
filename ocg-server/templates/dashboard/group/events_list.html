@@ -232,22 +232,7 @@
 
                   {# View event button -#}
                   <div>
-                    {% if event.published -%}
-                      <a href="/{{ event.community_name }}/group/{{ event.public_group_slug() }}/event/{{ event.slug }}"
-                         target="_blank"
-                         rel="noopener noreferrer"
-                         class="btn-tertiary-anchor p-2 inline-flex items-center justify-center"
-                         aria-label="View event page: {{ event.name }}">
-                        <div class="svg-icon size-4 icon-eye"></div>
-                      </a>
-                    {% else -%}
-                      <button disabled
-                              class="btn-tertiary p-2 inline-flex items-center justify-center opacity-50 cursor-not-allowed"
-                              title="Event must be published"
-                              aria-label="View event page: {{ event.name }}">
-                        <div class="svg-icon size-4 icon-eye"></div>
-                      </button>
-                    {% endif -%}
+                    {{ view_event_button(event = event, unavailable_reason = self.event_page_unavailable_reason(event)) -}}
                   </div>
                   {# End view event button -#}
 
@@ -535,22 +520,7 @@
 
                   {# View event button -#}
                   <div>
-                    {% if event.published -%}
-                      <a href="/{{ event.community_name }}/group/{{ event.public_group_slug() }}/event/{{ event.slug }}"
-                         target="_blank"
-                         rel="noopener noreferrer"
-                         class="btn-tertiary-anchor p-2 inline-flex items-center justify-center"
-                         aria-label="View event page: {{ event.name }}">
-                        <div class="svg-icon size-4 icon-eye"></div>
-                      </a>
-                    {% else -%}
-                      <button disabled
-                              class="btn-tertiary p-2 inline-flex items-center justify-center opacity-50 cursor-not-allowed"
-                              title="Event must be published"
-                              aria-label="View event page: {{ event.name }}">
-                        <div class="svg-icon size-4 icon-eye"></div>
-                      </button>
-                    {% endif -%}
+                    {{ view_event_button(event = event, unavailable_reason = self.event_page_unavailable_reason(event)) -}}
                   </div>
                   {# End view event button -#}
 
@@ -684,3 +654,25 @@
   </li>
 {% endmacro event_scoped_action -%}
 {# End event dropdown action with optional series scope. #}
+
+{# View event button #}
+{# Links to the public event page, or explains why that page is unavailable. #}
+{% macro view_event_button(event, unavailable_reason) -%}
+  {% if let Some(reason) = unavailable_reason -%}
+    <button disabled
+            class="btn-tertiary p-2 inline-flex items-center justify-center opacity-50 cursor-not-allowed"
+            title="{{ reason }}"
+            aria-label="View event page: {{ event.name }}">
+      <div class="svg-icon size-4 icon-eye"></div>
+    </button>
+  {% else -%}
+    <a href="/{{ event.community_name }}/group/{{ event.public_group_slug() }}/event/{{ event.slug }}"
+       target="_blank"
+       rel="noopener noreferrer"
+       class="btn-tertiary-anchor p-2 inline-flex items-center justify-center"
+       aria-label="View event page: {{ event.name }}">
+      <div class="svg-icon size-4 icon-eye"></div>
+    </a>
+  {% endif -%}
+{% endmacro view_event_button -%}
+{# End view event button #}

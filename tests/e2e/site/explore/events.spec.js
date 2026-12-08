@@ -9,6 +9,7 @@ import {
   TEST_COMMUNITY_NAME_2,
   TEST_COMMUNITY_TITLE,
   TEST_EVENT_NAMES,
+  TEST_EVENT_SLUGS,
   TEST_GROUP_IDS,
   TEST_GROUP_NAMES,
   TEST_GROUP_SLUG,
@@ -25,10 +26,12 @@ import {
   expectPaginationNavigation,
   fulfillRateLimited,
   futureDate,
+  leaveThroughHeaderLinkAndGoBack,
   navigateToPath,
   pickThemeFromAccountMenu,
   RATE_LIMIT_MESSAGE,
   resolveCssColor,
+  routeEmptyBasemap,
   uniqueName,
   useTheme,
   waitForActionResponse,
@@ -1057,6 +1060,74 @@ test.describe("site explore events page", () => {
         dateFrom: emptyRange.first,
         dateTo: emptyRange.last,
       });
+  });
+
+  test("calendar month buttons still work after a reload and Back", async ({ page }) => {
+    // Load the calendar one month before the seeded current-month event.
+    const currentMonth = getSeedMonthStart();
+    await navigateToPath(
+      page,
+      buildCalendarPath(TEST_CALENDAR_EVENTS.thisMonth, addMonths(currentMonth, -1)),
+    );
+    await expect(page.locator(".no-results-filtered:not(.hidden)")).toBeVisible();
+
+    // Leave through the boosted Home header link, reload Home, and go back, so the HTMX snapshot
+    // of Explore is restored into a document that has not loaded its modules yet.
+    const historyRestore = await leaveThroughHeaderLinkAndGoBack(page, "Home", { reload: true });
+
+    // Verify the restored calendar loads the next month from its named button once bound again.
+    const nextMonthButton = page.getByRole("button", { name: "Next month" });
+    await expect(nextMonthButton).toHaveAttribute("data-explore-widget-ready", "true");
+    await historyRestore.expectCacheHit();
+    const response = await waitForActionResponse(page, () => nextMonthButton.click(), {
+      method: "GET",
+      pathname: "/explore/events/search",
+      status: 200,
+    });
+    expectWidgetMonthRequest(response, getMonthRange(currentMonth));
+    await expect(
+      page.locator(".fc-daygrid-event").filter({ hasText: TEST_CALENDAR_EVENTS.thisMonth.name }),
+    ).toHaveCount(1);
+    await expect(page.locator(".no-results-filtered:not(.hidden)")).toHaveCount(0);
+  });
+
+  test("map draws one live map after a reload and Back", async ({ page }) => {
+    // Load the events map offline, with one located event.
+    await routeEmptyBasemap(page);
+    await navigateToPath(
+      page,
+      `/explore?entity=events&community[0]=${TEST_COMMUNITY_NAME}&ts_query=Observability&view_mode=map`,
+    );
+    const mapBox = page.locator("#map-box");
+    const markerSelector = `a.marker-${TEST_EVENT_SLUGS.gamma[0]}`;
+    await expect(mapBox.locator(markerSelector)).toBeVisible();
+
+    // Tag the drawn map nodes, so the copies the HTMX snapshot keeps can be told apart.
+    await mapBox.evaluate((box) => {
+      box.querySelectorAll("*").forEach((node) => node.setAttribute("data-e2e-snapshot", ""));
+    });
+
+    // Leave through the boosted Home header link, reload Home, and go back, so the HTMX snapshot
+    // of Explore is restored into a document that has not loaded its modules yet.
+    const historyRestore = await leaveThroughHeaderLinkAndGoBack(page, "Home", { reload: true });
+
+    // Verify a new map replaces the snapshot copy, with one canvas, its controls and its marker.
+    const marker = mapBox.locator(`${markerSelector}:not([data-e2e-snapshot])`);
+    await expect(marker).toBeVisible();
+    await historyRestore.expectCacheHit();
+    await expect(mapBox.locator("[data-e2e-snapshot]")).toHaveCount(0);
+    await expect(mapBox.locator(".maplibregl-canvas")).toHaveCount(1);
+    await expect(mapBox.getByRole("button", { name: "Zoom in" })).toHaveCount(1);
+
+    // Verify the new marker is live by loading its card on hover.
+    await waitForActionResponse(page, () => marker.hover(), {
+      method: "GET",
+      pathname: EVENT_CARD_PATHNAME,
+      status: 200,
+    });
+    const tooltip = page.locator(".maplibregl-popup.explore-map-tooltip");
+    await expect(tooltip).toContainText(TEST_EVENT_NAMES.gamma[0]);
+    await expect(tooltip).toHaveAttribute("aria-busy", "false");
   });
 
   test("opens a calendar event card on keyboard focus and closes it with Escape", async ({ page }) => {

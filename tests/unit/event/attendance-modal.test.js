@@ -1,9 +1,14 @@
 import { expect } from "@open-wc/testing";
 
 import "/static/js/event/attendance.js";
+import { reconcilePaymentReturn } from "/static/js/event/attendance/payment-return.js";
 import { waitForMicrotask } from "/tests/unit/test-utils/async.js";
 import { useDashboardTestEnv } from "/tests/unit/test-utils/env.js";
-import { dispatchHtmxAfterRequest, dispatchHtmxBeforeRequest } from "/tests/unit/test-utils/htmx.js";
+import {
+  dispatchHtmxAfterRequest,
+  dispatchHtmxBeforeRequest,
+  HTMX_HISTORY_PATH_STORAGE_KEY,
+} from "/tests/unit/test-utils/htmx.js";
 import { mockFetch } from "/tests/unit/test-utils/network.js";
 
 // Initialize attendance dom for the test.
@@ -2184,6 +2189,81 @@ describe("event attendance paid modal", () => {
       });
       expect(window.location.search).to.equal("");
     } finally {
+      fetchMock.restore();
+    }
+  });
+
+  it("points the HTMX history path to the URL without the payment outcome", async () => {
+    // Render the paid attendance fixture returned from checkout, with the path HTMX recorded.
+    renderPaidAttendanceDom();
+    history.replaceState({}, "", "/events/test-event?source=email&payment=canceled#attendance");
+    sessionStorage.setItem(HTMX_HISTORY_PATH_STORAGE_KEY, "/events/test-event?source=email&payment=canceled");
+    const fetchMock = mockFetch({ response: { ok: true, json: async () => ({ status: "guest" }) } });
+
+    try {
+      // Reconcile the canceled return.
+      await reconcilePaymentReturn();
+
+      // Verify Back restores the snapshot HTMX saves under the cleaned URL.
+      expect(`${window.location.pathname}${window.location.search}${window.location.hash}`).to.equal(
+        "/events/test-event?source=email#attendance",
+      );
+      expect(sessionStorage.getItem(HTMX_HISTORY_PATH_STORAGE_KEY)).to.equal(
+        "/events/test-event?source=email",
+      );
+    } finally {
+      fetchMock.restore();
+      sessionStorage.removeItem(HTMX_HISTORY_PATH_STORAGE_KEY);
+    }
+  });
+
+  it("keeps the history entry state when it removes the payment outcome", async () => {
+    // Render the paid attendance fixture returned from checkout in an HTMX history entry.
+    renderPaidAttendanceDom();
+    history.replaceState({ htmx: true }, "", "/events/test-event?payment=canceled");
+    const fetchMock = mockFetch({ response: { ok: true, json: async () => ({ status: "guest" }) } });
+
+    try {
+      // Reconcile the canceled return.
+      await reconcilePaymentReturn();
+
+      // Verify the URL is cleaned and HTMX still restores the entry on Back.
+      expect(window.location.search).to.equal("");
+      expect(history.state).to.deep.equal({ htmx: true });
+    } finally {
+      fetchMock.restore();
+    }
+  });
+
+  it("leaves the page the user navigated to while the return was reconciled", async () => {
+    // Render the paid attendance fixture returned from checkout.
+    renderPaidAttendanceDom();
+    history.replaceState({ htmx: true }, "", "/events/test-event?payment=success");
+    const originalReplaceState = history.replaceState;
+    const replaceStateCalls = [];
+
+    // Navigate to another page while the attendance status loads.
+    const fetchMock = mockFetch({
+      impl: async () => {
+        originalReplaceState.call(history, { htmx: true }, "", "/explore");
+        return { ok: true, json: async () => ({ status: "guest" }) };
+      },
+    });
+    history.replaceState = (...args) => {
+      replaceStateCalls.push(args);
+      return originalReplaceState.apply(history, args);
+    };
+
+    try {
+      // Reconcile the success return.
+      await reconcilePaymentReturn();
+
+      // Verify the destination entry keeps its URL and state.
+      expect(replaceStateCalls).to.deep.equal([]);
+      expect(`${window.location.pathname}${window.location.search}`).to.equal("/explore");
+      expect(history.state).to.deep.equal({ htmx: true });
+    } finally {
+      history.replaceState = originalReplaceState;
       fetchMock.restore();
     }
   });

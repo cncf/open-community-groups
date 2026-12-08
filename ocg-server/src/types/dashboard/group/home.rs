@@ -9,6 +9,8 @@ use crate::types::{community::CommunitySummary, group::GroupMinimal};
 pub struct UserGroupsByCommunity {
     /// Community information.
     pub community: CommunitySummary,
+    /// Whether the community is active; its public pages are unavailable otherwise.
+    pub community_active: bool,
     /// Groups belonging to this community.
     pub groups: Vec<GroupMinimal>,
 }

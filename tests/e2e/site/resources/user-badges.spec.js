@@ -5,7 +5,12 @@ import {
   setupCredentialUnlisting,
   setupRevocableCredential,
 } from "../../data-graphs/badges.js";
-import { TEST_GROUP_IDS, TEST_USER_IDS } from "../../seed.js";
+import {
+  TEST_GROUP_IDS,
+  TEST_SPEAKER_IMAGE_FILE_NAME,
+  TEST_STORED_IMAGE_FILE_NAME,
+  TEST_USER_IDS,
+} from "../../seed.js";
 import { buildE2eUrl } from "../../utils.js";
 
 const MEMBER_HOST_CREDENTIAL_ID = "dadadada-dada-dada-dada-dadadadada06";
@@ -15,7 +20,7 @@ const MEMBER_TWO_REVOKED_CREDENTIAL_ID = "dadadada-dada-dada-dada-dadadadada04";
 const MEMBER_TWO_VOLUNTEER_CREDENTIAL_ID = "dadadada-dada-dada-dada-dadadadada08";
 
 const HOST_SNAPSHOT = {
-  image_file_name: "7744970faed216a0b2d3be30ffef5aeb1bd6b65c5407ccc4f3dd824d132f1656.png",
+  image_file_name: TEST_STORED_IMAGE_FILE_NAME,
   issuer: {
     community_name: "Platform Engineering Community",
     group_name: "Platform Ops Meetup",
@@ -24,7 +29,7 @@ const HOST_SNAPSHOT = {
 };
 
 const SPEAKER_SNAPSHOT = {
-  image_file_name: "eba31486952cc567f080e2d52d0280c40e6c99da7dbad42c762d64b2f1ff9a32.png",
+  image_file_name: TEST_SPEAKER_IMAGE_FILE_NAME,
   issuer: {
     community_name: "Platform Engineering Community",
     group_name: "Platform Ops Meetup",

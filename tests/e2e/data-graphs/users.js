@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { queryE2eDatabase, sqlString, sqlUuid } from "../database.js";
 import { shortId } from "../utils.js";
@@ -45,6 +45,32 @@ export const cleanupTemporaryUser = (userId) => {
  */
 export const deleteUserByUsername = (username) => {
   queryE2eDatabase(`delete from "user" where username = ${sqlString(username)}`);
+};
+
+/**
+ * Creates a verified temporary user with a live password reset token, issued like the server does
+ * (32 random bytes in base64url, stored as their SHA-256 digest). Release it with
+ * `cleanupTemporaryUser`; the token goes with the user.
+ * @param {{ label: string }} options - Short label used in the username, email and name.
+ * @returns {{ email: string, name: string, resetPath: string, userId: string }}
+ */
+export const setupPasswordResetUser = ({ label }) => {
+  const user = setupTemporaryUser({ label });
+  const token = randomBytes(32).toString("base64url");
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+
+  // The caller cannot register cleanup before this returns, so a failed insert removes the user.
+  try {
+    queryE2eDatabase(`
+      insert into password_reset_token (token_hash, user_id)
+      values (decode(${sqlString(tokenHash)}, 'hex'), ${sqlUuid(user.userId)});
+    `);
+  } catch (error) {
+    cleanupTemporaryUser(user.userId);
+    throw error;
+  }
+
+  return { ...user, resetPath: `/reset-password/${token}` };
 };
 
 /**

@@ -1,12 +1,15 @@
 import { expect } from "@open-wc/testing";
 
-import { navigateWithHtmx } from "/static/js/common/htmx-navigation.js";
+import { navigateWithHtmx, syncHtmxHistoryPath } from "/static/js/common/htmx-navigation.js";
+import { VENDOR_BUNDLES } from "/__ocg__/vendor-bundles.js";
 import { resetDom } from "/tests/unit/test-utils/dom.js";
 import {
   createXhr,
   dispatchHtmxAfterRequest,
   dispatchHtmxRequestError,
+  HTMX_HISTORY_PATH_STORAGE_KEY,
 } from "/tests/unit/test-utils/htmx.js";
+import { mockStorageUnavailable } from "/tests/unit/test-utils/network.js";
 
 // Class HTMX keeps on an element while its request runs.
 const REQUEST_CLASS = "htmx-request";
@@ -108,6 +111,55 @@ describe("htmx navigation", () => {
 
     // Verify no anchor is left behind.
     expect(document.body.querySelector("a")).to.equal(null);
+  });
+});
+
+describe("htmx history path", () => {
+  beforeEach(() => {
+    sessionStorage.removeItem(HTMX_HISTORY_PATH_STORAGE_KEY);
+  });
+
+  afterEach(() => {
+    sessionStorage.removeItem(HTMX_HISTORY_PATH_STORAGE_KEY);
+  });
+
+  it("points the path HTMX recorded to the cleaned URL", () => {
+    // Record the path HTMX saw before the URL was cleaned.
+    sessionStorage.setItem(HTMX_HISTORY_PATH_STORAGE_KEY, "/dashboard/user?tab=surveys&event_survey_id=1");
+
+    // Sync the history path with the cleaned URL.
+    syncHtmxHistoryPath("/dashboard/user?tab=surveys");
+
+    // Verify HTMX saves the next snapshot under the cleaned URL.
+    expect(sessionStorage.getItem(HTMX_HISTORY_PATH_STORAGE_KEY)).to.equal("/dashboard/user?tab=surveys");
+  });
+
+  it("leaves session storage alone when HTMX recorded no path", () => {
+    // Sync the history path without a path recorded by HTMX.
+    syncHtmxHistoryPath("/dashboard/user?tab=surveys");
+
+    // Verify no path is recorded on behalf of HTMX.
+    expect(sessionStorage.getItem(HTMX_HISTORY_PATH_STORAGE_KEY)).to.equal(null);
+  });
+
+  it("ignores session storage that throws", () => {
+    // Make session storage unavailable, as in blocked storage contexts.
+    const storage = mockStorageUnavailable();
+
+    try {
+      // Verify syncing the history path does not throw.
+      expect(() => syncHtmxHistoryPath("/dashboard/user?tab=surveys")).not.to.throw();
+    } finally {
+      storage.restore();
+    }
+  });
+
+  it("syncs the history path key used by the HTMX bundle the base template loads", async () => {
+    // Load the HTMX bundle the base template uses.
+    const bundle = await (await fetch(`/ocg-server${VENDOR_BUNDLES.htmx}`)).text();
+
+    // Verify the bundle records the history path under the key the helper syncs.
+    expect(bundle).to.include(`"${HTMX_HISTORY_PATH_STORAGE_KEY}"`);
   });
 });
 

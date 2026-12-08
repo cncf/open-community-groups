@@ -8,7 +8,8 @@ use crate::{
     test_util::{element_html_with, element_text_with, normalize_whitespace, opening_tag_with},
     types::{
         dashboard::group::events::{EventCohostsEditor, EventsTab, GroupEvents, PaginatedEvents},
-        event::EventSummary,
+        event::{EventFull, EventSummary},
+        group::GroupSummary,
         pagination::NavigationLinks,
         payments::{EventTicketPriceWindow, EventTicketType, GroupExternalPaymentsContext},
         tests::{sample_event_full, sample_event_summary},
@@ -411,6 +412,100 @@ fn test_list_page_confirm_copy_follows_payment_rail() {
 }
 
 #[test]
+fn test_list_page_offers_event_page_only_when_public() {
+    // Setup the cases: community, group and event states and expected disabled reason
+    let cases = [
+        ("public event page", true, true, true, None),
+        (
+            "draft event",
+            true,
+            true,
+            false,
+            Some("Event must be published"),
+        ),
+        (
+            "inactive group",
+            true,
+            false,
+            true,
+            Some("Group must be active"),
+        ),
+        (
+            "inactive community",
+            false,
+            true,
+            true,
+            Some("Community must be active"),
+        ),
+        (
+            "draft in inactive community",
+            false,
+            false,
+            false,
+            Some("Community must be active"),
+        ),
+    ];
+
+    for (label, community_active, group_active, published, expected_reason) in cases {
+        // Setup a list page with one upcoming and one past event in the given states
+        let upcoming_event = EventSummary {
+            published,
+            ..sample_event_summary(Uuid::new_v4())
+        };
+        let past_event = EventSummary {
+            name: "Past Sample Event".to_string(),
+            ..upcoming_event.clone()
+        };
+        let base = sample_list_page(upcoming_event);
+        let page = ListPage {
+            events: GroupEvents {
+                community_active,
+                group_active,
+                past: PaginatedEvents {
+                    events: vec![past_event],
+                    total: 1,
+                },
+                ..base.events
+            },
+            ..base
+        };
+
+        // Render the page
+        let html = page.render().unwrap();
+
+        // Check both lists render a link or a disabled button with the reason
+        for list in ["upcoming", "past"] {
+            let list_html = element_html_with(&html, &format!("id=\"{list}-content\""));
+            let event_name = if list == "past" {
+                "Past Sample Event"
+            } else {
+                "Sample Event"
+            };
+            let control = element_html_with(
+                list_html,
+                &format!("aria-label=\"View event page: {event_name}\""),
+            );
+            if let Some(reason) = expected_reason {
+                assert!(
+                    control.starts_with("<button disabled"),
+                    "{label}, {list}: {control}"
+                );
+                assert!(
+                    control.contains(&format!("title=\"{reason}\"")),
+                    "{label}, {list}: {control}"
+                );
+            } else {
+                assert!(
+                    control.starts_with("<a href=\"/test-community/group/"),
+                    "{label}, {list}: {control}"
+                );
+                assert!(!control.contains("title="), "{label}, {list}: {control}");
+            }
+        }
+    }
+}
+
+#[test]
 #[allow(clippy::too_many_lines)]
 fn test_ticketing_rail_helpers_follow_rail_selection() {
     use EventTicketingMode::{External, Stripe, Unavailable};
@@ -630,6 +725,98 @@ fn test_update_page_marks_past_events_for_meeting_details() {
                 tag.split_whitespace().any(|token| token == "event-past"),
                 is_past,
                 "{case}: {needle}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_update_page_offers_public_page_only_when_public() {
+    // Setup the cases: community, group and event states and expected disabled reason
+    let cases = [
+        ("published event", true, true, true, false, None),
+        ("canceled published event", true, true, true, true, None),
+        (
+            "draft event",
+            true,
+            true,
+            false,
+            false,
+            Some("Event must be published."),
+        ),
+        (
+            "canceled draft event",
+            true,
+            true,
+            false,
+            true,
+            Some("Event must be published."),
+        ),
+        (
+            "inactive group",
+            true,
+            false,
+            true,
+            false,
+            Some("Group must be active."),
+        ),
+        (
+            "inactive community",
+            false,
+            true,
+            true,
+            false,
+            Some("Community must be active."),
+        ),
+    ];
+
+    for (label, community_active, group_active, published, canceled, expected_reason) in cases {
+        // Setup an update page for an event in the given states
+        let base = sample_update_page(GroupExternalPaymentsContext::default(), false);
+        let page = UpdatePage {
+            community_active,
+            event: EventFull {
+                canceled,
+                group: GroupSummary {
+                    active: group_active,
+                    ..base.event.group.clone()
+                },
+                published,
+                ..base.event.clone()
+            },
+            ..base
+        };
+
+        // Render the page
+        let html = page.render().unwrap();
+
+        // Check the public page control is a link or a disabled button with the reason
+        let control = opening_tag_with(&html, "id=\"event-public-page-link\"");
+        let page_root = opening_tag_with(&html, "id=\"event-update-page\"");
+        if let Some(reason) = expected_reason {
+            assert!(control.starts_with("<button"), "{label}: {control}");
+            // Match the standalone attribute, not the disabled: class variants
+            assert!(
+                control.split_whitespace().any(|token| token == "disabled"),
+                "{label}: {control}"
+            );
+            assert!(
+                control.contains(&format!("title=\"{reason}\"")),
+                "{label}: {control}"
+            );
+            assert!(
+                page_root.contains("data-event-public-url-enabled=\"false\""),
+                "{label}"
+            );
+        } else {
+            assert!(control.starts_with("<a"), "{label}: {control}");
+            assert!(
+                control.contains("href=\"/test/group/"),
+                "{label}: {control}"
+            );
+            assert!(
+                page_root.contains("data-event-public-url-enabled=\"true\""),
+                "{label}"
             );
         }
     }
@@ -933,6 +1120,8 @@ fn sample_list_page(event: EventSummary) -> ListPage {
     ListPage {
         can_manage_events: true,
         events: GroupEvents {
+            community_active: true,
+            group_active: true,
             past: PaginatedEvents {
                 events: vec![],
                 total: 0,
@@ -964,6 +1153,7 @@ fn sample_update_page(
         cfs_submission_statuses: vec![],
         cohosts: EventCohostsEditor::default(),
         communities: vec![],
+        community_active: true,
         current_user_id: Uuid::new_v4(),
         event: sample_event_full(Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4()),
         event_kinds: vec![],

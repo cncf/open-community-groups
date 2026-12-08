@@ -29,6 +29,19 @@ export const TEST_APPROVAL_REQUIRED_EVENT = {
   offerId: "62555555-5555-5555-5555-555555555530",
   slug: "alpha-approval-required-attendance",
 };
+/** Slug of the alpha group event with an open call for speakers (`TEST_EVENT_IDS.alpha.cfsSummit`). */
+export const TEST_CFS_EVENT_SLUG = "alpha-cfs-summit";
+/** Seeded Workshop label of the CFS summit event (50_membership_cfs.sql). */
+export const TEST_CFS_WORKSHOP_LABEL_ID = "99999999-9999-9999-9999-999999999702";
+/**
+ * Seeded host badge image (512 px wide) in the database image provider, also badge artwork and
+ * the community1 Open Graph image (40_users_badges.sql).
+ */
+export const TEST_STORED_IMAGE_FILE_NAME =
+  "7744970faed216a0b2d3be30ffef5aeb1bd6b65c5407ccc4f3dd824d132f1656.png";
+/** Seeded speaker badge image in the database image provider (40_users_badges.sql). */
+export const TEST_SPEAKER_IMAGE_FILE_NAME =
+  "eba31486952cc567f080e2d52d0280c40e6c99da7dbad42c762d64b2f1ff9a32.png";
 export const TEST_EVENT_PAGE_BADGE_EVENT = {
   id: "55555555-5555-5555-5555-555555555524",
   name: "Test Event Page Badge",
@@ -513,7 +526,7 @@ export const TEST_EVENT_SLUGS = {
   delta: ["delta-event-1", "delta-event-2", "delta-event-3"],
   epsilon: ["epsilon-event-1", "epsilon-event-2", "epsilon-event-3"],
   zeta: ["zeta-event-1", "zeta-event-2", "zeta-event-3"],
-  alphaDashboard: ["alpha-cfs-summit", "alpha-past-roundup"],
+  alphaDashboard: [TEST_CFS_EVENT_SLUG, "alpha-past-roundup"],
 };
 
 /** Pre-seeded user ids for state resets and dashboard assertions (40_users_badges.sql). */

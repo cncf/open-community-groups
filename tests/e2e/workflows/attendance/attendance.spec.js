@@ -1,14 +1,23 @@
 import { expect, test } from "../../fixtures.js";
+import { installFakeQrScanner } from "../../dashboard/group/check-in/helpers.js";
 import { cleanupEventEnrollment } from "../../data-graphs/invitations.js";
 import {
   TEST_COMMUNITY_NAME,
   TEST_EVENT_IDS,
   TEST_EVENT_SLUGS,
+  TEST_GROUP_IDS,
   TEST_GROUP_SLUGS,
   TEST_USER_IDS,
 } from "../../seed.js";
-import { getAttendButton, getLeaveButton } from "../../site/event/helpers.js";
+import {
+  dismissProfileCompletionPrompt,
+  getAttendButton,
+  getLeaveButton,
+  waitForAttendanceState,
+} from "../../site/event/helpers.js";
 import { navigateToEvent, navigateToPath, waitForActionResponse } from "../../utils.js";
+
+const USER_CHECK_IN_PATH = "/dashboard/user?tab=check-in";
 
 test.describe("event attendance workflow", () => {
   test("organizer can check in an attendee from the attendees tab @smoke", async ({
@@ -105,10 +114,86 @@ test.describe("event attendance workflow", () => {
     });
 
     // Verify the attendee dashboard removes the event from pending check-in.
-    await navigateToPath(member2Page, "/dashboard/user?tab=check-in");
+    await navigateToPath(member2Page, USER_CHECK_IN_PATH);
     const attendeeEvent = member2Page.locator("[data-user-check-in-open]", {
       hasText: "Upcoming In-Person Event",
     });
     await expect(attendeeEvent).toHaveCount(0);
+  });
+
+  test("attendee RSVPs and is scanned in from phones @mobile", async ({
+    checkInManagerGroupPage,
+    member2Page,
+    notifications,
+    owned,
+  }) => {
+    // Own an upcoming free event; its cleanup removes the attendance the member creates.
+    const event = owned.event({ groupId: TEST_GROUP_IDS.community1.alpha });
+
+    // Attend from the phone action bar.
+    await navigateToEvent(member2Page, TEST_COMMUNITY_NAME, TEST_GROUP_SLUGS.community1.alpha, event.slug);
+    await waitForAttendanceState(member2Page);
+    const attendButton = getAttendButton(member2Page);
+    await expect(attendButton).toContainText("Attend event");
+    await expect(attendButton).toBeInViewport({ ratio: 1 });
+    await waitForActionResponse(member2Page, () => attendButton.click(), {
+      method: "POST",
+      pathname: `/${TEST_COMMUNITY_NAME}/event/${event.eventId}/attend`,
+      status: 200,
+    });
+    notifications.expectNew([{ kind: "event-welcome", userIds: [TEST_USER_IDS.member2] }]);
+    await dismissProfileCompletionPrompt(member2Page);
+    await expect(getLeaveButton(member2Page)).toContainText("Cancel attendance");
+
+    // Open the new credential from the attendee's phone check-in view.
+    await navigateToPath(member2Page, USER_CHECK_IN_PATH);
+    const credentialCard = member2Page.locator("[data-user-check-in-open]", { hasText: event.name });
+    await credentialCard.click();
+    const credentialSheet = member2Page.locator("#user-check-in-modal");
+    await expect(credentialSheet.getByRole("heading", { name: event.name })).toBeVisible();
+    await expect(credentialSheet.locator("#user-check-in-qr-image")).toHaveAttribute(
+      "src",
+      `/dashboard/user/check-in/${event.eventId}/qr-code`,
+    );
+    await expect(credentialSheet.locator("#user-check-in-qr-image")).toBeVisible();
+
+    // Open the organizer's phone scanner for the event, with a fake camera.
+    await installFakeQrScanner(checkInManagerGroupPage);
+    await navigateToPath(checkInManagerGroupPage, "/dashboard/group?tab=check-in");
+    await checkInManagerGroupPage.locator("[data-group-check-in-open]", { hasText: event.name }).click();
+    const scanner = checkInManagerGroupPage.locator("#group-check-in-scanner-modal");
+    await expect(scanner.getByText("Hold an attendee QR code inside the frame.")).toBeVisible();
+
+    // Decode the QR code the attendee's sheet shows with the app's own QR library, and scan it. The
+    // library finds no code in the SVG image itself, so it reads the image drawn on a canvas.
+    const scannedCode = await credentialSheet.locator("#user-check-in-qr-image").evaluate(async (image) => {
+      const { default: QrScanner } = await import("/static/vendor/js/qr-scanner.min.js");
+      const canvas = document.createElement("canvas");
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      canvas.getContext("2d").drawImage(image, 0, 0);
+      const { data } = await QrScanner.scanImage(canvas, { returnDetailedScanResult: true });
+      return data;
+    });
+    await waitForActionResponse(
+      checkInManagerGroupPage,
+      () =>
+        checkInManagerGroupPage.evaluate(
+          (data) => window.__OCG_E2E_QR_SCANNER__.last.onDecode({ data }),
+          scannedCode,
+        ),
+      {
+        method: "POST",
+        pathname: `/dashboard/group/events/${event.eventId}/check-ins/scan`,
+        status: 200,
+      },
+    );
+    await expect(scanner.getByText("Checked in", { exact: true })).toBeVisible();
+    await expect(scanner.getByText(/E2E Member Two/u)).toBeVisible();
+
+    // Verify the attendee's check-in view drops the used credential.
+    await member2Page.reload();
+    await expect(member2Page.getByRole("heading", { name: "Check-In" })).toBeVisible();
+    await expect(credentialCard).toHaveCount(0);
   });
 });

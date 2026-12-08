@@ -249,6 +249,7 @@ pub(crate) async fn prepare_list_page(
         NavigationLinks::from_filters(&filters, results.total, DASHBOARD_URL, PARTIAL_URL)?;
     let template = groups::ListPage {
         can_manage_groups,
+        community_active: results.community_active,
         groups: results.groups,
         navigation_links,
         total: results.total,

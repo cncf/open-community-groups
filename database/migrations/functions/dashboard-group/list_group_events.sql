@@ -1,4 +1,7 @@
--- Returns paginated events for a group for dashboard administration.
+-- Returns paginated events for a group for dashboard administration, with
+-- whether the group and its community are active, which public event pages
+-- also require. A deleted group is never active (check constraint), so the
+-- group flag matches is_group_public.
 create or replace function list_group_events(p_group_id uuid, p_filters jsonb)
 returns json as $$
     with
@@ -8,6 +11,16 @@ returns json as $$
                 (p_filters->>'limit')::int as limit_value,
                 (p_filters->>'past_offset')::int as past_offset,
                 (p_filters->>'upcoming_offset')::int as upcoming_offset
+        ),
+        -- Read the group and community states that gate public event pages,
+        -- both inactive for an unknown group
+        group_state as (
+            select
+                coalesce(bool_or(c.active), false) as community_active,
+                coalesce(bool_or(g.active), false) as group_active
+            from "group" g
+            join community c using (community_id)
+            where g.group_id = p_group_id
         ),
         -- Scope events to the target group
         group_events as (
@@ -85,6 +98,8 @@ returns json as $$
         )
     -- Build final payload
     select json_build_object(
+        'community_active', group_state.community_active,
+        'group_active', group_state.group_active,
         'past', json_build_object(
             'events', past_json.events,
             'total', past_total.total
@@ -94,5 +109,5 @@ returns json as $$
             'total', upcoming_total.total
         )
     )
-    from past_json, past_total, upcoming_json, upcoming_total;
+    from group_state, past_json, past_total, upcoming_json, upcoming_total;
 $$ language sql stable;

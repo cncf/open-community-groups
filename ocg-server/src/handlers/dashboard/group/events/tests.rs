@@ -15,6 +15,7 @@ use crate::{
     },
     test_util::{element_html_with, opening_tag_with},
     types::{
+        community::CommunityFull,
         dashboard::{
             DASHBOARD_PAGINATION_LIMIT,
             group::{
@@ -213,6 +214,47 @@ async fn test_list_page_waits_for_pending_cohosts_before_publishing() {
 }
 
 #[tokio::test]
+async fn test_update_page_disables_public_page_in_inactive_community() {
+    // Setup identifiers, a published event and its inactive community
+    let ids = DashboardIds::new();
+    let event_id = Uuid::new_v4();
+    let event_full = sample_event_full(ids.community_id, event_id, ids.group_id);
+    let community = CommunityFull {
+        active: false,
+        ..sample_community_full(ids.community_id)
+    };
+
+    // Setup database mock without enrollment rows
+    let mut db = MockDB::new();
+    expect_group_access(&mut db, &ids, GroupPermission::Read);
+    expect_group_permission_result(&mut db, &ids, GroupPermission::EventsWrite, true);
+    expect_update_page_reads(
+        &mut db,
+        &ids,
+        community,
+        event_full,
+        EventCohostsEditor::default(),
+        None,
+    );
+    expect_invitation_requests_tab_search(&mut db, &ids, event_id, 0);
+    expect_waitlist_tab_search(&mut db, &ids, event_id, 0);
+
+    // Setup router and send request
+    let router = TestRouterBuilder::new(db)
+        .with_payments_cfg(sample_payments_cfg())
+        .build()
+        .await;
+    let request = update_page_request(&ids, event_id);
+    let (parts, bytes) = send(router, request).await;
+
+    // Check the inactive community state reaches the public page control
+    assert_html_response(&parts, &bytes, StatusCode::OK);
+    let body = String::from_utf8(bytes.to_vec()).unwrap();
+    let public_page_control = opening_tag_with(&body, "id=\"event-public-page-link\"");
+    assert!(public_page_control.contains("title=\"Community must be active.\""));
+}
+
+#[tokio::test]
 async fn test_update_page_hides_awards_and_surveys_for_canceled_events() {
     // Setup identifiers and a canceled event
     let ids = DashboardIds::new();
@@ -229,6 +271,7 @@ async fn test_update_page_hides_awards_and_surveys_for_canceled_events() {
     expect_update_page_reads(
         &mut db,
         &ids,
+        sample_community_full(ids.community_id),
         event_full,
         EventCohostsEditor::default(),
         None,
@@ -275,6 +318,7 @@ async fn test_update_page_hides_contributor_awards_for_read_only_users() {
     expect_update_page_reads(
         &mut db,
         &ids,
+        sample_community_full(ids.community_id),
         event_full,
         EventCohostsEditor::default(),
         None,
@@ -328,6 +372,7 @@ async fn test_update_page_renders_paid_ticket_settings_read_only_after_purchases
     expect_update_page_reads(
         &mut db,
         &ids,
+        sample_community_full(ids.community_id),
         event_full,
         EventCohostsEditor::default(),
         None,
@@ -370,6 +415,7 @@ async fn test_update_page_leaves_logo_field_empty_without_own_logo() {
     expect_update_page_reads(
         &mut db,
         &ids,
+        sample_community_full(ids.community_id),
         event_full,
         EventCohostsEditor::default(),
         None,
@@ -414,6 +460,7 @@ async fn test_update_page_prefills_own_dark_images() {
     expect_update_page_reads(
         &mut db,
         &ids,
+        sample_community_full(ids.community_id),
         event_full,
         EventCohostsEditor::default(),
         None,
@@ -463,6 +510,7 @@ async fn test_update_page_shows_enabled_invitation_requests_tab_without_search()
     expect_update_page_reads(
         &mut db,
         &ids,
+        sample_community_full(ids.community_id),
         event_full,
         EventCohostsEditor::default(),
         None,
@@ -509,6 +557,7 @@ async fn test_update_page_shows_enabled_waitlist_tab_without_search() {
     expect_update_page_reads(
         &mut db,
         &ids,
+        sample_community_full(ids.community_id),
         event_full,
         EventCohostsEditor::default(),
         None,
@@ -549,6 +598,7 @@ async fn test_update_page_shows_enrollment_tabs_while_rows_remain() {
     expect_update_page_reads(
         &mut db,
         &ids,
+        sample_community_full(ids.community_id),
         event_full,
         EventCohostsEditor::default(),
         None,
@@ -598,6 +648,7 @@ async fn test_update_page_success() {
     expect_update_page_reads(
         &mut db,
         &ids,
+        sample_community_full(ids.community_id),
         event_full,
         EventCohostsEditor::default(),
         None,
@@ -719,7 +770,14 @@ async fn test_update_page_waits_for_pending_cohosts_before_publishing() {
     let mut db = MockDB::new();
     expect_group_access(&mut db, &ids, GroupPermission::Read);
     expect_group_permission_result(&mut db, &ids, GroupPermission::EventsWrite, true);
-    expect_update_page_reads(&mut db, &ids, event_full, cohosts, None);
+    expect_update_page_reads(
+        &mut db,
+        &ids,
+        sample_community_full(ids.community_id),
+        event_full,
+        cohosts,
+        None,
+    );
     expect_invitation_requests_tab_search(&mut db, &ids, event_id, 0);
     expect_waitlist_tab_search(&mut db, &ids, event_id, 0);
 
@@ -2002,6 +2060,7 @@ fn expect_invitation_requests_tab_search(
 fn expect_update_page_reads(
     db: &mut MockDB,
     ids: &DashboardIds,
+    community: CommunityFull,
     event_full: EventFull,
     cohosts: EventCohostsEditor,
     payment_recipient: Option<GroupPaymentRecipient>,
@@ -2027,6 +2086,10 @@ fn expect_update_page_reads(
         .times(1)
         .withf(move |gid, eid| *gid == group_id && *eid == event_id)
         .returning(move |_, _| Ok(cohosts.clone()));
+    db.expect_get_community_full()
+        .times(1)
+        .withf(move |cid| *cid == community_id)
+        .returning(move |_| Ok(community.clone()));
     expect_event_editor_option_reads(
         db,
         ids,

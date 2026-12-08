@@ -13,6 +13,7 @@ use crate::{
     test_util::{element_html_with, opening_tag_with},
     types::{
         dashboard::group::home::UserGroupsByCommunity,
+        group::GroupMinimal,
         pagination::NavigationLinks,
         tests::{sample_community_summary, sample_group_minimal, sample_site_settings},
     },
@@ -21,41 +22,67 @@ use crate::{
 use super::{Content, Page};
 
 #[test]
+fn test_page_offers_group_public_site_only_when_public() {
+    // Setup the cases: community state, group state, expected warnings and link
+    let community_warning =
+        "This group&#39;s community has been deactivated. Please contact the site administrators.";
+    let group_warning = "This group has been deactivated. Please contact a community admin.";
+    let cases = [
+        ("active community and group", true, true, vec![], true),
+        ("inactive group", true, false, vec![group_warning], false),
+        (
+            "inactive community",
+            false,
+            true,
+            vec![community_warning],
+            false,
+        ),
+        (
+            "inactive community and group",
+            false,
+            false,
+            vec![community_warning, group_warning],
+            false,
+        ),
+    ];
+
+    for (label, community_active, group_active, expected_warnings, expect_link) in cases {
+        // Setup the group dashboard page with the selected group in the given states
+        let page = sample_page(community_active, group_active);
+
+        // Render the page
+        let html = page.render().unwrap();
+
+        // Check the expected warnings render in order and no other one does
+        for warning in [community_warning, group_warning] {
+            assert_eq!(
+                html.contains(warning),
+                expected_warnings.contains(&warning),
+                "{label}: {warning}"
+            );
+        }
+        if expected_warnings.len() == 2 {
+            let community_position = html.find(community_warning).unwrap();
+            let group_position = html.find(group_warning).unwrap();
+            assert!(community_position < group_position, "{label}");
+        }
+
+        // Check the group public site link is offered only for a public group page
+        assert_eq!(html.contains("Group public site"), expect_link, "{label}");
+        assert_eq!(html.contains("href=\"/test/group/"), expect_link, "{label}");
+    }
+}
+
+#[test]
 fn test_page_renders_group_shell_overrides_messages_and_modals() {
     // Setup the group dashboard page with a flash message
-    let community_id = Uuid::from_u128(1);
-    let group_id = Uuid::from_u128(2);
     let page = Page {
-        can_manage_badges: false,
-        can_manage_check_ins: false,
-        can_manage_inbox: false,
-        content: Content::Sponsors(sponsors::ListPage {
-            can_manage_sponsors: false,
-            navigation_links: NavigationLinks::default(),
-            sponsors: vec![],
-            total: 0,
-
-            offset: None,
-        }),
-        groups_by_community: vec![UserGroupsByCommunity {
-            community: sample_community_summary(community_id),
-            groups: vec![sample_group_minimal(group_id)],
-        }],
-        inbox_open_count: 0,
-        is_check_in_fallback: false,
-        is_inbox_fallback: false,
         messages: vec![Message {
             level: Level::Success,
             message: "Sponsor saved.".to_string(),
             metadata: None,
         }],
-        page_id: PageId::GroupDashboard,
-        path: "/dashboard/group".into(),
-        payments_ready: false,
-        selected_community_id: community_id,
-        selected_group_id: group_id,
-        site_settings: sample_site_settings(),
-        user: UserMenuState::default(),
+        ..sample_page(true, true)
     };
 
     // Render the page
@@ -227,4 +254,44 @@ fn parse_tab_module_loader_groups(source: &str) -> BTreeMap<String, BTreeSet<Str
     }
 
     groups
+}
+
+/// Builds a group dashboard page on the read-only sponsors tab, with one
+/// community holding the selected group in the given states.
+fn sample_page(community_active: bool, group_active: bool) -> Page {
+    let community_id = Uuid::from_u128(1);
+    let group_id = Uuid::from_u128(2);
+
+    Page {
+        can_manage_badges: false,
+        can_manage_check_ins: false,
+        can_manage_inbox: false,
+        content: Content::Sponsors(sponsors::ListPage {
+            can_manage_sponsors: false,
+            navigation_links: NavigationLinks::default(),
+            sponsors: vec![],
+            total: 0,
+
+            offset: None,
+        }),
+        groups_by_community: vec![UserGroupsByCommunity {
+            community: sample_community_summary(community_id),
+            community_active,
+            groups: vec![GroupMinimal {
+                active: group_active,
+                ..sample_group_minimal(group_id)
+            }],
+        }],
+        inbox_open_count: 0,
+        is_check_in_fallback: false,
+        is_inbox_fallback: false,
+        messages: vec![],
+        page_id: PageId::GroupDashboard,
+        path: "/dashboard/group".into(),
+        payments_ready: false,
+        selected_community_id: community_id,
+        selected_group_id: group_id,
+        site_settings: sample_site_settings(),
+        user: UserMenuState::default(),
+    }
 }

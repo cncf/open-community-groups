@@ -123,6 +123,21 @@ test.describe("site stats page", () => {
     expect(renderedCharts).toBeGreaterThan(0);
   });
 
+  test("draws a chart canvas and shows its axis tooltip on hover @smoke", async ({ page }) => {
+    // Load the public stats page and find a chart drawn on its canvas.
+    await navigateToPath(page, "/stats");
+    const chart = await findRenderedChart(page);
+    await expect(chart.locator("canvas")).toBeVisible();
+
+    // Hover the plot and verify the axis tooltip shows the hovered values. ECharts contract: its
+    // default HTML tooltip is an unnamed div it appends to the chart container on first show, next
+    // to the text-free div that wraps the canvas, so the child div with digits is the tooltip.
+    const tooltip = chart.locator(":scope > div").filter({ hasText: /\d/ });
+    await expect(tooltip).toHaveCount(0);
+    await chart.hover();
+    await expect(tooltip).toBeVisible();
+  });
+
   test("keeps every statistics card and chart available on mobile @mobile", async ({ page }) => {
     // Load public statistics using the mobile project viewport.
     await navigateToPath(page, "/stats");
