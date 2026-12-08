@@ -56,7 +56,7 @@ jobs:
           list-files: json
           filters: |
             # Everything the boundary suite runs or reads: both binaries, the database, its own
-            # files, and the shared e2e modules and the helper its specs import.
+            # files, and the shared e2e modules and the helpers its specs import.
             boundaries:
               - '.github/actions/**'
               - '.github/workflows/e2e.yml'
@@ -76,6 +76,8 @@ jobs:
               - 'tests/e2e/scripts/boundaries.sh'
               - 'tests/e2e/scripts/parallel.sh'
               - 'tests/e2e/scripts/template-fingerprint.js'
+              - 'tests/e2e/site/event/helpers.js'
+              - 'tests/e2e/workflows/auth/helpers.js'
             # Files only the boundary suite reads: a change limited to them does not start the
             # functional jobs (see the scope step).
             boundaries_only:
@@ -83,6 +85,7 @@ jobs:
               - 'tests/e2e/boundaries/**'
               - 'tests/e2e/config/server-boundaries.yml'
               - 'tests/e2e/playwright.boundaries.config.js'
+              - 'tests/e2e/scripts/boundaries-*.test.js'
               - 'tests/e2e/scripts/boundaries.sh'
             e2e:
               - '.github/actions/**'
@@ -486,9 +489,9 @@ jobs:
             tests/e2e/test-results/
             ${{ runner.temp }}/ocg-e2e-parallel/
 
-  # The boundary suite on a stack of its own: a server with enforced rate limits and the
-  # redirector. Its run is kept out of merge-reports, whose coverage checks describe the default
-  # stack, so its artifact is not named e2e-run-*.
+  # The boundary suite on a stack of its own: a server with enforced rate limits, the redirector
+  # and an SMTP capture server. Its run is kept out of merge-reports, whose coverage checks
+  # describe the default stack, so its artifact is not named e2e-run-*.
   boundaries:
     name: Boundaries
     needs:
@@ -581,7 +584,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: just e2e-tests-boundaries --repeat-each=3 --retries=0
 
-      - name: Upload Playwright report and artifacts, server and redirector logs
+      - name: Upload Playwright report and artifacts, server and service logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

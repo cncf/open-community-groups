@@ -39,6 +39,47 @@ const preflight = async (config) => {
 };
 
 /**
+ * Polls the readiness endpoint until the server answers, tolerating startup delays.
+ * @param {string} baseUrl - Server base URL.
+ * @param {string} [name] - What listens there, for the error message.
+ * @returns {Promise<void>} Resolves once `/health-check` returns 200.
+ */
+export const waitForServerReadiness = (baseUrl, name = "server") =>
+  waitUntilReady(`${name} at ${baseUrl}`, async () => {
+    const response = await fetch(new URL("/health-check", baseUrl));
+
+    if (!response.ok) {
+      throw new Error(`health-check returned ${response.status}`);
+    }
+  });
+
+/**
+ * Repeats a readiness check until it passes, tolerating startup delays.
+ * @param {string} description - What is checked and where, for the error message.
+ * @param {() => Promise<void>} check - Check of one attempt; rejects while not ready.
+ * @returns {Promise<void>} Resolves once the check passes; rejects when it never does.
+ */
+export const waitUntilReady = async (description, check) => {
+  let lastError;
+
+  for (let attempt = 1; attempt <= HEALTH_CHECK_ATTEMPTS; attempt += 1) {
+    try {
+      await check();
+
+      return;
+    } catch (error) {
+      lastError = error;
+    }
+
+    await new Promise((resolve) => {
+      setTimeout(resolve, HEALTH_CHECK_RETRY_DELAY_MS);
+    });
+  }
+
+  throw new Error(`E2E preflight failed: ${description} is not ready`, { cause: lastError });
+};
+
+/**
  * Verifies that one server is ready and renders the marker of the database psql reads.
  * @param {{baseUrl: string, dbName: string}} target - Server base URL and its database name.
  * @returns {Promise<void>} Resolves when both checks pass; throws with diagnostics otherwise.
@@ -91,36 +132,6 @@ const readRenderedMarker = async (baseUrl) => {
   const html = await response.text();
 
   return html.match(MARKER_PATTERN)?.[0] ?? null;
-};
-
-/**
- * Polls the readiness endpoint until the server answers, tolerating startup delays.
- * @param {string} baseUrl - Server base URL.
- * @param {string} [name] - What listens there, for the error message.
- * @returns {Promise<void>} Resolves once `/health-check` returns 200.
- */
-export const waitForServerReadiness = async (baseUrl, name = "server") => {
-  let lastError;
-
-  for (let attempt = 1; attempt <= HEALTH_CHECK_ATTEMPTS; attempt += 1) {
-    try {
-      const response = await fetch(new URL("/health-check", baseUrl));
-
-      if (response.ok) {
-        return;
-      }
-
-      lastError = new Error(`health-check returned ${response.status}`);
-    } catch (error) {
-      lastError = error;
-    }
-
-    await new Promise((resolve) => {
-      setTimeout(resolve, HEALTH_CHECK_RETRY_DELAY_MS);
-    });
-  }
-
-  throw new Error(`E2E preflight failed: ${name} at ${baseUrl} is not ready`, { cause: lastError });
 };
 
 export default preflight;
