@@ -67,31 +67,46 @@ export const fillMarkdownEditor = async (page, editorId, value) => {
   }, value);
 };
 
-/** Uploads an image field file and waits for the stored image URL. */
-export const uploadImageField = async (page, fieldName, filePath) => {
+/**
+ * Selects a file in an image field, applies the crop when the editor opens, and waits for the
+ * answer to the upload.
+ * @param {import("@playwright/test").Page} page - Page with the image field.
+ * @param {string} fieldName - Name of the image field.
+ * @param {string} filePath - Image file to select.
+ * @param {{ status?: number }} [options] - Expected upload status, a stored image (201) unless
+ *   the test expects the server to refuse the upload.
+ * @returns {Promise<import("@playwright/test").Response>} Upload response.
+ */
+export const selectImageFieldFile = async (page, fieldName, filePath, { status = 201 } = {}) => {
   const imageField = page.locator(`image-field[name="${fieldName}"]`);
   const cropper = imageField.locator("image-cropper");
-  if ((await cropper.count()) > 0) {
-    const dialog = cropper.getByRole("dialog");
-    const uploadResponsePromise = waitForImageUpload(page);
-    await imageField.locator('input[type="file"]').setInputFiles(filePath);
-    const preparationResult = await Promise.race([
-      dialog.waitFor({ state: "visible" }).then(() => "crop"),
-      uploadResponsePromise.then(() => "uploaded"),
-    ]);
-    if (preparationResult === "crop") {
-      await cropper.getByRole("button", { name: "Apply crop" }).click();
-      await uploadResponsePromise;
-    }
-  } else {
-    await waitForActionResponse(
-      page,
-      () => imageField.locator('input[type="file"]').setInputFiles(filePath),
-      IMAGE_UPLOAD_RESPONSE,
-    );
+  const fileInput = imageField.locator('input[type="file"]');
+  const uploadResponse = { ...IMAGE_UPLOAD_RESPONSE, status };
+  if ((await cropper.count()) === 0) {
+    return waitForActionResponse(page, () => fileInput.setInputFiles(filePath), uploadResponse);
   }
 
-  await expect(imageField.locator(`input[name="${fieldName}"]`)).toHaveValue(/\/images\//);
+  const dialog = cropper.getByRole("dialog");
+  const uploadResponsePromise = waitForResponseMatching(page, uploadResponse);
+  await fileInput.setInputFiles(filePath);
+  const preparationResult = await Promise.race([
+    dialog.waitFor({ state: "visible" }).then(() => "crop"),
+    uploadResponsePromise.then(() => "uploaded"),
+  ]);
+  if (preparationResult === "crop") {
+    await cropper.getByRole("button", { name: "Apply crop" }).click();
+  }
+
+  return uploadResponsePromise;
+};
+
+/** Uploads an image field file and waits for the stored image URL. */
+export const uploadImageField = async (page, fieldName, filePath) => {
+  await selectImageFieldFile(page, fieldName, filePath);
+
+  await expect(
+    page.locator(`image-field[name="${fieldName}"]`).locator(`input[name="${fieldName}"]`),
+  ).toHaveValue(/\/images\//);
 };
 
 /** Sets an image field value and dispatches its change events. */

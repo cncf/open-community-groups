@@ -129,6 +129,70 @@ assets under its servers.
 base port, the server configuration and extra background services, for runs
 that need a stack shaped differently.
 
+### Boundary Suite
+
+The specs under `boundaries/` need a stack the default suite cannot share: a
+server that enforces rate limits, the redirector, and a server that stops so
+what it writes on shutdown can be read. `just e2e-tests-boundaries` starts
+that stack and runs them. It can run next to any other e2e run:
+
+```sh
+just e2e-tests-boundaries
+just e2e-tests-boundaries rate-limit.spec.js
+just e2e-tests-boundaries --repeat-each=3 --retries=0
+```
+
+The recipe runs `scripts/boundaries.sh`, which builds the redirector and
+hands over to `scripts/parallel.sh` with these differences from a parallel
+run (spec paths are relative to `tests/e2e/boundaries`):
+
+- Names: the run is called `boundaries`, so it uses the databases
+  `ocg_tests_boundaries_e2e` (template, kept between runs like the one of
+  `just e2e-check`) and `ocg_tests_boundaries_1_e2e`, the run folder
+  `$TMPDIR/ocg-e2e-boundaries/`, the lock `$TMPDIR/ocg-e2e-boundaries.lock`,
+  and the Playwright folders `test-results-boundaries/` and
+  `playwright-report-boundaries/`.
+- One worker, always: the specs spend rate limit budgets and read the
+  redirector, which belong to the whole stack, and the fixtures clean up on
+  the assumption that no other test uses the database. The recipe refuses
+  any other `OCG_E2E_PARALLEL_WORKERS`.
+- Server: one, on port `9301` (`OCG_E2E_BASE_PORT`), with
+  `config/server-boundaries.yml`: `config/server.yml` plus enforced rate
+  limits, with two small budgets the specs exhaust. The limiter reads the
+  client address from `X-Forwarded-For`, and `boundaries/fixtures.js` gives
+  every test an address of its own, so a test shares its budgets with no
+  other test or repetition. Specs import `test` and `expect` from that file.
+- Redirector: `boundaries/services.sh` starts it on the next port (`9302`)
+  against the same database, with `http://localhost:9301` as its redirect
+  target, so it serves the hosts under `redirects.localhost`. It reads its
+  mappings once at startup, so they come from the seed:
+  `database/tests/data/e2e-boundaries.sql` is loaded after the usual seed,
+  into this stack only. `OCG_E2E_REDIRECTOR_BINARY` names a prebuilt binary
+  and skips the build, like `OCG_E2E_SERVER_BINARY`. Its log is
+  `services.log` in the run folder.
+- Configuration: `playwright.boundaries.config.js`, which takes everything
+  it does not set from `playwright.config.js` and has one project,
+  `chromium-boundaries`. `just e2e-tests` never collects these specs
+  (`testIgnore` in `playwright.config.js`), and the preflight of this
+  configuration (`boundaries/preflight.js`) waits for the redirector and
+  refuses to run without the stack, so running the configuration by hand
+  fails before any test.
+- Post-stop probe: the activity tracker keeps page views in memory and
+  writes them every five minutes and when the server stops, so no test can
+  wait for them. `boundaries/activity-tracker.spec.js` views an owned event,
+  checks that nothing is stored yet and appends the event, with the counters
+  it expects, to `activity-probes.jsonl` in the run folder. Once the server
+  has stopped, `boundaries/activity-probe.js` compares the stored counters,
+  removes the events that match and fails the run on any mismatch. The run
+  also fails when the server or the redirector had to be killed or exited
+  with an error, since the probe then checked no clean shutdown. A run
+  limited to other specs, or longer than five minutes (the periodic write
+  may then have stored the views), proves nothing about the shutdown: it
+  passes with a note, and fails with `OCG_E2E_ACTIVITY_PROBE_REQUIRED=1`.
+- Reports: the post-run route and DB coverage reports are skipped. The
+  coverage gates describe the default stack, so a route or function only
+  the boundary suite reaches still needs an allowlist entry.
+
 Other useful commands:
 
 ```sh
@@ -177,11 +241,16 @@ runs outside `just`.
 configuration is `config/tern.conf`. The profile points SMTP at port `19025`,
 where nothing listens, so the suite's emails are never delivered: a local
 mail catcher on its usual port would deliver them and change the
-notification rows tests assert.
+notification rows tests assert. `config/server-boundaries.yml` is the same
+profile with enforced rate limits, for the
+[boundary suite](#boundary-suite); a key added to one goes into the other,
+which `scripts/boundaries-config.test.js` checks.
 
 Playwright only collects `*.spec.js` files (`testMatch` in
 `playwright.config.js`); the `*.test.js` files in `scripts/` are
-`node --test` suites (see [Script Tests](#script-tests)). While looking for
+`node --test` suites (see [Script Tests](#script-tests)). The specs under
+`boundaries/` are left to `playwright.boundaries.config.js` (`testIgnore`),
+so each configuration lists a set of its own. While looking for
 specs it skips the generated folders listed in `tests/e2e/.gitignore`
 (`respectGitIgnore`), because another run may be emptying its results folder
 at that moment. A new generated folder goes in that file and in the root
@@ -459,14 +528,15 @@ The scripts that gate CI have `node --test` suites next to them
 (`scripts/*.test.js`): `changed-specs.js`, `check-aria-snapshots.js`,
 `check-locators.js`, `covered-by.js`, `db-coverage.js`, `route-coverage.js`,
 `template-fingerprint.js` and the file walker they share,
-`suite-modules.js`. Each script exports its pure functions and only
-runs its command line when executed directly, so the tests import the
-functions and also run the command line on fixtures (`route-coverage.js`
-and `db-coverage.js` take `--allowlist`, and the former `--manifest`;
-`check-locators.js` takes `--root`, and `check-aria-snapshots.js` `--root`,
-`--allowlist` and `--seed`, for that). Only a few cases read the committed
-files: that every allowlist reference resolves and that the committed
-manifest and allowlists load.
+`suite-modules.js`. `boundaries-config.test.js` has no script: it compares
+the two server profiles in `config/`. Each script exports its pure functions
+and only runs its command line when executed directly, so the tests import
+the functions and also run the command line on fixtures
+(`route-coverage.js` and `db-coverage.js` take `--allowlist`, and the former
+`--manifest`; `check-locators.js` takes `--root`, and
+`check-aria-snapshots.js` `--root`, `--allowlist` and `--seed`, for that).
+Only a few cases read the committed files: that every allowlist reference
+resolves and that the committed manifest and allowlists load.
 
 ```sh
 node --test tests/e2e/scripts/*.test.js
@@ -483,6 +553,9 @@ only use Node built-ins, so they need no `npm ci`.
   and WebKit (see Writing Tests).
 - `webkit-mobile-smoke`: tests tagged both `@mobile` and `@smoke` on WebKit
   with the iPhone 12 descriptor (see Writing Tests).
+- `chromium-boundaries`: the only project of
+  `playwright.boundaries.config.js`, every test of the
+  [boundary suite](#boundary-suite) on desktop Chromium.
 
 Every project spreads `deepUseOverrides` (`playwright.config.js`), which pins
 `colorScheme: "light"`, so the default suite renders light. Dark tests opt in
@@ -639,8 +712,9 @@ Conventions, for public pages and dashboard tabs alike:
 
 ## CI
 
-`.github/workflows/e2e.yml` builds the server once, and every test job runs
-`just e2e-tests-parallel` with that binary on fresh isolated stacks:
+`.github/workflows/e2e.yml` builds the server and the redirector once, and
+every test job but `boundaries` runs `just e2e-tests-parallel` with the
+server binary on fresh isolated stacks:
 
 - `functional`: three shards of `chromium-deep` and `chromium-mobile-deep`
   (`--shard=N/3`), ARIA snapshots included, with six workers each and
@@ -648,22 +722,30 @@ Conventions, for public pages and dashboard tabs alike:
 - `smoke` (Smoke (Firefox and WebKit)): the `firefox-smoke`, `webkit-smoke`
   and `webkit-mobile-smoke` projects with two workers.
 - `repeat-changed-specs`: the repeat rule on pull requests (see below).
-- `merge-reports`: runs whenever a test job ran, failed shards included. It
-  merges the blob reports into one HTML and JSON report (the
+- `boundaries`: `just e2e-tests-boundaries --repeat-each=3 --retries=0` on
+  its own stack, with the redirector binary, which the build job uploads as
+  an artifact of its own. Every run repeats each test three times (the
+  repeat rule), whatever changed. `OCG_E2E_ACTIVITY_PROBE_REQUIRED=1` makes
+  the post-stop probe fail a run that does not prove the write on shutdown.
+  Its HTML report, results, server and redirector logs are uploaded as
+  `e2e-boundaries-run`, and it takes no part in `merge-reports`.
+- `merge-reports`: runs whenever `functional` or `smoke` ran, failed shards
+  included. It merges the blob reports into one HTML and JSON report (the
   `playwright-report-merged` artifact) and adds the totals, run durations,
   failed tests, diagnostics counts, and the route hits, route coverage and DB
   coverage of all runs to the step summary, and uploads the coverage reports
-  as `coverage-reports`. When `functional` and `smoke` both
-  succeeded, it then runs the route and DB function coverage checks with
-  `--blocking` on the merged reports. A failed test job skips the checks:
-  its runs are partial, and the job is already red. The checks first make
-  sure every run archive (`functional-1` to `functional-3` and `smoke`) holds
-  one server log per stack and its `db-coverage.json`, and fail otherwise, so
-  an archive that was not uploaded or a post-run report that failed never
-  passes as a complete merge.
+  as `coverage-reports`. When `functional` and `smoke` both succeeded, it then
+  runs the route and DB function coverage checks with `--blocking` on the
+  merged reports. A failed test job skips the checks: its runs are partial,
+  and the job is already red. The checks first make sure every run archive
+  (`functional-1` to `functional-3` and `smoke`) holds one server log per
+  stack and its `db-coverage.json`, and fail otherwise, so an archive that was
+  not uploaded or a post-run report that failed never passes as a complete
+  merge.
 
-Each test run sets `OCG_E2E_RUN_ARCHIVE`, so `parallel.sh` also keeps the
-run's files in a folder named after the run (`functional-N`, `smoke`): the
+Each `functional` and `smoke` run sets `OCG_E2E_RUN_ARCHIVE`, so
+`parallel.sh` also keeps the run's files in a folder named after the run
+(`functional-N`, `smoke`): the
 blob report (`blob/`), the server logs, `route-hits.json`,
 `db-coverage.json`, the route attribution records, the raw JS coverage
 (`js-coverage/`, with `OCG_E2E_JS_COVERAGE=1`) and `run.json` with the
@@ -695,8 +777,20 @@ node scripts/db-coverage.js --summary --blocking \
   --merge /tmp/coverage-reports/db-coverage.json
 ```
 
+The jobs follow the changed paths. `boundaries` runs for the redirector,
+the server, the database, the suite's own files and the shared modules it
+imports (the root modules, `data-graphs/` and `dashboard/form-helpers.js`).
+The other test jobs run for everything e2e reads, except when every changed
+file is one only the boundary suite reads (`boundaries/`,
+`config/server-boundaries.yml`, `playwright.boundaries.config.js`,
+`scripts/boundaries.sh` and `database/tests/data/e2e-boundaries.sql`). A new
+file of that kind goes into the `boundaries_only` filter of the workflow,
+and a module the suite starts importing from another folder into its
+`boundaries` filter.
+
 On pull requests, CI enforces the repeat rule (see Writing Tests) on
-changed specs. `scripts/changed-specs.js` selects:
+changed specs. The specs under `boundaries/` are left to the `boundaries`
+job. For the others, `scripts/changed-specs.js` selects:
 
 - The changed specs and the specs whose ARIA snapshot files changed.
 - The specs importing a changed spec-local helper (`helpers.js`,
@@ -730,14 +824,19 @@ Take the first rule that matches:
 1. A pure SQL or handler branch (a validation, an error mapping, a
    permission edge) goes to a pgTAP or Rust test, not to e2e. E2E tests
    cover the seams between the browser, the server and the database.
-2. ARIA snapshots and layout checks of a page or tab go to `aria.spec.js`
-   in its folder (rules 4 and 5, see [ARIA Snapshots](#aria-snapshots)).
-3. A flow across two or more roles or surfaces goes to `workflows/`.
-4. One dashboard tab goes to `dashboard/<scope>/<tab>/`. Contracts shared by
+2. A behaviour the default stack cannot show goes to `boundaries/` (see
+   [Boundary Suite](#boundary-suite)): a real rate limit rejection, the
+   redirector, or what the server writes when it stops. A rejection the
+   frontend only has to react to is mocked in the default suite instead
+   (`fulfillRateLimited` in `utils.js`).
+3. ARIA snapshots and layout checks of a page or tab go to `aria.spec.js`
+   in its folder (rules 5 and 6, see [ARIA Snapshots](#aria-snapshots)).
+4. A flow across two or more roles or surfaces goes to `workflows/`.
+5. One dashboard tab goes to `dashboard/<scope>/<tab>/`. Contracts shared by
    every dashboard (permissions, tables, session, context) go to
    `dashboard/common/`; navigation shared by the tabs of one scope goes to
    `dashboard/<scope>/common/`.
-5. One public page goes to `site/<page>/`, and contracts shared by public
+6. One public page goes to `site/<page>/`, and contracts shared by public
    pages go to `site/common/`. A new public page also gets a `PUBLIC_PAGES`
    row in `site/common/public-pages.js`, so the shell checks cover it: the
    layout, landmark counts, image alt text and shell snapshots

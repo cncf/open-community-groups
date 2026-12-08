@@ -3,7 +3,10 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { queryE2eDatabase, sqlString, sqlUuid } from "../database.js";
 import { shortId } from "../utils.js";
 
-/** Argon2 hash stored for temporary users; nothing logs in with it. */
+/** Password temporary users log in with, the one of the seeded users. */
+export const TEMP_PASSWORD = "Password123!";
+
+/** Argon2 hash of `TEMP_PASSWORD`, stored for temporary users. */
 export const TEMP_PASSWORD_HASH =
   "$argon2id$v=19$m=19456,t=2,p=1$q55jlxUx8bffhFM3xN36ZA$te6OiWkZ/q35lpSEAZbd/A3iJyCByxbive9F61sTp7g";
 
@@ -74,11 +77,12 @@ export const setupPasswordResetUser = ({ label }) => {
 };
 
 /**
- * Creates a verified temporary user; release it with `cleanupTemporaryUser`.
+ * Creates a verified temporary user, who logs in with `TEMP_PASSWORD`; release it with
+ * `cleanupTemporaryUser`.
  * @param {{ email?: string, label: string, name?: string }} options - Short label used in the
  *   username, and in the email and name unless `email` or `name` replace them (for long-data
  *   layout coverage). An `email` must be unique, so build it from a unique value.
- * @returns {{ email: string, name: string, userId: string }}
+ * @returns {{ email: string, name: string, userId: string, username: string }}
  */
 export const setupTemporaryUser = ({ email, label, name }) => {
   const userId = randomUUID();
@@ -107,5 +111,5 @@ export const setupTemporaryUser = ({ email, label, name }) => {
     );
   `);
 
-  return { email: userEmail, name: userName, userId };
+  return { email: userEmail, name: userName, userId, username };
 };

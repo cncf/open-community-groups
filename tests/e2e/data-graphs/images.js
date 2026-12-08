@@ -1,8 +1,18 @@
 import { randomUUID } from "node:crypto";
 
-import { queryE2eDatabase, queryE2eDatabaseRows, sqlString } from "../database.js";
+import { queryE2eDatabase, queryE2eDatabaseRows, sqlString, sqlUuid } from "../database.js";
 import { TEST_STORED_IMAGE_FILE_NAME } from "../seed.js";
 import { shortId } from "../utils.js";
+
+/**
+ * Deletes the images a user uploaded, which keep the user from being deleted. Run it before
+ * `cleanupTemporaryUser` for a temporary user that uploaded through the browser.
+ * @param {string} userId - Owned user.
+ * @returns {void}
+ */
+export const cleanupImagesCreatedBy = (userId) => {
+  queryE2eDatabase(`delete from images where created_by = ${sqlUuid(userId)};`);
+};
 
 /**
  * Deletes a stored image. Delete the rows that reference it first.

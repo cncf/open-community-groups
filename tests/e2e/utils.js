@@ -1051,7 +1051,7 @@ export const swipeHorizontally = async (page, fromX, toX, y = 300) => {
 /**
  * Answers a routed request as the server does when it is over a rate limit: a plain-text 429
  * carrying the marker header that lets the frontend show the wait message. The rate limiter is
- * off in e2e, so specs mock the rejection.
+ * off in the default e2e stack, so its specs mock the rejection; the boundary suite gets real ones.
  * @param {import("@playwright/test").Route} route - Intercepted request.
  * @param {{ message?: string }} [options] - Wait message sent as the body.
  * @returns {Promise<void>} Resolves once the response is fulfilled.
@@ -1063,6 +1063,45 @@ export const fulfillRateLimited = (route, { message = RATE_LIMIT_MESSAGE } = {})
     headers: { "cache-control": "no-store", "retry-after": "120", "x-ocg-rate-limited": "true" },
     status: 429,
   });
+
+/**
+ * Installs CSP violation collectors across both document events and Playwright-level console
+ * and requestfailed hooks so violations inside dedicated blob workers are also captured.
+ * @param {import("@playwright/test").Page} page Playwright page.
+ * @returns {Promise<{read: () => Promise<Array<object>>}>} Collector handle.
+ */
+export const installCspViolationCollector = async (page) => {
+  const externalViolations = [];
+  page.on("console", (message) => {
+    if (message.type() === "error" && /content security policy/i.test(message.text())) {
+      externalViolations.push({ source: "console", text: message.text() });
+    }
+  });
+  page.on("requestfailed", (request) => {
+    const errorText = request.failure()?.errorText || "";
+    if (/ERR_BLOCKED_BY_CSP/i.test(errorText)) {
+      externalViolations.push({ errorText, source: "requestfailed", url: request.url() });
+    }
+  });
+  await page.addInitScript(() => {
+    window.__OCG_CSP_VIOLATIONS__ = [];
+    document.addEventListener("securitypolicyviolation", (event) => {
+      window.__OCG_CSP_VIOLATIONS__.push({
+        blockedURI: event.blockedURI,
+        effectiveDirective: event.effectiveDirective,
+        pageUrl: window.location.href,
+        violatedDirective: event.violatedDirective,
+      });
+    });
+  });
+
+  return {
+    read: async () => {
+      const domViolations = await page.evaluate(() => window.__OCG_CSP_VIOLATIONS__ ?? []);
+      return [...domViolations, ...externalViolations];
+    },
+  };
+};
 
 /**
  * Replaces the external basemap styles of both color themes (`styles/bright` and `styles/fiord`)

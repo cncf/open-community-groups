@@ -18,6 +18,9 @@ import { listModules } from "./suite-modules.js";
 // Root modules (`utils.js`, `fixtures.js`, `seed.js`, ...) and other files never expand and are
 // never traversed, since they would select most of the suite.
 //
+// The boundary suite (`boundaries/`) is left out: its specs need a stack of their own, so the
+// CI job that runs them repeats them.
+//
 // Chunks are balanced by the number of tests each spec is estimated to register.
 //
 // Prints two lines in the GitHub Actions output format, so CI can append them to
@@ -30,6 +33,8 @@ import { listModules } from "./suite-modules.js";
 //   CHANGED_PATHS_JSON - JSON array of changed paths relative to the repository root
 //   --max-chunks       - Maximum number of chunks (default: 8)
 
+// Folder of the boundary suite, relative to the e2e folder, with the separator that ends it.
+const BOUNDARIES_PREFIX = "boundaries/";
 const DEFAULT_MAX_CHUNKS = 8;
 const E2E_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // Most specs a changed shared module may select; beyond it the module is not expanded.
@@ -114,7 +119,7 @@ export const estimateTestCount = (source) => {
 
 /**
  * Selects the existing specs that changed, own a changed ARIA snapshot or import a changed
- * spec-local helper or shared module.
+ * spec-local helper or shared module, outside the boundary suite.
  * @param {string[]} changedPaths - Changed paths relative to the repository root.
  * @param {object} [options] - Folders to read and the cap, replaced in tests.
  * @param {string} [options.e2eDir] - Absolute path of the e2e folder.
@@ -128,16 +133,18 @@ export const selectSpecs = (
   changedPaths,
   { e2eDir = E2E_DIR, fanOutCap = FAN_OUT_CAP, repoDir = REPO_DIR } = {},
 ) => {
-  const importers = buildImporters(listModules(e2eDir));
+  const toRelative = (path) => relative(e2eDir, path).split(sep).join("/");
+  const isBoundaryModule = (path) => toRelative(path).startsWith(BOUNDARIES_PREFIX);
+  // Without the modules of the boundary suite, none of its specs is ever an importer
+  const importers = buildImporters(listModules(e2eDir).filter((module) => !isBoundaryModule(module)));
   const changedModules = new Set();
   const skipped = [];
   const specs = new Set();
-  const toRelative = (path) => relative(e2eDir, path).split(sep).join("/");
 
   // Keep the changed specs and snapshot owners, and collect the changed modules that expand
   for (const changedPath of changedPaths) {
     const path = resolve(repoDir, changedPath);
-    if (!path.startsWith(`${e2eDir}${sep}`)) {
+    if (!path.startsWith(`${e2eDir}${sep}`) || isBoundaryModule(path)) {
       continue;
     }
     const snapshotSpec = toRelative(path).match(SPEC_SNAPSHOT_PATTERN)?.[1];
