@@ -59,6 +59,11 @@ const webServer =
 
 export default defineConfig({
   testDir: __dirname,
+  // Only specs are tests; the `*.test.js` files under scripts/ are `node --test` suites.
+  testMatch: ["**/*.spec.js"],
+  // Skip the folders tests/e2e/.gitignore lists while looking for specs: another run may be
+  // writing to and emptying its results folder, and a folder that vanishes mid-walk fails the run.
+  respectGitIgnore: true,
   globalSetup: preflightPath,
   // Each worker owns a stack and every test owns the rows it changes, so the tests of one file can
   // run on different stacks.

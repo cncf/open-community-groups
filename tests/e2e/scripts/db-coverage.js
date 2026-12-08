@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -16,23 +16,28 @@ import { findCoveredByProblem } from "./covered-by.js";
 // databases.
 //
 // Without --blocking the report exits non-zero only when it has no data to report. With
-// --blocking it also exits non-zero on uncalled `plpgsql` and trigger functions without an entry
-// and on allowlist errors: entries naming no public function or an `sql` one, duplicated or with
-// an unresolvable `coveredBy`. It always warns, without failing, on allowlisted functions the run
-// called, except for `intermittent` entries: worker timing decides whether a run calls those.
+// --blocking it also exits non-zero on uncalled `plpgsql` and trigger functions without an entry,
+// on allowlist errors (entries naming no public function or an `sql` one, duplicated or with an
+// unresolvable `coveredBy`) and on stale allowlist entries: allowlisted functions the run called.
+// `intermittent` entries are never stale: worker timing decides whether a run calls those.
+//
+// Functions are identified by name, so the report refuses a database with overloaded public
+// functions.
 //
 // Usage: db-coverage.js [--run-dir DIR] [--db NAME]... [--since TIMESTAMP] [--merge FILE]...
-//                       [--json FILE] [--summary] [--blocking]
+//                       [--allowlist FILE] [--json FILE] [--summary] [--blocking]
 //   --run-dir  - Parallel run folder with stacks.json and run-started-at
 //                (default: $TMPDIR/ocg-e2e-parallel)
 //   --db       - Database to read instead of the run's stacks (repeatable)
 //   --since    - Start of the audit inventory (default: the run's run-started-at, if any)
 //   --merge    - Report written by --json to sum instead of reading databases (repeatable); the
 //                audit inventory starts at the earliest run start
+//   --allowlist - Allowlist of uncalled functions (default: coverage/db-function-allowlist.json)
 //   --json     - File to write the full report to
 //   --summary  - Print counts and allowlist problems only (plus the unexplained functions with
 //                --blocking)
-//   --blocking - Exit non-zero on unexplained uncalled functions and on allowlist errors
+//   --blocking - Exit non-zero on unexplained uncalled functions, on allowlist errors and on stale
+//                allowlist entries
 
 const ALLOWLIST_PATH = fileURLToPath(new URL("../coverage/db-function-allowlist.json", import.meta.url));
 const AUDIT_FUNCTIONS_DIR = "database/migrations/functions";
@@ -50,6 +55,7 @@ const DYNAMIC_AUDIT_ACTIONS = new Map([
 ]);
 const ENTRY_KINDS = new Set(["plpgsql", "trigger"]);
 const REPO_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
+const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const SINCE_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/u;
 
 /**
@@ -84,7 +90,7 @@ const main = async () => {
   }
 
   // Compare the counters with the allowlist and the audit actions in the SQL sources
-  const allowlist = readAllowlist();
+  const allowlist = readAllowlist(options.allowlist);
   const report = {
     auditActions: buildAuditInventory(emittedActions),
     databases,
@@ -97,13 +103,66 @@ const main = async () => {
     writeFileSync(options.json, `${JSON.stringify(report, null, 2)}\n`);
   }
 
-  const { allowlistErrors, unexplained } = report.functions;
-  if (options.blocking && (unexplained.length > 0 || allowlistErrors.length > 0)) {
+  const { allowlistErrors, staleEntries, unexplained } = report.functions;
+  if (options.blocking && (unexplained.length > 0 || allowlistErrors.length > 0 || staleEntries.length > 0)) {
     throw new Error(
       `DB function coverage check failed: ${unexplained.length} uncalled plpgsql and trigger ` +
-        `functions without an allowlist entry, ${allowlistErrors.length} allowlist errors`,
+        `functions without an allowlist entry, ${allowlistErrors.length} allowlist errors, ` +
+        `${staleEntries.length} stale allowlist entries`,
     );
   }
+};
+
+/**
+ * Classifies the merged function counters against the allowlist.
+ * @param {Map<string, {calls: number, kind: string}>} functions - Calls and kind per function.
+ * @param {AllowlistEntry[]} allowlist - Allowlist entries.
+ * @returns {object} Every function with its calls, the unexplained and allowlisted uncalled
+ * functions that need an entry, the uncalled `sql` functions, allowlist errors and stale
+ * allowlist entries.
+ */
+export const buildFunctionReport = (functions, allowlist) => {
+  const allowlisted = new Set(allowlist.map((entry) => entry.function));
+  const uncalled = [...functions].filter(([, { calls }]) => calls === 0);
+  const needsEntry = uncalled.filter(([, { kind }]) => ENTRY_KINDS.has(kind)).map(([name]) => name);
+  const { errors, stale } = checkAllowlist(allowlist, functions);
+
+  return {
+    all: [...functions].map(([name, { calls, kind }]) => ({ calls, function: name, kind })),
+    allowlistErrors: errors,
+    calledCount: functions.size - uncalled.length,
+    staleEntries: stale,
+    uncalledAllowlisted: needsEntry.filter((name) => allowlisted.has(name)),
+    uncalledInformational: uncalled.filter(([, { kind }]) => !ENTRY_KINDS.has(kind)).map(([name]) => name),
+    unexplained: needsEntry.filter((name) => !allowlisted.has(name)),
+  };
+};
+
+/**
+ * Parses the function counters psql printed, one `name|kind|calls` row per function.
+ *
+ * The reports, `--merge` and the allowlist identify a function by its name alone, so two rows
+ * sharing a name (overloads) would silently merge into one counter.
+ * @param {string} output - Unaligned psql output.
+ * @returns {Map<string, {calls: number, kind: string}>} Calls and kind (`plpgsql`, `sql` or
+ * `trigger`) per function.
+ * @throws {Error} When several rows share a function name.
+ */
+export const parseFunctionCalls = (output) => {
+  const functions = new Map();
+
+  for (const [name, kind, calls] of splitRows(output)) {
+    if (functions.has(name)) {
+      throw new Error(
+        `several public functions are named ${name}, but the DB coverage report identifies ` +
+          "functions by name; move the collection, the JSON reports, --merge and " +
+          "db-function-allowlist.json to schema-qualified identity signatures before overloading",
+      );
+    }
+    functions.set(name, { calls: Number(calls), kind });
+  }
+
+  return functions;
 };
 
 /**
@@ -125,41 +184,17 @@ const buildAuditInventory = (emittedActions) => {
 };
 
 /**
- * Classifies the merged function counters against the allowlist.
- * @param {Map<string, {calls: number, kind: string}>} functions - Calls and kind per function.
- * @param {AllowlistEntry[]} allowlist - Allowlist entries.
- * @returns {object} Every function with its calls, the unexplained and allowlisted uncalled
- * functions that need an entry, the uncalled `sql` functions, allowlist errors and warnings.
- */
-const buildFunctionReport = (functions, allowlist) => {
-  const allowlisted = new Set(allowlist.map((entry) => entry.function));
-  const uncalled = [...functions].filter(([, { calls }]) => calls === 0);
-  const needsEntry = uncalled.filter(([, { kind }]) => ENTRY_KINDS.has(kind)).map(([name]) => name);
-  const { errors, warnings } = checkAllowlist(allowlist, functions);
-
-  return {
-    all: [...functions].map(([name, { calls, kind }]) => ({ calls, function: name, kind })),
-    allowlistErrors: errors,
-    allowlistWarnings: warnings,
-    calledCount: functions.size - uncalled.length,
-    uncalledAllowlisted: needsEntry.filter((name) => allowlisted.has(name)),
-    uncalledInformational: uncalled.filter(([, { kind }]) => !ENTRY_KINDS.has(kind)).map(([name]) => name),
-    unexplained: needsEntry.filter((name) => !allowlisted.has(name)),
-  };
-};
-
-/**
  * Checks the allowlist entries against the function counters.
  * @param {AllowlistEntry[]} allowlist - Allowlist entries.
  * @param {Map<string, {calls: number, kind: string}>} functions - Calls and kind per function.
- * @returns {{errors: string[], warnings: string[]}} Entries that are duplicated, name no
- * function needing one or an unresolvable covering test (errors), and entries of functions this
- * run called that are not intermittent (warnings).
+ * @returns {{errors: string[], stale: string[]}} Entries that are duplicated, name no function
+ * needing one or an unresolvable covering test (errors), and entries of functions this run
+ * called that are not intermittent (stale).
  */
 const checkAllowlist = (allowlist, functions) => {
   const errors = [];
   const seen = new Set();
-  const warnings = [];
+  const stale = [];
 
   for (const entry of allowlist) {
     const name = entry.function;
@@ -176,7 +211,7 @@ const checkAllowlist = (allowlist, functions) => {
     } else if (!ENTRY_KINDS.has(counters.kind)) {
       errors.push(`${name}: ${counters.kind} functions need no entry`);
     } else if (counters.calls > 0 && !entry.intermittent) {
-      warnings.push(`${name}: called ${counters.calls} times in this run; remove the entry`);
+      stale.push(`${name}: called ${counters.calls} times in this run; remove the entry`);
     }
 
     // The covering test must exist
@@ -186,7 +221,7 @@ const checkAllowlist = (allowlist, functions) => {
     }
   }
 
-  return { errors, warnings };
+  return { errors, stale };
 };
 
 /**
@@ -371,7 +406,7 @@ const printReport = (report, summary = false, blocking = false) => {
   );
   list("Uncalled sql functions (informational, may be inlined)", functions.uncalledInformational);
   list("Allowlist errors", functions.allowlistErrors, true);
-  list("Allowlist warnings", functions.allowlistWarnings, true);
+  list("Stale allowlist entries", functions.staleEntries, true);
 
   console.log(`==> Audit actions written since ${since ?? "the seed (all rows)"}`);
   console.log(
@@ -398,11 +433,12 @@ const readActionArgument = (args) => {
 };
 
 /**
- * Reads the allowlist of uncalled functions and checks its shape.
+ * Reads an allowlist of uncalled functions and checks its shape.
+ * @param {string} path - Allowlist file.
  * @returns {AllowlistEntry[]} Allowlist entries.
  */
-const readAllowlist = () => {
-  const entries = JSON.parse(readFileSync(ALLOWLIST_PATH, "utf8"));
+const readAllowlist = (path) => {
+  const entries = JSON.parse(readFileSync(path, "utf8"));
   const fields = ["coveredBy", "function", "reason"];
   const invalid = Array.isArray(entries)
     ? entries.find(
@@ -414,7 +450,7 @@ const readAllowlist = () => {
 
   if (invalid !== undefined) {
     throw new Error(
-      `${relative(REPO_ROOT, ALLOWLIST_PATH)} must be an array of { function, reason, coveredBy } ` +
+      `${relative(REPO_ROOT, path)} must be an array of { function, reason, coveredBy } ` +
         `objects with an optional boolean intermittent (got ${JSON.stringify(invalid)})`,
     );
   }
@@ -471,6 +507,7 @@ const readDatabases = async (options) => {
  * @param {string} database - Stack database.
  * @returns {Map<string, {calls: number, kind: string}>} Calls and kind (`plpgsql`, `sql` or
  * `trigger`) per function.
+ * @throws {Error} When the database has overloaded public functions.
  */
 const readFunctionCalls = (query, database) => {
   const output = query(
@@ -495,7 +532,7 @@ const readFunctionCalls = (query, database) => {
     database,
   );
 
-  return new Map(splitRows(output).map(([name, kind, calls]) => [name, { calls: Number(calls), kind }]));
+  return parseFunctionCalls(output);
 };
 
 /**
@@ -538,12 +575,13 @@ const readMergedReports = (options) => {
 
 /**
  * Parses the command-line options.
- * @returns {{blocking?: boolean, db?: string[], json?: string, merge?: string[], "run-dir": string,
- * since?: string, summary?: boolean}} Options.
+ * @returns {{allowlist: string, blocking?: boolean, db?: string[], json?: string, merge?: string[],
+ * "run-dir": string, since?: string, summary?: boolean}} Options.
  */
 const readOptions = () =>
   parseArgs({
     options: {
+      allowlist: { default: ALLOWLIST_PATH, type: "string" },
       blocking: { type: "boolean" },
       db: { multiple: true, type: "string" },
       json: { type: "string" },
@@ -691,9 +729,12 @@ const waitForBackendsToExit = async (query, database) => {
   }
 };
 
-try {
-  await main();
-} catch (error) {
-  console.error(`error: ${error.message}`);
-  process.exitCode = 1;
+// Node resolves symlinks in the module URL, so the invoked path is resolved the same way.
+if (process.argv[1] && realpathSync(process.argv[1]) === SCRIPT_PATH) {
+  try {
+    await main();
+  } catch (error) {
+    console.error(`error: ${error.message}`);
+    process.exitCode = 1;
+  }
 }

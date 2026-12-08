@@ -73,7 +73,8 @@ jobs:
         with:
           node-version: "22"
 
-      # Changed specs, and the specs importing changed spec-local helpers, split into chunks.
+      # Changed specs, and the specs importing changed spec-local helpers, data graphs or
+      # public-pages.js, split into chunks. The script only uses Node built-ins (no npm ci).
       - name: Select changed specs to repeat
         if: github.event_name == 'pull_request'
         id: repeat
@@ -427,8 +428,9 @@ jobs:
   # failed. The step summary gets the run summary and the route hits, route coverage and DB
   # coverage of all runs, which are also uploaded as coverage-reports. With the js_coverage input,
   # the JS coverage of the functional shards and the unit tests joins them (js-coverage/). When every
-  # test job succeeded, the route and DB function coverage checks then fail on uncovered routes and
-  # uncalled functions without an allowlist entry; JS coverage is only listed.
+  # test job succeeded and archived its run, the route and DB function coverage checks then fail on
+  # uncovered routes and uncalled functions without an allowlist entry, and on stale allowlist
+  # entries; JS coverage is only listed.
   merge-reports:
     name: Merge reports
     needs:
@@ -492,6 +494,32 @@ jobs:
         if: ${{ !cancelled() && needs.functional.result == 'success' && needs.smoke.result == 'success' }}
         working-directory: tests/e2e
         run: |
+          # A run that passed can still lack its archive or its reports (a failed upload or post-run
+          # report), and the merged reports would then be checked as if they were complete. Keep the
+          # run names in sync with the functional shard matrix and the smoke job.
+          incomplete=0
+          for run in functional-1 functional-2 functional-3 smoke; do
+            stacks=$(jq 'if type == "array" then length else 0 end' "runs/$run/stacks.json" 2>/dev/null || true)
+            if [ "${stacks:-0}" -eq 0 ]; then
+              echo "::error::Run archive $run is missing or lists no stacks in stacks.json"
+              incomplete=1
+              continue
+            fi
+            for i in $(seq 1 "$stacks"); do
+              if [ ! -s "runs/$run/server-$i.log" ]; then
+                echo "::error::Run archive $run has no server-$i.log (route hits)"
+                incomplete=1
+              fi
+            done
+            if [ ! -s "runs/$run/db-coverage.json" ]; then
+              echo "::error::Run archive $run has no db-coverage.json (DB function calls)"
+              incomplete=1
+            fi
+          done
+          if [ "$incomplete" -ne 0 ]; then
+            echo "::error::The merged coverage reports are incomplete, so the coverage checks cannot run"
+            exit 1
+          fi
           status=0
           node scripts/route-coverage.js --route-hits coverage-reports/route-hits.json --summary --blocking || status=1
           node scripts/db-coverage.js --merge coverage-reports/db-coverage.json --summary --blocking || status=1

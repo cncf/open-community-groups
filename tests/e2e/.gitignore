@@ -1,0 +1,10 @@
+# Generated folders. Playwright reads this file (respectGitIgnore in
+# playwright.config.js) to skip them while looking for specs, since another run
+# may be emptying its results folder at that moment. Keep it in sync with the
+# root .gitignore, the only one Prettier reads.
+/blob-report
+/coverage-reports
+/merged-report
+/playwright-report*
+/runs
+/test-results*

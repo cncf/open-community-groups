@@ -22,8 +22,8 @@
 #     OCG_E2E_DB_USER             - E2E database user (default: OCG_DB_USER)
 #     OCG_E2E_BASE_URL            - E2E server base URL (default: http://127.0.0.1:9001)
 #
-#   E2E parallel runs (`just e2e-tests-parallel`):
-#     OCG_E2E_PARALLEL_WORKERS    - Number of workers, each with its own database and server (default: 4)
+#   E2E isolated runs (`just e2e-tests-parallel` and `just e2e-check`; tests/e2e/scripts/parallel.sh lists every option):
+#     OCG_E2E_PARALLEL_WORKERS    - Number of workers, each with its own database and server (default: 4, or 1 for e2e-check)
 #     OCG_E2E_SERVER_BINARY       - Prebuilt server binary to run instead of building one (default: unset)
 #
 # Please don't forget to set up the tern config files (tern.conf, tern-tests.conf, and
@@ -374,6 +374,7 @@ frontend-fmt-and-lint: prettier-version-check
 frontend-unit-tests:
     npm --prefix tests/unit test
     node --test tests/theme-lint/theme-lint.test.mjs
+    node --test tests/e2e/scripts/*.test.js
 
 # E2E
 
@@ -447,6 +448,11 @@ e2e-rust-coverage *args: e2e-db-guard
         echo "error: e2e exit status $e2e_status, cargo test exit status $unit_status; the coverage of failed runs is partial" >&2
         exit 1
     fi
+
+# Run specs on an isolated stack of their own that keeps its migrated template database between runs, next to any other e2e run (paths relative to tests/e2e, extra arguments are forwarded to Playwright).
+[positional-arguments]
+e2e-check spec *args: e2e-db-guard
+    PATH="{{ pg_bin }}:$PATH" OCG_E2E_BASE_PORT=9201 OCG_E2E_PARALLEL_WORKERS="${OCG_E2E_PARALLEL_WORKERS:-1}" OCG_E2E_POST_RUN_REPORTS=0 OCG_E2E_REUSE_TEMPLATE=1 OCG_E2E_RUN_NAME=check "{{ source_dir }}/tests/e2e/scripts/parallel.sh" "$@"
 
 # Run the e2e server using cargo run (builds if needed).
 e2e-server:
