@@ -69,6 +69,10 @@ email:
     username: ""
     # Password
     password: ""
+    # CA certificate bundle in PEM format trusted for the SMTP server certificate,
+    # in addition to the public roots (for a server whose certificate is signed
+    # by a private CA)
+    caCert: ""
 
 # External payments for groups in countries without Stripe Connect.
 # Set enabled to true and provide a non-empty list of ISO 3166-1 alpha-2

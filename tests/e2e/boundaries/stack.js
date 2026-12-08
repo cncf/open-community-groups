@@ -22,3 +22,9 @@ export const REDIRECT_HOST_SUFFIX = REDIRECT_BASE_URL
 export const REDIRECTOR_URL = process.env.OCG_E2E_REDIRECTOR_ADDR
   ? `http://${process.env.OCG_E2E_REDIRECTOR_ADDR}`
   : "";
+
+/** Address (`host:port`) of the SMTP capture server the server delivers its emails to. */
+export const SMTP_ADDR = process.env.OCG_E2E_SMTP_ADDR ?? "";
+
+/** Messages boundaries/smtp-capture.js accepted, which boundaries/mailbox.js reads. */
+export const SMTP_MESSAGES_FILE = join(RUN_DIR, "smtp-messages.jsonl");

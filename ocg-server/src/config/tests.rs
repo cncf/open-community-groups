@@ -1163,8 +1163,8 @@ fn test_security_config_rejects_invalid_settings() {
 }
 
 #[test]
-fn test_smtp_config_defaults_deadlines() {
-    // Setup an SMTP section that omits both deadlines
+fn test_smtp_config_defaults_optional_settings() {
+    // Setup an SMTP section that omits the CA bundle and both deadlines
     let cfg: SmtpConfig = serde_json::from_value(serde_json::json!({
         "host": "smtp.example.test",
         "password": "smtp-sensitive-value",
@@ -1173,7 +1173,8 @@ fn test_smtp_config_defaults_deadlines() {
     }))
     .unwrap();
 
-    // Check the documented defaults apply
+    // Check no CA is added and the documented deadlines apply
+    assert_eq!(cfg.ca_cert, None);
     assert_eq!(cfg.connect_timeout(), Duration::from_secs(10));
     assert_eq!(cfg.send_timeout(), Duration::from_secs(30));
 }
@@ -1303,6 +1304,7 @@ fn sample_config() -> Config {
                 port: 587,
                 username: "smtp-user".to_string(),
 
+                ca_cert: None,
                 connect_timeout_secs: DEFAULT_CONNECT_TIMEOUT_SECS,
                 send_timeout_secs: DEFAULT_REQUEST_TIMEOUT_SECS,
             },

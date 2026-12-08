@@ -85,6 +85,7 @@ webpki-roots = { workspace = true }
 
 [dev-dependencies]
 mockall = { workspace = true }
+openssl = { workspace = true }
 
 [build-dependencies]
 anyhow = { workspace = true }

@@ -1,8 +1,26 @@
-use std::{sync::Arc, time::Duration};
+use std::{
+    io::{BufRead, BufReader, ErrorKind, Read, Write},
+    net::{SocketAddr, TcpListener},
+    sync::Arc,
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
 
 use anyhow::anyhow;
 use chrono::{DateTime, Utc};
 use mockall::Sequence;
+use openssl::{
+    asn1::Asn1Time,
+    bn::BigNum,
+    hash::MessageDigest,
+    pkey::{PKey, Private},
+    rsa::Rsa,
+    ssl::{SslAcceptor, SslMethod},
+    x509::{
+        X509, X509NameBuilder,
+        extension::{BasicConstraints, KeyUsage, SubjectAlternativeName},
+    },
+};
 use serde::de::DeserializeOwned;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
@@ -25,6 +43,9 @@ use super::{
 
 /// Deployment base URL used by notification rendering tests.
 const TEST_BASE_URL: &str = "https://example.test";
+
+/// Time the test SMTP server waits for its client to connect or to send a line.
+const TEST_SMTP_SERVER_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[tokio::test]
 async fn test_notifications_manager_enqueue() {
@@ -1842,35 +1863,207 @@ async fn test_lettre_email_sender_classifies_stalled_delivery_as_unknown() {
 }
 
 #[test]
+fn test_lettre_email_sender_rejects_invalid_ca_cert() {
+    // Setup bundles that are not made of usable certificates alone
+    let malformed = "-----BEGIN CERTIFICATE-----\nnot base64!\n-----END CERTIFICATE-----\n";
+    let malformed_after_valid = format!(
+        "{}{malformed}",
+        certificate_pem(&sample_certificate_authority())
+    );
+    let not_a_certificate = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+    let private_key = "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n";
+    // (case, ca_cert, expected error)
+    let cases = [
+        (
+            "block of another kind",
+            private_key,
+            "email.smtp.ca_cert does not contain a certificate",
+        ),
+        (
+            "block that is not a certificate",
+            not_a_certificate,
+            "error adding email.smtp.ca_cert to the SMTP trust store",
+        ),
+        (
+            "empty bundle",
+            "",
+            "email.smtp.ca_cert does not contain a certificate",
+        ),
+        (
+            "malformed block",
+            malformed,
+            "email.smtp.ca_cert is not valid PEM",
+        ),
+        (
+            "malformed block after a certificate",
+            malformed_after_valid.as_str(),
+            "email.smtp.ca_cert is not valid PEM",
+        ),
+        (
+            "text without PEM markers",
+            "not a certificate",
+            "email.smtp.ca_cert does not contain a certificate",
+        ),
+    ];
+
+    for (case, ca_cert, expected) in cases {
+        // Setup email config with the invalid bundle
+        let mut cfg = sample_email_config(None);
+        cfg.smtp.ca_cert = Some(ca_cert.to_string());
+
+        // Check the sender refuses to start with it
+        let error = LettreEmailSender::new(&cfg).err().expect(case);
+        assert_eq!(error.to_string(), expected, "{case}");
+    }
+}
+
+#[tokio::test]
+async fn test_lettre_email_sender_refuses_server_without_starttls() {
+    // Setup an SMTP server that offers authentication in plaintext and no STARTTLS
+    let ca = sample_certificate_authority();
+    let (address, server) = spawn_smtp_server(&sample_server_certificate(&ca), false);
+    let mut cfg = sample_email_config(None);
+    cfg.smtp.ca_cert = Some(certificate_pem(&ca));
+    cfg.smtp.host = "localhost".to_string();
+    cfg.smtp.port = address.port();
+    let sender = LettreEmailSender::new(&cfg).unwrap();
+
+    // Send a message and collect the commands the server got in plaintext
+    let result = sender.send(sample_message()).await;
+    let commands = server.join().unwrap();
+
+    // Check the delivery fails before credentials or the message are sent
+    result.expect_err("delivery without STARTTLS to fail");
+    assert!(
+        commands.iter().all(|command| command == "EHLO" || command == "QUIT"),
+        "{commands:?}"
+    );
+}
+
+#[test]
 fn test_lettre_email_sender_uses_starttls_for_submission_port() {
-    // Setup email config
-    let cfg = sample_email_config(None);
+    for ca_cert in sample_ca_cert_options() {
+        // Setup email config
+        let mut cfg = sample_email_config(None);
+        cfg.smtp.ca_cert = ca_cert;
 
-    // Build transport configuration
-    let builder = LettreEmailSender::transport_builder(&cfg).unwrap();
-    let debug = format!("{builder:?}");
+        // Build transport configuration
+        let builder = LettreEmailSender::transport_builder(&cfg).unwrap();
+        let debug = format!("{builder:?}");
 
-    // Check configured port and TLS mode
-    assert!(debug.contains("port: 587"), "{debug}");
-    assert!(debug.contains("tls: Required"), "{debug}");
+        // Check configured port and TLS mode
+        assert!(debug.contains("port: 587"), "{debug}");
+        assert!(debug.contains("tls: Required"), "{debug}");
+    }
 }
 
 #[test]
 fn test_lettre_email_sender_uses_wrapper_tls_for_submissions_port() {
-    // Setup email config
-    let mut cfg = sample_email_config(None);
-    cfg.smtp.port = 465;
+    for ca_cert in sample_ca_cert_options() {
+        // Setup email config
+        let mut cfg = sample_email_config(None);
+        cfg.smtp.ca_cert = ca_cert;
+        cfg.smtp.port = 465;
 
-    // Build transport configuration
-    let builder = LettreEmailSender::transport_builder(&cfg).unwrap();
-    let debug = format!("{builder:?}");
+        // Build transport configuration
+        let builder = LettreEmailSender::transport_builder(&cfg).unwrap();
+        let debug = format!("{builder:?}");
 
-    // Check configured port and TLS mode
-    assert!(debug.contains("port: 465"), "{debug}");
-    assert!(debug.contains("tls: Wrapper"), "{debug}");
+        // Check configured port and TLS mode
+        assert!(debug.contains("port: 465"), "{debug}");
+        assert!(debug.contains("tls: Wrapper"), "{debug}");
+    }
+}
+
+#[tokio::test]
+async fn test_lettre_email_sender_verifies_server_certificate_before_authenticating() {
+    // Setup two CAs, each with a localhost certificate, and a bundle that trusts both
+    let configured_ca = sample_certificate_authority();
+    let other_ca = sample_certificate_authority();
+    let trusted_server = sample_server_certificate(&configured_ca);
+    let untrusted_server = sample_server_certificate(&other_ca);
+    let ca_cert = certificate_pem(&configured_ca);
+    let ca_bundle = format!("{}{ca_cert}", certificate_pem(&other_ca));
+
+    // (case, configured CA bundle, server chains to the configured CA, hostname, delivery succeeds)
+    let cases = [
+        (
+            "trusted chain and hostname",
+            Some(&ca_cert),
+            true,
+            "localhost",
+            true,
+        ),
+        (
+            "trusted chain, CA first in the bundle",
+            Some(&ca_bundle),
+            false,
+            "localhost",
+            true,
+        ),
+        (
+            "trusted chain, CA last in the bundle",
+            Some(&ca_bundle),
+            true,
+            "localhost",
+            true,
+        ),
+        (
+            "hostname mismatch",
+            Some(&ca_cert),
+            true,
+            "127.0.0.1",
+            false,
+        ),
+        ("no configured CA", None, true, "localhost", false),
+        ("untrusted chain", Some(&ca_cert), false, "localhost", false),
+    ];
+
+    for (case, ca_cert, trusted_chain, hostname, succeeds) in cases {
+        // Setup the SMTP server and a sender for the trust configuration
+        let server_certificate = if trusted_chain {
+            &trusted_server
+        } else {
+            &untrusted_server
+        };
+        let (address, server) = spawn_smtp_server(server_certificate, true);
+        let mut cfg = sample_email_config(None);
+        cfg.smtp.ca_cert = ca_cert.cloned();
+        cfg.smtp.host = hostname.to_string();
+        cfg.smtp.port = address.port();
+        let sender = LettreEmailSender::new(&cfg).unwrap();
+
+        // Send the message and collect the commands the server got after the TLS upgrade
+        let result = sender.send(sample_message()).await;
+        let commands = server.join().unwrap();
+
+        // Check a server that fails verification gets neither credentials nor the message
+        if succeeds {
+            result.expect(case);
+            assert_eq!(commands, ["EHLO", "AUTH", "MAIL", "RCPT", "DATA"], "{case}");
+        } else {
+            let err = result.expect_err(case);
+            assert!(
+                matches!(&err, EmailDeliveryError::Retryable(_)),
+                "{case}: {err}"
+            );
+            assert!(commands.is_empty(), "{case}: {commands:?}");
+        }
+    }
 }
 
 // Helpers.
+
+/// Test certificate paired with its private key.
+struct TestCertificate {
+    certificate: X509,
+    key: PKey<Private>,
+}
+
+/// Returns the PEM encoding of the given test certificate.
+fn certificate_pem(certificate: &TestCertificate) -> String {
+    String::from_utf8(certificate.certificate.to_pem().unwrap()).unwrap()
+}
 
 /// Remove the given keys from a JSON object fixture.
 fn remove_keys(value: &mut serde_json::Value, keys: &[&str]) {
@@ -1891,6 +2084,70 @@ fn render(kind: NotificationKind, template_data: serde_json::Value) -> (String, 
     };
     DeliveryWorker::prepare_content(&notification, TEST_BASE_URL)
         .expect("notification content to render")
+}
+
+/// SMTP trust configurations: the public roots alone, and with a configured CA.
+fn sample_ca_cert_options() -> [Option<String>; 2] {
+    [None, Some(certificate_pem(&sample_certificate_authority()))]
+}
+
+/// Generates a test certificate: a certificate authority signed with its own
+/// key, or a certificate for `localhost` signed by the given authority.
+fn sample_certificate(authority: Option<&TestCertificate>) -> TestCertificate {
+    // Setup the certificate identity and validity
+    let (common_name, serial) = if authority.is_some() {
+        ("localhost", 2)
+    } else {
+        ("ocg-test-ca", 1)
+    };
+    let key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
+    let mut name = X509NameBuilder::new().unwrap();
+    name.append_entry_by_text("CN", common_name).unwrap();
+    let name = name.build();
+    let not_after = Asn1Time::days_from_now(1).unwrap();
+    let not_before = Asn1Time::days_from_now(0).unwrap();
+    let serial = BigNum::from_u32(serial).unwrap().to_asn1_integer().unwrap();
+
+    // Start a certificate issued by the authority, or by its own subject
+    let issuer = authority.map_or(&*name, |authority| authority.certificate.subject_name());
+    let mut builder = X509::builder().unwrap();
+    builder.set_version(2).unwrap();
+    builder.set_serial_number(&serial).unwrap();
+    builder.set_subject_name(&name).unwrap();
+    builder.set_issuer_name(issuer).unwrap();
+    builder.set_pubkey(&key).unwrap();
+    builder.set_not_after(&not_after).unwrap();
+    builder.set_not_before(&not_before).unwrap();
+
+    // Name the host a server certificate is for, or mark the certificate as an authority
+    if let Some(authority) = authority {
+        let subject_alternative_name = SubjectAlternativeName::new()
+            .dns("localhost")
+            .build(&builder.x509v3_context(Some(&authority.certificate), None))
+            .unwrap();
+        builder.append_extension(subject_alternative_name).unwrap();
+    } else {
+        builder
+            .append_extension(BasicConstraints::new().critical().ca().build().unwrap())
+            .unwrap();
+        builder
+            .append_extension(KeyUsage::new().critical().key_cert_sign().build().unwrap())
+            .unwrap();
+    }
+
+    // Sign it with the key of the authority, or with its own
+    let signing_key = authority.map_or(&key, |authority| &authority.key);
+    builder.sign(signing_key, MessageDigest::sha256()).unwrap();
+
+    TestCertificate {
+        certificate: builder.build(),
+        key,
+    }
+}
+
+/// Generates a self-signed certificate authority for SMTP delivery tests.
+fn sample_certificate_authority() -> TestCertificate {
+    sample_certificate(None)
 }
 
 /// Sample template payload for CFS submission update notifications.
@@ -1938,6 +2195,7 @@ fn sample_email_config(rcpts_whitelist: Option<Vec<String>>) -> EmailConfig {
             port: 587,
             username: "user".to_string(),
 
+            ca_cert: None,
             connect_timeout_secs: 10,
             send_timeout_secs: 30,
         },
@@ -2332,6 +2590,16 @@ fn sample_inbox_reply_received_template_data() -> serde_json::Value {
     })
 }
 
+/// Create a minimal message for delivery tests against an SMTP server.
+fn sample_message() -> lettre::Message {
+    lettre::Message::builder()
+        .from("no-reply@example.test".parse().unwrap())
+        .to("user@example.test".parse().unwrap())
+        .subject("Delivery")
+        .body("Hello".to_string())
+        .unwrap()
+}
+
 /// Create a claimed email verification notification ready for delivery.
 fn sample_pending_notification() -> Notification {
     Notification {
@@ -2342,6 +2610,120 @@ fn sample_pending_notification() -> Notification {
         notification_id: Uuid::new_v4(),
         template_data: Some(sample_email_verification_template_data()),
     }
+}
+
+/// Generates a certificate for `localhost` signed by the given CA.
+fn sample_server_certificate(ca: &TestCertificate) -> TestCertificate {
+    sample_certificate(Some(ca))
+}
+
+/// Serves one SMTP session on a connection, plaintext or encrypted, until its
+/// message is complete or the client leaves.
+///
+/// Returns the commands the client sent. The session offers authentication
+/// and accepts whatever the client sends.
+fn serve_smtp_session(stream: impl Read + Write) -> Vec<String> {
+    let mut commands = Vec::new();
+    let mut line = String::new();
+    let mut stream = BufReader::new(stream);
+
+    loop {
+        // Answer the next command, until the client closes the connection
+        line.clear();
+        if stream.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
+        let command = line.split([' ', '\r']).next().unwrap_or_default().to_string();
+        let reply: &[u8] = match command.as_str() {
+            "AUTH" => b"235 authenticated\r\n",
+            "DATA" => b"354 go ahead\r\n",
+            "EHLO" => b"250-localhost\r\n250 AUTH PLAIN\r\n",
+            "QUIT" => b"221 bye\r\n",
+            _ => b"250 ok\r\n",
+        };
+        stream.get_mut().write_all(reply).unwrap();
+        commands.push(command);
+
+        // Read the message up to its terminating line and acknowledge it
+        if commands.last().is_some_and(|command| command == "DATA") {
+            while line != ".\r\n" {
+                line.clear();
+                let read = stream.read_line(&mut line).unwrap();
+                assert_ne!(read, 0, "client closed the connection during DATA");
+            }
+            stream.get_mut().write_all(b"250 queued\r\n").unwrap();
+            break;
+        }
+    }
+
+    commands
+}
+
+/// Spawns an SMTP server that serves one client, after a STARTTLS upgrade with
+/// the given certificate or, without `offers_starttls`, in plaintext.
+///
+/// Returns its address and a handle to the commands the client sent in the
+/// session: after the upgrade, which leaves none when it fails, or in
+/// plaintext. The server panics if the client sends anything but `EHLO` and
+/// `STARTTLS` before an upgrade, never connects, or stops answering.
+fn spawn_smtp_server(
+    server: &TestCertificate,
+    offers_starttls: bool,
+) -> (SocketAddr, JoinHandle<Vec<String>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (certificate, key) = (server.certificate.clone(), server.key.clone());
+
+    let handle = thread::spawn(move || {
+        // Setup the acceptor with the server certificate and key
+        let mut acceptor = SslAcceptor::mozilla_intermediate_v5(SslMethod::tls()).unwrap();
+        acceptor.set_certificate(&certificate).unwrap();
+        acceptor.set_private_key(&key).unwrap();
+        let acceptor = acceptor.build();
+
+        // Wait for the client, and bound every read, so a failed delivery cannot hang the test
+        listener.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + TEST_SMTP_SERVER_TIMEOUT;
+        let mut stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(err) if err.kind() == ErrorKind::WouldBlock && Instant::now() < deadline => {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(err) => panic!("no SMTP client connected: {err}"),
+            }
+        };
+        stream.set_nonblocking(false).unwrap();
+        stream.set_read_timeout(Some(TEST_SMTP_SERVER_TIMEOUT)).unwrap();
+        stream.write_all(b"220 localhost ESMTP\r\n").unwrap();
+
+        // Serve in plaintext a client that must not accept it
+        if !offers_starttls {
+            return serve_smtp_session(stream);
+        }
+
+        // Offer nothing but STARTTLS in plaintext
+        let mut plaintext = BufReader::new(stream);
+        let mut line = String::new();
+        plaintext.read_line(&mut line).unwrap();
+        assert!(line.starts_with("EHLO "), "{line}");
+        plaintext
+            .get_mut()
+            .write_all(b"250-localhost\r\n250 STARTTLS\r\n")
+            .unwrap();
+        line.clear();
+        plaintext.read_line(&mut line).unwrap();
+        assert_eq!(line, "STARTTLS\r\n");
+        plaintext.get_mut().write_all(b"220 ready\r\n").unwrap();
+
+        // Upgrade the connection; a client that rejects the certificate ends it here
+        match acceptor.accept(plaintext.into_inner()) {
+            Ok(encrypted) => serve_smtp_session(encrypted),
+            Err(_) => Vec::new(),
+        }
+    });
+
+    (address, handle)
 }
 
 /// Deserializes the template data of a notification.

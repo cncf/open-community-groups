@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 
-import { queryE2eDatabase, queryE2eDatabaseRows, sqlString, sqlUuidArray } from "./database.js";
+import { queryCount, queryE2eDatabase, queryE2eDatabaseRows, sqlString, sqlUuidArray } from "./database.js";
 
 /**
  * Captures the notification queue position so later assertions only consider rows enqueued
@@ -43,6 +43,15 @@ export const expectNewNotifications = (snapshot, expectations) => {
 
   return rows.map(({ notificationId }) => notificationId);
 };
+
+/**
+ * Counts the stored template data rows that hold a link. The link of a password reset email
+ * carries its token, so none may be left once the email is delivered.
+ * @param {string} link - Link as sent in the email.
+ * @returns {number} Rows holding the link.
+ */
+export const countTemplateDataWithLink = (link) =>
+  queryCount(`select count(*) from notification_template_data where data->>'link' = ${sqlString(link)}`);
 
 /** Deletes the notifications created by a test so reruns start from the seeded queue. */
 export const deleteNotifications = (notificationIds) => {
@@ -103,7 +112,13 @@ export const deleteNotificationsCreatedSince = ({ createdAfter }) => {
 /**
  * Returns the notification rows created since the snapshot, ordered by kind and recipient.
  * @param {{ createdAfter: string }} snapshot - Cut-off from `snapshotNotifications`.
- * @returns {Array<{ kind: string, notificationId: string, templateData: object|null, userId: string }>}
+ * @returns {Array<{
+ *   deliveryStatus: string,
+ *   kind: string,
+ *   notificationId: string,
+ *   templateData: object|null,
+ *   userId: string
+ * }>} Rows with their delivery status (`pending`, `processing`, `processed`, ...).
  */
 export const listNotificationsSince = ({ createdAfter }) =>
   queryE2eDatabaseRows(`
@@ -111,6 +126,7 @@ export const listNotificationsSince = ({ createdAfter }) =>
       n.notification_id,
       n.kind,
       n.user_id,
+      n.delivery_status,
       coalesce(ntd.data::text, 'null')
     from notification n
     left join notification_template_data ntd using (notification_template_data_id)
@@ -119,7 +135,8 @@ export const listNotificationsSince = ({ createdAfter }) =>
   `).map(parseNotificationRow);
 
 /** Rebuilds a notification row from psql cells, re-joining JSON that contained "|". */
-const parseNotificationRow = ([notificationId, kind, userId, ...templateDataCells]) => ({
+const parseNotificationRow = ([notificationId, kind, userId, deliveryStatus, ...templateDataCells]) => ({
+  deliveryStatus,
   notificationId,
   kind,
   userId,

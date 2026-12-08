@@ -669,6 +669,9 @@ pub(crate) struct SmtpConfig {
     /// SMTP username.
     pub username: String,
 
+    /// CA certificate bundle in PEM format trusted for the SMTP server
+    /// certificate, in addition to the built-in public roots.
+    pub ca_cert: Option<String>,
     /// Deadline in seconds for establishing the SMTP connection.
     #[serde(default = "default_connect_timeout_secs")]
     pub connect_timeout_secs: u64,
@@ -684,6 +687,7 @@ impl fmt::Debug for SmtpConfig {
             .field("password", &REDACTED_CONFIG_VALUE)
             .field("port", &self.port)
             .field("username", &self.username)
+            .field("ca_cert", &self.ca_cert.as_ref().map(|_| "<pem bundle>"))
             .field("connect_timeout_secs", &self.connect_timeout_secs)
             .field("send_timeout_secs", &self.send_timeout_secs)
             .finish()

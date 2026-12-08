@@ -68,7 +68,7 @@
   },
   {
     "function": "mark_notification_delivery_unknown",
-    "reason": "Records an ambiguous SMTP delivery outcome; e2e has no SMTP server, so delivery fails before sending.",
+    "reason": "Records an ambiguous SMTP delivery outcome; the default e2e stack has no SMTP server, so delivery fails before sending.",
     "coveredBy": "pgtap:database/tests/functions/notifications/mark_notification_delivery_unknown.sql"
   },
   {
@@ -136,7 +136,7 @@
   },
   {
     "function": "release_notification",
-    "reason": "Releases a delivery claim when the server stops during the in-process SMTP retry pause; e2e has no SMTP server, so it depends on where shutdown lands.",
+    "reason": "Releases a delivery claim when the server stops during the in-process SMTP retry pause; the default e2e stack has no SMTP server, so it depends on where shutdown lands.",
     "coveredBy": "pgtap:database/tests/functions/notifications/release_notification.sql",
     "intermittent": true
   },
@@ -147,7 +147,7 @@
   },
   {
     "function": "requeue_notification",
-    "reason": "e2e has no SMTP server, so the delivery worker requeues after about 10s of in-process retries; test cleanup usually deletes the notification first and the call fails, which pg_stat_user_functions does not count.",
+    "reason": "The default e2e stack has no SMTP server, so the delivery worker requeues after about 10s of in-process retries; test cleanup usually deletes the notification first and the call fails, which pg_stat_user_functions does not count.",
     "coveredBy": "pgtap:database/tests/functions/notifications/requeue_notification.sql",
     "intermittent": true
   },
@@ -164,7 +164,7 @@
   },
   {
     "function": "update_notification",
-    "reason": "Records a sent or permanently failed email; e2e has no SMTP server, so delivery attempts are requeued.",
+    "reason": "Records a sent or permanently failed email; the default e2e stack has no SMTP server, so delivery attempts are requeued.",
     "coveredBy": "pgtap:database/tests/functions/notifications/update_notification.sql"
   },
   {

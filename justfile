@@ -473,7 +473,7 @@ e2e-server-env command *args:
 e2e-tests *args:
     cd tests/e2e && PATH="{{ pg_bin }}:$PATH" npx playwright test --config playwright.config.js {{ args }}
 
-# Run the boundary suite (tests/e2e/boundaries) on an isolated stack of its own, a server with enforced rate limits plus the redirector, next to any other e2e run (extra arguments are forwarded to Playwright).
+# Run the boundary suite (tests/e2e/boundaries) on an isolated stack of its own, a server with enforced rate limits plus the redirector and an SMTP capture server, next to any other e2e run (extra arguments are forwarded to Playwright).
 [positional-arguments]
 e2e-tests-boundaries *args: e2e-db-guard
     PATH="{{ pg_bin }}:$PATH" "{{ source_dir }}/tests/e2e/scripts/boundaries.sh" "$@"

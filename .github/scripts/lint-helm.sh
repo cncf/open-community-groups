@@ -8,6 +8,7 @@ VALUES_FILE=".github/scripts/helm-ci-values.yaml"
 RELEASE_NAME="ocg"
 NAMESPACE="default"
 TEST_CA_CERT=$'-----BEGIN CERTIFICATE-----\nCI-TEST-CERT\n-----END CERTIFICATE-----'
+TEST_SMTP_CA_CERT=$'-----BEGIN CERTIFICATE-----\nCI-TEST-SMTP-CERT\n-----END CERTIFICATE-----'
 # Default migrator Job deadline expected in every rendered case.
 EXPECTED_ACTIVE_DEADLINE_SECONDS=7200
 # Default pinned PostgreSQL 17 + PostGIS image expected in bundled DB and check-db-ready init containers.
@@ -35,6 +36,7 @@ full_feature_args=(
   --set db.sslMode=require
   --set db.tls.mode=verify-full
   --set-string "db.tls.caCert=${TEST_CA_CERT}"
+  --set-string "email.smtp.caCert=${TEST_SMTP_CA_CERT}"
   --set dynamicResourceNamePrefixEnabled=true
   --set redirector.enabled=true
   --set redirector.ingress.enabled=true
@@ -167,13 +169,19 @@ render_and_validate() {
 
   validate_bundled_postgresql "$case_name" "$db_mode" "$out"
 
-  # Verify optional redirector manifests and multiline DB TLS CA rendering when enabled.
+  # Verify the SMTP CA is left out unless one is set.
+  if [ "$expect_full_features" != "true" ]; then
+    assert_eq "$case_name server.yml email.smtp.ca_cert" "$(yq -r '.email.smtp.ca_cert' "$server_yml")" "null"
+  fi
+
+  # Verify optional redirector manifests and multiline DB and SMTP CA rendering when enabled.
   if [ "$expect_full_features" = "true" ]; then
     local redirector_yml="$tmp_dir/${case_name}-redirector.yml"
     yq -r "select(.kind == \"Secret\" and .metadata.name == \"${prefix}redirector-config\") | .stringData[\"redirector.yml\"]" "$out" >"$redirector_yml"
     yq eval '.' "$redirector_yml" >/dev/null
     assert_eq "$case_name redirector.yml db.host" "$(yq -r '.db.host' "$redirector_yml")" "$expected_db_host"
     assert_eq "$case_name server.yml db.tls.ca_cert" "$(yq -r '.db.tls.ca_cert' "$server_yml")" "$TEST_CA_CERT"
+    assert_eq "$case_name server.yml email.smtp.ca_cert" "$(yq -r '.email.smtp.ca_cert' "$server_yml")" "$TEST_SMTP_CA_CERT"
     assert_eq "$case_name server.yml images.connect_timeout_secs" "$(yq -r '.images.connect_timeout_secs' "$server_yml")" "15"
     assert_eq "$case_name server.yml images.request_timeout_secs" "$(yq -r '.images.request_timeout_secs' "$server_yml")" "45"
     assert_eq "$case_name redirector.yml db.tls.ca_cert" "$(yq -r '.db.tls.ca_cert' "$redirector_yml")" "$TEST_CA_CERT"

@@ -2,7 +2,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use askama::Template;
 use async_trait::async_trait;
 use lettre::{
@@ -14,10 +14,12 @@ use lettre::{
     transport::smtp::{
         AsyncSmtpTransportBuilder, Error as SmtpError, SUBMISSIONS_PORT,
         authentication::Credentials,
+        client::{Certificate, Tls, TlsParameters},
     },
 };
 #[cfg(test)]
 use mockall::automock;
+use rustls::pki_types::{CertificateDer, pem::PemObject};
 use serde::de::DeserializeOwned;
 use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
@@ -25,7 +27,7 @@ use tracing::{error, instrument, warn};
 use uuid::Uuid;
 
 use crate::{
-    config::EmailConfig,
+    config::{EmailConfig, SmtpConfig},
     db::{DBOperations, DynDB},
     services::workers::{
         BackgroundTasks, WorkerIteration,
@@ -721,16 +723,52 @@ impl LettreEmailSender {
         })
     }
 
+    /// Create the TLS parameters that verify the SMTP server certificate.
+    ///
+    /// The certificates in `email.smtp.ca_cert` are trusted in addition to the
+    /// built-in public roots; hostname verification always applies.
+    fn tls_parameters(cfg: &SmtpConfig) -> Result<TlsParameters> {
+        // Keep the default certificate store, which holds the public roots
+        let mut builder = TlsParameters::builder(cfg.host.clone());
+
+        // Trust every certificate in the configured PEM bundle
+        if let Some(ca_cert) = &cfg.ca_cert {
+            let certificates = CertificateDer::pem_slice_iter(ca_cert.as_bytes())
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .context("email.smtp.ca_cert is not valid PEM")?;
+            if certificates.is_empty() {
+                bail!("email.smtp.ca_cert does not contain a certificate");
+            }
+
+            for certificate in certificates {
+                builder =
+                    builder.add_root_certificate(Certificate::from_der(certificate.to_vec())?);
+            }
+        }
+
+        builder
+            .build()
+            .context("error adding email.smtp.ca_cert to the SMTP trust store")
+    }
+
     /// Create a SMTP transport builder for the configured server.
     fn transport_builder(cfg: &EmailConfig) -> Result<AsyncSmtpTransportBuilder> {
+        // Verify the server certificate against the public roots and any configured CA
+        let tls_parameters = Self::tls_parameters(&cfg.smtp)?;
+
         // Use implicit TLS on port 465 and STARTTLS on other submission ports
-        let builder = if cfg.smtp.port == SUBMISSIONS_PORT {
-            AsyncSmtpTransport::<Tokio1Executor>::relay(&cfg.smtp.host)?
+        let tls = if cfg.smtp.port == SUBMISSIONS_PORT {
+            Tls::Wrapper(tls_parameters)
         } else {
-            AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&cfg.smtp.host)?
+            Tls::Required(tls_parameters)
         };
 
-        Ok(builder.port(cfg.smtp.port))
+        // This builder starts without TLS, so the mode chosen above is always set
+        Ok(
+            AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&cfg.smtp.host)
+                .port(cfg.smtp.port)
+                .tls(tls),
+        )
     }
 }
 

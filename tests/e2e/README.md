@@ -9,6 +9,8 @@ server and a dedicated PostgreSQL database seeded with fixed test data.
 - PostgreSQL 17+ with `pgcrypto` and `postgis`
 - Rust toolchain
 - `tailwindcss`, `tern` (2.3.0+) and `just` on `PATH`
+- `openssl` on `PATH`, for the [boundary suite](#boundary-suite) and the
+  [script tests](#script-tests)
 
 ## Running the Suite
 
@@ -132,9 +134,11 @@ that need a stack shaped differently.
 ### Boundary Suite
 
 The specs under `boundaries/` need a stack the default suite cannot share: a
-server that enforces rate limits, the redirector, and a server that stops so
-what it writes on shutdown can be read. `just e2e-tests-boundaries` starts
-that stack and runs them. It can run next to any other e2e run:
+server that enforces rate limits, the redirector, an SMTP server that
+receives the emails the server delivers, and a server that stops so what it
+writes on shutdown can be read. `just e2e-tests-boundaries` starts that
+stack and runs them. It needs `openssl` on `PATH`, and can run next to any
+other e2e run:
 
 ```sh
 just e2e-tests-boundaries
@@ -142,9 +146,10 @@ just e2e-tests-boundaries rate-limit.spec.js
 just e2e-tests-boundaries --repeat-each=3 --retries=0
 ```
 
-The recipe runs `scripts/boundaries.sh`, which builds the redirector and
-hands over to `scripts/parallel.sh` with these differences from a parallel
-run (spec paths are relative to `tests/e2e/boundaries`):
+The recipe runs `scripts/boundaries.sh`, which builds the redirector,
+creates the certificate of the SMTP server and hands over to
+`scripts/parallel.sh` with these differences from a parallel run (spec paths
+are relative to `tests/e2e/boundaries`):
 
 - Names: the run is called `boundaries`, so it uses the databases
   `ocg_tests_boundaries_e2e` (template, kept between runs like the one of
@@ -170,13 +175,33 @@ run (spec paths are relative to `tests/e2e/boundaries`):
   into this stack only. `OCG_E2E_REDIRECTOR_BINARY` names a prebuilt binary
   and skips the build, like `OCG_E2E_SERVER_BINARY`. Its log is
   `services.log` in the run folder.
+- Emails: `boundaries/services.sh` also starts `boundaries/smtp-capture.js`,
+  an SMTP server on the port after the redirector's (`9303`). The server
+  delivers every email to it over STARTTLS: the launcher creates a
+  certificate authority and a certificate for `localhost` with `openssl`
+  for each run, gives the certificate to the SMTP server and the authority
+  to the server (`email.smtp.ca_cert`), and points the server at that port
+  of `localhost`.
+  They are kept in the environment of the run only. The SMTP server accepts
+  a message only over TLS and after authentication, and appends it to
+  `smtp-messages.jsonl` in the run folder; `boundaries/mailbox.js` reads the
+  subject, the HTML body and the attachments of the ones sent to an address
+  (`readEmails`). The delivery workers look for new notifications every 15
+  seconds, so a test waits up to that long for its email:
+  `boundaries/email-delivery.spec.js` has one delivery per test, to an
+  account the test owns, and reads the email once the notification is
+  recorded as delivered, so nothing is in flight when the fixtures remove
+  it. Each of those tests therefore adds up to 15 seconds per repetition to
+  a run that must stay under the five minutes of the post-stop probe. The
+  emails of the other specs are delivered too, and ignored. The SMTP server
+  logs to `services.log` too.
 - Configuration: `playwright.boundaries.config.js`, which takes everything
   it does not set from `playwright.config.js` and has one project,
   `chromium-boundaries`. `just e2e-tests` never collects these specs
   (`testIgnore` in `playwright.config.js`), and the preflight of this
-  configuration (`boundaries/preflight.js`) waits for the redirector and
-  refuses to run without the stack, so running the configuration by hand
-  fails before any test.
+  configuration (`boundaries/preflight.js`) waits for the redirector and the
+  SMTP server and refuses to run without the stack, so running the
+  configuration by hand fails before any test.
 - Post-stop probe: the activity tracker keeps page views in memory and
   writes them every five minutes and when the server stops, so no test can
   wait for them. `boundaries/activity-tracker.spec.js` views an owned event,
@@ -184,11 +209,12 @@ run (spec paths are relative to `tests/e2e/boundaries`):
   it expects, to `activity-probes.jsonl` in the run folder. Once the server
   has stopped, `boundaries/activity-probe.js` compares the stored counters,
   removes the events that match and fails the run on any mismatch. The run
-  also fails when the server or the redirector had to be killed or exited
-  with an error, since the probe then checked no clean shutdown. A run
-  limited to other specs, or longer than five minutes (the periodic write
-  may then have stored the views), proves nothing about the shutdown: it
-  passes with a note, and fails with `OCG_E2E_ACTIVITY_PROBE_REQUIRED=1`.
+  also fails when the server, the redirector or the SMTP server had to be
+  killed or exited with an error, since the probe then checked no clean
+  shutdown. A run limited to other specs, or longer than five minutes (the
+  periodic write may then have stored the views), proves nothing about the
+  shutdown: it passes with a note, and fails with
+  `OCG_E2E_ACTIVITY_PROBE_REQUIRED=1`.
 - Reports: the post-run route and DB coverage reports are skipped. The
   coverage gates describe the default stack, so a route or function only
   the boundary suite reaches still needs an allowlist entry.
@@ -244,7 +270,9 @@ mail catcher on its usual port would deliver them and change the
 notification rows tests assert. `config/server-boundaries.yml` is the same
 profile with enforced rate limits, for the
 [boundary suite](#boundary-suite); a key added to one goes into the other,
-which `scripts/boundaries-config.test.js` checks.
+which `scripts/boundaries-config.test.js` checks. The launcher of that suite
+replaces the SMTP host and port and sets the trusted CA through the
+environment, so its emails are delivered to the SMTP server of its stack.
 
 Playwright only collects `*.spec.js` files (`testMatch` in
 `playwright.config.js`); the `*.test.js` files in `scripts/` are
@@ -528,8 +556,12 @@ The scripts that gate CI have `node --test` suites next to them
 (`scripts/*.test.js`): `changed-specs.js`, `check-aria-snapshots.js`,
 `check-locators.js`, `covered-by.js`, `db-coverage.js`, `route-coverage.js`,
 `template-fingerprint.js` and the file walker they share,
-`suite-modules.js`. `boundaries-config.test.js` has no script: it compares
-the two server profiles in `config/`. Each script exports its pure functions
+`suite-modules.js`. Three suites have no script: `boundaries-config.test.js`
+compares the two server profiles in `config/`, and
+`boundaries-mailbox.test.js` and `boundaries-smtp-capture.test.js` cover the
+email parser and the SMTP server of the boundary suite
+(`boundaries/mailbox.js` and `boundaries/smtp-capture.js`; the latter needs
+`openssl` on `PATH`). Each script exports its pure functions
 and only runs its command line when executed directly, so the tests import
 the functions and also run the command line on fixtures
 (`route-coverage.js` and `db-coverage.js` take `--allowlist`, and the former
@@ -779,11 +811,13 @@ node scripts/db-coverage.js --summary --blocking \
 
 The jobs follow the changed paths. `boundaries` runs for the redirector,
 the server, the database, the suite's own files and the shared modules it
-imports (the root modules, `data-graphs/` and `dashboard/form-helpers.js`).
+imports (the root modules, `data-graphs/`, `dashboard/form-helpers.js`,
+`site/event/helpers.js` and `workflows/auth/helpers.js`).
 The other test jobs run for everything e2e reads, except when every changed
 file is one only the boundary suite reads (`boundaries/`,
 `config/server-boundaries.yml`, `playwright.boundaries.config.js`,
-`scripts/boundaries.sh` and `database/tests/data/e2e-boundaries.sql`). A new
+`scripts/boundaries.sh`, the `scripts/boundaries-*.test.js` suites and
+`database/tests/data/e2e-boundaries.sql`). A new
 file of that kind goes into the `boundaries_only` filter of the workflow,
 and a module the suite starts importing from another folder into its
 `boundaries` filter.
@@ -826,9 +860,9 @@ Take the first rule that matches:
    cover the seams between the browser, the server and the database.
 2. A behaviour the default stack cannot show goes to `boundaries/` (see
    [Boundary Suite](#boundary-suite)): a real rate limit rejection, the
-   redirector, or what the server writes when it stops. A rejection the
-   frontend only has to react to is mocked in the default suite instead
-   (`fulfillRateLimited` in `utils.js`).
+   redirector, an email as its recipient gets it, or what the server writes
+   when it stops. A rejection the frontend only has to react to is mocked in
+   the default suite instead (`fulfillRateLimited` in `utils.js`).
 3. ARIA snapshots and layout checks of a page or tab go to `aria.spec.js`
    in its folder (rules 5 and 6, see [ARIA Snapshots](#aria-snapshots)).
 4. A flow across two or more roles or surfaces goes to `workflows/`.
@@ -950,7 +984,8 @@ rewritten.
   `notifications.expectNew(expectations)`, using
   `{ since: notifications.checkpoint() }` for a later window. The
   time-window delete relies on one worker per database, which both runners
-  enforce. Email delivery is not asserted.
+  enforce. The default suite does not assert email delivery, since its
+  server delivers none; the [boundary suite](#boundary-suite) does.
 - Stripe and Zoom are covered through signed webhooks only; flows that need the
   real providers (for example `checkout.session.completed`) are out of scope.
 

@@ -4,6 +4,10 @@
 # suite exhausts. A dedicated file avoids environment overrides of tagged enums
 # and lists. Everything between this comment and the rate limit block at the
 # end must match server.yml (scripts/boundaries-config.test.js checks it).
+#
+# The emails of this server are delivered: scripts/boundaries.sh replaces
+# email.smtp.host and email.smtp.port with those of the SMTP capture server of
+# the stack and sets email.smtp.ca_cert, all through the environment.
 email:
   from_address: noreply@test.com
   from_name: Test

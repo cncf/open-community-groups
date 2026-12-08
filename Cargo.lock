@@ -4222,6 +4222,7 @@ dependencies = [
  "oauth2",
  "ocg-common",
  "openidconnect",
+ "openssl",
  "password-auth",
  "percent-encoding",
  "qrcode",
