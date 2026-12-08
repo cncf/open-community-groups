@@ -15,7 +15,7 @@ concurrency:
 
 env:
   # Keep in sync with ci.yml, e2e.yml, and cache.yml.
-  RUST_TOOLCHAIN: 1.99.1
+  RUST_TOOLCHAIN: 1.100.1
 
 jobs:
   audit-rust:
