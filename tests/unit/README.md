@@ -28,7 +28,8 @@ npm --prefix tests/unit test -- --group default --files "common/**/*.test.js" --
 
 `just frontend-unit-tests` also runs the `node --test` suites of the theme
 lint (`tests/theme-lint`) and of the e2e scripts (`tests/e2e/scripts`), which
-need no browser. Format and lint the tests with `just frontend-fmt-and-lint`.
+need no browser (the SMTP capture script suite needs `openssl` on `PATH`).
+Format and lint the tests with `just frontend-fmt-and-lint`.
 
 ## What They Cover
 
@@ -64,21 +65,21 @@ need no browser. Format and lint the tests with `just frontend-fmt-and-lint`.
 
 ## Test Helpers
 
-| File           | Helpers                                                   |
-| -------------- | --------------------------------------------------------- |
-| `async.js`     | Microtask, animation frame and task waits, and deferreds  |
-| `dom.js`       | DOM reset, location path, scroll and listener tracking    |
-| `env.js`       | Dashboard-like setup combining the mocks below            |
-| `forms.js`     | Validity UI stubs                                         |
-| `globals.js`   | `mockSwal`, `keepAlertsVisible` and `mockHtmx`            |
-| `htmx.js`      | HTMX event dispatchers, XHR mocks and `loadBundledHtmx`   |
-| `lit.js`       | Lit component mounting and cleanup                        |
-| `maps.js`      | `mockMapLibre`                                            |
-| `media.js`     | `stubMatchMedia`                                          |
-| `network.js`   | `fetch`, history, beacon, storage and visibility mocks    |
-| `print.js`     | `window.print` mock                                       |
-| `timers.js`    | Manual timers and `window` timer mocks                    |
-| `wake-lock.js` | Wake lock mock and page visibility                        |
+| File           | Helpers                                                    |
+| -------------- | ---------------------------------------------------------- |
+| `async.js`     | Microtask, animation frame and task waits, and deferreds   |
+| `dom.js`       | DOM reset, path, scroll, listeners, viewport-bottom layout |
+| `env.js`       | Dashboard-like setup combining the mocks below             |
+| `forms.js`     | Validity UI stubs                                          |
+| `globals.js`   | `mockSwal`, `keepAlertsVisible` and `mockHtmx`             |
+| `htmx.js`      | HTMX event dispatchers, XHR mocks and `loadBundledHtmx`    |
+| `lit.js`       | Lit component mounting and cleanup                         |
+| `maps.js`      | `mockMapLibre`                                             |
+| `media.js`     | `stubMatchMedia`                                           |
+| `network.js`   | `fetch`, history, beacon, storage and visibility mocks     |
+| `print.js`     | `window.print` mock                                        |
+| `timers.js`    | Manual timers and `window` timer mocks                     |
+| `wake-lock.js` | Wake lock mock and page visibility                         |
 
 Every mock returns a `restore()` callback (or registers its own `afterEach`
 hook, for the `use*` helpers). Restore each one in `afterEach` so a test
@@ -162,4 +163,9 @@ launcher created by `createChromiumLauncher(timezoneId)`. Run one group with
 
 `just e2e-js-coverage` runs the unit tests with `--coverage`, writes the lcov
 report and the raw V8 coverage to `tests/unit/coverage/`, and merges it with
-the JS coverage of the last e2e run (see `tests/e2e/README.md`).
+the raw e2e JS coverage of a run made with `OCG_E2E_JS_COVERAGE=1`. By default
+it reads `tests/e2e/test-results/js-coverage/raw/`; pass `--e2e <dir>` to read
+another run's folder, such as `tests/e2e/test-results-check/js-coverage/raw/`.
+The recipe needs both `tests/unit` (with Chromium) and `tests/e2e`
+dependencies installed (`npm ci`, since the merger imports
+`monocart-coverage-reports` from `tests/e2e`). See `tests/e2e/README.md`.
