@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
 # Runs e2e projects with several Playwright workers, each against its own
-# database and server, so workers never share state. `just e2e-tests-parallel`
-# and `just e2e-check` both run it, with different options.
+# database and server, so workers never share state. `just e2e-tests-parallel`,
+# `just e2e-check` and `just e2e-tests-boundaries` (through boundaries.sh) all
+# run it, with different options.
 #
 # The script builds the server (or uses a prebuilt binary), migrates a template
 # database, clones it per worker and loads the seed into every clone, starts
@@ -10,8 +11,8 @@
 # tests/e2e/stacks.js binds each worker to the stack matching its parallel
 # index through OCG_E2E_STACKS, and the preflight checks every stack.
 # Afterwards it stops the servers with SIGINT (no drain delay, profiles and
-# stats are flushed), runs the post-run reports and exits with Playwright's
-# status.
+# stats are flushed), runs the post-stop script and the post-run reports and
+# exits with Playwright's status.
 #
 # Everything a run owns is named after OCG_E2E_RUN_NAME (`parallel` by
 # default). A name has no underscore, so the names of one run never match
@@ -21,7 +22,8 @@
 #   - Run folder: $TMPDIR/ocg-e2e-<name>, recreated by each run, with the
 #     server logs, run-started-at, stacks.json and, with the post-run reports,
 #     route-hits.json and db-coverage.json (the route coverage summary is
-#     printed).
+#     printed). Playwright, the extra services and the post-stop script get its
+#     path in OCG_E2E_RUN_DIR.
 #   - Lock: the file $TMPDIR/ocg-e2e-<name>.lock, held for the whole run, so
 #     a second run with the same name waits for the first one instead of
 #     sharing its databases and ports. Runs only take turns when they share
@@ -34,21 +36,37 @@
 # also kept there for merging with other runs (CI).
 #
 # It expects the OCG_E2E_DB_* contract exported by the justfile and psql and
-# node on PATH, so run it through `just e2e-tests-parallel` or `just e2e-check`.
+# node on PATH, so run it through `just e2e-tests-parallel`, `just e2e-check`
+# or `just e2e-tests-boundaries`.
 #
 # Usage: parallel.sh [playwright arguments]
 #   Without a --project argument, the chromium-deep and chromium-mobile-deep
-#   projects run.
+#   projects run, unless OCG_E2E_PLAYWRIGHT_CONFIG names another configuration.
 #   OCG_E2E_BASE_PORT        - Port of the first server; each stack takes the
 #                              next one (default: 9101)
+#   OCG_E2E_EXTRA_SEED       - SQL file, relative to the repository root or
+#                              absolute, loaded into every stack database after
+#                              the seed, for rows only one suite needs (optional)
 #   OCG_E2E_JS_COVERAGE      - With 1, the fixtures write the raw JS coverage of
 #                              the Chromium projects to js-coverage/raw in the
 #                              Playwright results folder
 #   OCG_E2E_LOCK_WAIT_SECS   - Seconds to wait for a run with the same name to
 #                              finish before giving up (default: 1800)
 #   OCG_E2E_PARALLEL_WORKERS - Number of workers and stacks (default: 4)
+#   OCG_E2E_PLAYWRIGHT_CONFIG - Playwright configuration, relative to the
+#                              repository root or absolute; any other than the
+#                              default selects its own projects (default:
+#                              tests/e2e/playwright.config.js)
 #   OCG_E2E_POST_RUN_REPORTS - With 0, skip the route hits, route coverage and
 #                              DB coverage reports (default: 1)
+#   OCG_E2E_POST_STOP_SCRIPT - Executable run once the servers and the extra
+#                              services have stopped, for checks of what a clean
+#                              shutdown leaves in the databases. It gets
+#                              OCG_E2E_RUN_DIR and OCG_E2E_STACKS. Its failure
+#                              fails a run whose tests passed, and so does a
+#                              server or service that had to be killed or
+#                              exited with an error, since the script then
+#                              checked no clean shutdown (optional)
 #   OCG_E2E_REUSE_TEMPLATE   - With 1, keep the migrated template database
 #                              between runs and migrate it again only when
 #                              the fingerprint scripts/template-fingerprint.js
@@ -78,13 +96,16 @@
 #                              with the servers. The launcher neither waits for
 #                              it to be ready nor notices it exiting: the suite
 #                              it serves checks that in its preflight (optional)
+#   OCG_E2E_SERVICE_PORTS    - Space-separated ports the extra services listen
+#                              on, which must be free like the server ports
+#                              (optional)
 #   RUST_LOG                 - Server log filter; the route hits report needs the
 #                              ocg_server request span and the ocg_route_hits event
 #                              (default: ocg_server=debug,ocg_route_hits=debug)
 
 set -euo pipefail
 
-: "${OCG_E2E_DB_NAME:?run this script through just e2e-tests-parallel or just e2e-check}"
+: "${OCG_E2E_DB_NAME:?run this script through just e2e-tests-parallel, just e2e-check or just e2e-tests-boundaries}"
 
 # Fails unless the value of an on/off option is 0 or 1.
 require_flag() {
@@ -167,11 +188,17 @@ if [ "${#longest_db}" -gt 63 ]; then
     exit 1
 fi
 
+# Runs psql on an e2e database with the given arguments, stopping at the first error.
+psql_db() {
+    local database=$1
+    shift
+    PGPASSWORD="${OCG_E2E_DB_PASSWORD:-}" psql -h "$OCG_E2E_DB_HOST" -p "$OCG_E2E_DB_PORT" -U "$OCG_E2E_DB_USER" \
+        -X -q -v ON_ERROR_STOP=1 -d "$database" "$@"
+}
+
 # Runs a query on an e2e database and prints its unaligned output.
 query_db() {
-    local database=$1 sql=$2
-    PGPASSWORD="${OCG_E2E_DB_PASSWORD:-}" psql -h "$OCG_E2E_DB_HOST" -p "$OCG_E2E_DB_PORT" -U "$OCG_E2E_DB_USER" \
-        -X -q -A -t -v ON_ERROR_STOP=1 -d "$database" -c "$sql"
+    psql_db "$1" -A -t -c "$2"
 }
 
 # Resolves a path given relative to the repository root, which must be an existing file.
@@ -267,9 +294,9 @@ remove_stale_lock() {
 # and the tests would reach whatever answers there, such as a server left by a run that was
 # killed. It runs before the stack databases are dropped, which such a server may still use.
 require_free_ports() {
-    local i port
-    for i in $(seq 1 "$workers"); do
-        port=$((base_port + i - 1))
+    local i port ports=()
+    for i in $(seq 1 "$workers"); do ports+=("$((base_port + i - 1))"); done
+    for port in "${ports[@]}" ${service_ports[@]+"${service_ports[@]}"}; do
         if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
             echo "error: port $port is already in use; stop the process listening on it (a server left by a" \
                 "killed e2e run?) or set OCG_E2E_BASE_PORT" >&2
@@ -281,6 +308,8 @@ require_free_ports() {
 # Run each server in its own process group so it can be stopped as a whole.
 set -m
 pids=()
+# Set when a server or service had to be killed or exited with an error.
+unclean_stop=0
 
 # Stops the servers and the extra services with SIGINT, killing any that outlive stop_timeout_secs.
 stop_servers() {
@@ -295,11 +324,13 @@ stop_servers() {
         if [ ${#running[@]} -eq 0 ]; then break; fi
         if [ "$SECONDS" -ge "$deadline" ]; then
             echo "warning: killing ${#running[@]} process group(s) still running after ${stop_timeout_secs}s" >&2
+            unclean_stop=1
             for pid in "${running[@]}"; do kill -KILL -- "-$pid" 2>/dev/null || true; done
             break
         fi
         sleep 0.2
     done
+    for pid in ${pids[@]+"${pids[@]}"}; do wait "$pid" 2>/dev/null || unclean_stop=1; done
     wait 2>/dev/null || true
     pids=()
 }
@@ -346,6 +377,7 @@ prepare_stack_db() {
         -T "$template_db" "$database"
     # createdb -T does not copy database settings, so function call tracking is enabled per stack.
     OCG_E2E_DB_NAME="$database" just db-load-tests-e2e-data e2e-db-mark e2e-db-track-functions
+    if [ -n "$extra_seed" ]; then psql_db "$database" -f "$extra_seed"; fi
 }
 
 # Hook for reports built from the stopped stacks (server logs and databases).
@@ -380,8 +412,16 @@ archive_run() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-# Start the default chromium projects unless the arguments select projects.
-projects=(--project=chromium-deep --project=chromium-mobile-deep)
+cd "$source_dir"
+
+# Start the default chromium projects unless the arguments select projects or the configuration
+# is another one, which has projects of its own.
+playwright_config=$(resolve_file OCG_E2E_PLAYWRIGHT_CONFIG \
+    "${OCG_E2E_PLAYWRIGHT_CONFIG:-tests/e2e/playwright.config.js}")
+projects=()
+if [ "$playwright_config" = "$e2e_dir/playwright.config.js" ]; then
+    projects=(--project=chromium-deep --project=chromium-mobile-deep)
+fi
 for arg in "$@"; do
     case "$arg" in
         --project | --project=*)
@@ -391,16 +431,28 @@ for arg in "$@"; do
     esac
 done
 
-cd "$source_dir"
 server_config=$(resolve_file OCG_E2E_SERVER_CONFIG "${OCG_E2E_SERVER_CONFIG:-tests/e2e/config/server.yml}")
 server_binary=""
 if [ -n "${OCG_E2E_SERVER_BINARY:-}" ]; then
     server_binary=$(resolve_executable OCG_E2E_SERVER_BINARY "$OCG_E2E_SERVER_BINARY")
 fi
+extra_seed=""
+if [ -n "${OCG_E2E_EXTRA_SEED:-}" ]; then
+    extra_seed=$(resolve_file OCG_E2E_EXTRA_SEED "$OCG_E2E_EXTRA_SEED")
+fi
+post_stop_script=""
+if [ -n "${OCG_E2E_POST_STOP_SCRIPT:-}" ]; then
+    post_stop_script=$(resolve_executable OCG_E2E_POST_STOP_SCRIPT "$OCG_E2E_POST_STOP_SCRIPT")
+fi
 services_script=""
 if [ -n "${OCG_E2E_SERVICES_SCRIPT:-}" ]; then
     services_script=$(resolve_executable OCG_E2E_SERVICES_SCRIPT "$OCG_E2E_SERVICES_SCRIPT")
 fi
+service_ports=()
+read -ra service_ports <<<"${OCG_E2E_SERVICE_PORTS:-}"
+for port in ${service_ports[@]+"${service_ports[@]}"}; do
+    require_integer OCG_E2E_SERVICE_PORTS "$port" 1
+done
 
 acquire_lock
 require_free_ports
@@ -473,14 +525,27 @@ done
 echo "==> Running Playwright with $workers workers"
 cd "$e2e_dir"
 set +e
-OCG_E2E_STACKS="[$stacks]" PLAYWRIGHT_HTML_OUTPUT_DIR="$report_dir" \
-    npx playwright test --config playwright.config.js --output "$results_dir" \
+OCG_E2E_RUN_DIR="$run_dir" OCG_E2E_STACKS="[$stacks]" PLAYWRIGHT_HTML_OUTPUT_DIR="$report_dir" \
+    npx playwright test --config "$playwright_config" --output "$results_dir" \
     ${projects[@]+"${projects[@]}"} "$@"
 status=$?
 set -e
 
 echo "==> Stopping servers"
 stop_servers
+
+if [ -n "$post_stop_script" ]; then
+    echo "==> Running the post-stop script"
+    if ! OCG_E2E_RUN_DIR="$run_dir" OCG_E2E_STACKS="[$stacks]" "$post_stop_script"; then
+        echo "error: the post-stop script failed" >&2
+        if [ "$status" -eq 0 ]; then status=1; fi
+    fi
+    if [ "$unclean_stop" -eq 1 ]; then
+        echo "error: a server or service was killed or exited with an error, so the post-stop script" \
+            "checked no clean shutdown" >&2
+        if [ "$status" -eq 0 ]; then status=1; fi
+    fi
+fi
 
 if [ "$run_reports" = "1" ]; then
     post_run_reports || echo "warning: post-run reports failed" >&2

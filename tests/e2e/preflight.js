@@ -96,9 +96,10 @@ const readRenderedMarker = async (baseUrl) => {
 /**
  * Polls the readiness endpoint until the server answers, tolerating startup delays.
  * @param {string} baseUrl - Server base URL.
+ * @param {string} [name] - What listens there, for the error message.
  * @returns {Promise<void>} Resolves once `/health-check` returns 200.
  */
-const waitForServerReadiness = async (baseUrl) => {
+export const waitForServerReadiness = async (baseUrl, name = "server") => {
   let lastError;
 
   for (let attempt = 1; attempt <= HEALTH_CHECK_ATTEMPTS; attempt += 1) {
@@ -119,7 +120,7 @@ const waitForServerReadiness = async (baseUrl) => {
     });
   }
 
-  throw new Error(`E2E preflight failed: server at ${baseUrl} is not ready`, { cause: lastError });
+  throw new Error(`E2E preflight failed: ${name} at ${baseUrl} is not ready`, { cause: lastError });
 };
 
 export default preflight;

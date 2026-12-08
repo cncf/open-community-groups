@@ -93,8 +93,9 @@ jobs:
           cache-on-failure: true
       - name: Install Tailwind CSS
         uses: ./.github/actions/install-tailwind
-      - name: Build e2e server binary
-        run: cargo build --bin ocg-server
+      # The redirector runs next to the server in the boundaries job of e2e.yml.
+      - name: Build e2e server and redirector binaries
+        run: cargo build --bin ocg-server --bin ocg-redirector
 
   # The npm cache of the e2e jobs in e2e.yml.
   e2e-npm:

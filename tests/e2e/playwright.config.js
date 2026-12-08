@@ -22,18 +22,18 @@ const webServerCommand = process.env.OCG_E2E_SERVER_CMD;
 const webServerTimeout = Number(process.env.OCG_E2E_SERVER_TIMEOUT || 300_000);
 // Repository root used as the working directory for the server command.
 const webServerCwd = path.resolve(__dirname, "../..");
-// Output folder for Playwright's HTML report.
-const reportDir = path.resolve(__dirname, "playwright-report");
-// Output folder for the blob report written in CI, merged into one report by `merge.config.js`.
-const blobReportDir = path.resolve(__dirname, "blob-report");
-// Output folder for Playwright artifacts such as traces and screenshots.
-const resultsDir = path.resolve(__dirname, "test-results");
+// Absolute paths under the folder of the boundary suite. A glob such as `boundaries/**` would
+// match a folder of that name anywhere in the path, the checkout's included.
+const boundariesPattern = new RegExp(
+  `^${path.join(__dirname, "boundaries", path.sep).replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}`,
+  "u",
+);
 // Reporter summarizing browser-health and navigation-retry annotations; never changes the exit status.
 const diagnosticsReporterPath = path.resolve(__dirname, "reporters/diagnostics.js");
 // Preflight script that aborts the run unless the server and psql target the same database.
 const preflightPath = path.resolve(__dirname, "preflight.js");
-// Deterministic browser environment for stable ARIA snapshots, shared by the smoke projects.
-const deepUseOverrides = {
+// Deterministic browser environment for stable ARIA snapshots, shared by every project.
+export const deepUseOverrides = {
   colorScheme: "light",
   locale: "en-US",
   reducedMotion: "reduce",
@@ -45,6 +45,28 @@ const mobileTestPattern = /@mobile/;
 const smokeTestPattern = /@smoke/;
 // Tags that put a phone test on the WebKit mobile smoke project.
 const mobileSmokeTestPattern = /(?=.*@mobile)(?=.*@smoke)/;
+
+/**
+ * Builds the output folders and reporters of a suite. The default suite keeps Playwright's usual
+ * folder names; any other suite adds a suffix to them, so it never empties the folders of a run
+ * of the default suite in flight.
+ * @param {{ blob?: boolean, suffix?: string }} [options] - Folder name suffix, such as
+ *   `-boundaries`, and whether the run writes a blob report instead of the HTML one: CI runs of
+ *   the default suite do, since `merge.config.js` merges their shards into one report
+ *   (parallel.sh moves the blobs into the run archive with OCG_E2E_RUN_ARCHIVE).
+ * @returns {{ outputDir: string, reporter: import("@playwright/test").ReporterDescription[] }}
+ *   Folder for artifacts such as traces and screenshots, and the reporters.
+ */
+export const suiteOutput = ({ blob = Boolean(process.env.CI), suffix = "" } = {}) => ({
+  outputDir: path.resolve(__dirname, `test-results${suffix}`),
+  reporter: [
+    blob
+      ? ["blob", { outputDir: path.resolve(__dirname, "blob-report") }]
+      : ["html", { open: "never", outputFolder: path.resolve(__dirname, `playwright-report${suffix}`) }],
+    ["list"],
+    [diagnosticsReporterPath],
+  ],
+});
 
 const webServer =
   shouldStartServer && webServerCommand
@@ -61,6 +83,8 @@ export default defineConfig({
   testDir: __dirname,
   // Only specs are tests; the `*.test.js` files under scripts/ are `node --test` suites.
   testMatch: ["**/*.spec.js"],
+  // The boundary suite has a configuration and a stack of its own (playwright.boundaries.config.js).
+  testIgnore: [boundariesPattern],
   // Skip the folders tests/e2e/.gitignore lists while looking for specs: another run may be
   // writing to and emptying its results folder, and a folder that vanishes mid-walk fails the run.
   respectGitIgnore: true,
@@ -78,12 +102,7 @@ export default defineConfig({
     // by every project, so a desktop and a mobile test can match the same file.
     toMatchAriaSnapshot: { pathTemplate: "{testFileDir}/{testFileName}-snapshots/{arg}{ext}" },
   },
-  // CI runs write blob reports for the merge-reports job (parallel.sh moves them into the run archive
-  // with OCG_E2E_RUN_ARCHIVE); local runs keep the HTML report.
-  reporter: process.env.CI
-    ? [["blob", { outputDir: blobReportDir }], ["list"], [diagnosticsReporterPath]]
-    : [["html", { open: "never", outputFolder: reportDir }], ["list"], [diagnosticsReporterPath]],
-  outputDir: resultsDir,
+  ...suiteOutput(),
   use: {
     baseURL,
     screenshot: "only-on-failure",

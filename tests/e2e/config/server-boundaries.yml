@@ -1,0 +1,84 @@
+# E2E server configuration of the boundary suite (tests/e2e/boundaries).
+#
+# The same as server.yml, plus enforced rate limits with two small budgets the
+# suite exhausts. A dedicated file avoids environment overrides of tagged enums
+# and lists. Everything between this comment and the rate limit block at the
+# end must match server.yml (scripts/boundaries-config.test.js checks it).
+email:
+  from_address: noreply@test.com
+  from_name: Test
+  smtp:
+    host: localhost
+    # Nothing listens here; a local mail catcher on its usual port (1025) would
+    # deliver the suite's emails and change the notification rows tests assert.
+    port: 19025
+    username: ""
+    password: ""
+external_payments:
+  allowed_countries:
+    - US
+  default_payment_window_hours: 72
+  max_payment_window_hours: 336
+images:
+  provider: db
+meetings:
+  zoom:
+    account_id: account-id
+    client_id: client-id
+    client_secret: client-secret
+    enabled: true
+    host_pool_users:
+      - host@example.com
+    max_participants: 100
+    max_simultaneous_meetings_per_host: 1
+    webhook_secret_token: whsec_zoom_e2e
+payments:
+  provider: stripe
+  mode: test
+  connected_webhook_secret: whsec_connect_e2e
+  secret_key: sk_test_e2e
+  ticket_tax_api_version: 2026-07-29.preview
+  webhook_secret: whsec_e2e
+server:
+  addr: 127.0.0.1:9001
+  allow_image_hotlinking: false
+  badges:
+    signing_key:
+      key_id: e2e-key
+      private_jwk:
+        crv: Ed25519
+        d: BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc
+        kty: OKP
+        x: 6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw
+    verification_keys: []
+  base_url: http://127.0.0.1:9001
+  cookie:
+    secure: false
+  login:
+    email: true
+    github: false
+    linuxfoundation: false
+  oauth2: {}
+  oidc: {}
+  # The suite sends a different X-Forwarded-For address in every test, so tests
+  # never share a client. Requests without the header (the preflight, the
+  # launcher) are not limited.
+  rate_limit:
+    client_ip:
+      source: header
+      header: x-forwarded-for
+      trusted_proxies:
+        - 127.0.0.1
+    # Only the budgets the suite exhausts; the rest keep their generous
+    # defaults for the fixtures and the other specs. A request of
+    # explore_search comes back twelve seconds after the first one is spent:
+    # long enough for a test to spend the rest and still be over the limit,
+    # short enough to wait for.
+    limits:
+      explore_search:
+        burst: 5
+        period_secs: 60
+      image_uploads:
+        burst: 1
+        period_secs: 600
+    mode: enforce

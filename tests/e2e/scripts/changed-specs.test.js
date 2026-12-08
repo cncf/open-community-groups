@@ -11,6 +11,8 @@ import { listModules } from "./suite-modules.js";
 
 // Suite fixture: specs importing spec-local helpers, shared modules and root modules.
 const E2E_FILES = {
+  "boundaries/helpers.js": 'import "../data-graphs/users.js";',
+  "boundaries/redirector.spec.js": 'import "./helpers.js";\nimport "../site/common/public-pages.js";',
   "dashboard/group/events/aria.spec.js": 'import "./helpers.js";',
   "dashboard/group/events/aria.spec.js-snapshots/form.aria.yml": "- form",
   "dashboard/group/events/events.spec.js": 'import { open } from "./helpers.js";',
@@ -132,6 +134,26 @@ describe("selectSpecs", () => {
         "dashboard/group/events/events.spec.js",
         "dashboard/group/members/members.spec.js",
         "site/home/home.spec.js",
+        "workflows/auth/auth.spec.js",
+      ],
+    });
+  });
+
+  test("leaves the boundary suite out, changed or importing a changed module", () => {
+    assert.deepEqual(select(["boundaries/redirector.spec.js", "boundaries/helpers.js"]), {
+      skipped: [],
+      specs: [],
+    });
+    assert.deepEqual(select(["site/common/public-pages.js"]).specs, [
+      "site/common/aria.spec.js",
+      "site/home/home.spec.js",
+    ]);
+    // The boundary spec importing the data graph does not count towards the cap either
+    assert.deepEqual(select(["data-graphs/users.js"], 3), {
+      skipped: [],
+      specs: [
+        "dashboard/group/events/aria.spec.js",
+        "dashboard/group/events/events.spec.js",
         "workflows/auth/auth.spec.js",
       ],
     });
@@ -263,10 +285,11 @@ describe("splitIntoChunks", () => {
 
 describe("command line", () => {
   test("prints the chunk matrix and the spec count for the suite", () => {
-    // Change two specs of the suite, whichever they are, and a root module that never expands
+    // Change two specs of the suite, whichever they are outside the boundary suite, and a root
+    // module that never expands
     const suiteSpecs = listModules(SUITE_DIR)
       .map((path) => relative(SUITE_DIR, path).split(sep).join("/"))
-      .filter((path) => path.endsWith(".spec.js"))
+      .filter((path) => path.endsWith(".spec.js") && !path.startsWith("boundaries/"))
       .sort()
       .slice(0, 2);
     const changed = JSON.stringify([

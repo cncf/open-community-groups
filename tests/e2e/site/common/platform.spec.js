@@ -17,6 +17,7 @@ import {
 } from "../../seed.js";
 import {
   buildE2eUrl,
+  installCspViolationCollector,
   logInWithSeededUser,
   navigateToPath,
   waitForActionResponse,
@@ -131,45 +132,6 @@ const EXPECTED_CSP_DIRECTIVES = [
   "object-src 'none'",
   "base-uri 'self'",
 ];
-
-/**
- * Installs CSP violation collectors across both document events and Playwright-level console
- * and requestfailed hooks so violations inside dedicated blob workers are also captured.
- * @param {import("@playwright/test").Page} page Playwright page.
- * @returns {Promise<{read: () => Promise<Array<object>>}>} Collector handle.
- */
-const installCspViolationCollector = async (page) => {
-  const externalViolations = [];
-  page.on("console", (message) => {
-    if (message.type() === "error" && /content security policy/i.test(message.text())) {
-      externalViolations.push({ source: "console", text: message.text() });
-    }
-  });
-  page.on("requestfailed", (request) => {
-    const errorText = request.failure()?.errorText || "";
-    if (/ERR_BLOCKED_BY_CSP/i.test(errorText)) {
-      externalViolations.push({ errorText, source: "requestfailed", url: request.url() });
-    }
-  });
-  await page.addInitScript(() => {
-    window.__OCG_CSP_VIOLATIONS__ = [];
-    document.addEventListener("securitypolicyviolation", (event) => {
-      window.__OCG_CSP_VIOLATIONS__.push({
-        blockedURI: event.blockedURI,
-        effectiveDirective: event.effectiveDirective,
-        pageUrl: window.location.href,
-        violatedDirective: event.violatedDirective,
-      });
-    });
-  });
-
-  return {
-    read: async () => {
-      const domViolations = await page.evaluate(() => window.__OCG_CSP_VIOLATIONS__ ?? []);
-      return [...domViolations, ...externalViolations];
-    },
-  };
-};
 
 test.describe("site platform request contracts", () => {
   test("health check is readiness-only", async ({ request }) => {

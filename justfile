@@ -22,8 +22,9 @@
 #     OCG_E2E_DB_USER             - E2E database user (default: OCG_DB_USER)
 #     OCG_E2E_BASE_URL            - E2E server base URL (default: http://127.0.0.1:9001)
 #
-#   E2E isolated runs (`just e2e-tests-parallel` and `just e2e-check`; tests/e2e/scripts/parallel.sh lists every option):
-#     OCG_E2E_PARALLEL_WORKERS    - Number of workers, each with its own database and server (default: 4, or 1 for e2e-check)
+#   E2E isolated runs (`just e2e-tests-parallel`, `just e2e-check` and `just e2e-tests-boundaries`; tests/e2e/scripts/parallel.sh lists every option):
+#     OCG_E2E_PARALLEL_WORKERS    - Number of workers, each with its own database and server (default: 4, or 1 for e2e-check; always 1 for e2e-tests-boundaries)
+#     OCG_E2E_REDIRECTOR_BINARY   - Prebuilt redirector binary for e2e-tests-boundaries to run instead of building one (default: unset; tests/e2e/scripts/boundaries.sh lists its options)
 #     OCG_E2E_SERVER_BINARY       - Prebuilt server binary to run instead of building one (default: unset)
 #
 # Please don't forget to set up the tern config files (tern.conf, tern-tests.conf, and
@@ -471,6 +472,11 @@ e2e-server-env command *args:
 # Run the Playwright e2e test suite (extra arguments are forwarded to Playwright).
 e2e-tests *args:
     cd tests/e2e && PATH="{{ pg_bin }}:$PATH" npx playwright test --config playwright.config.js {{ args }}
+
+# Run the boundary suite (tests/e2e/boundaries) on an isolated stack of its own, a server with enforced rate limits plus the redirector, next to any other e2e run (extra arguments are forwarded to Playwright).
+[positional-arguments]
+e2e-tests-boundaries *args: e2e-db-guard
+    PATH="{{ pg_bin }}:$PATH" "{{ source_dir }}/tests/e2e/scripts/boundaries.sh" "$@"
 
 # Run the chromium e2e projects, or the --project arguments given, with OCG_E2E_PARALLEL_WORKERS isolated workers (extra arguments are forwarded to Playwright).
 [positional-arguments]
