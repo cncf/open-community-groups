@@ -1,4 +1,10 @@
 import { expect, test } from "../../fixtures.js";
+import { setupTicketOffer } from "../../data-graphs/events.js";
+import {
+  resetExternalPaymentFixtures,
+  setExternalPaymentInstructions,
+  setupLapsedCheckoutHold,
+} from "../../data-graphs/payments.js";
 import { queryE2eDatabase } from "../../database.js";
 import { TEST_COMMUNITY_NAME, TEST_EXTERNAL_PAYMENT_EVENTS, TEST_USER_IDS } from "../../seed.js";
 import {
@@ -23,11 +29,8 @@ import {
   openExternalAttendeesTab,
   openExternalEvent,
   openMarkPaidDialog,
-  resetExternalPaymentFixtures,
   startExternalCheckout,
 } from "./external-helpers.js";
-
-const INVITATION_OFFER_ID = "59555555-5555-5555-5555-555555555926";
 
 test.describe("external payment journeys", () => {
   test.beforeEach(() => {
@@ -284,13 +287,11 @@ test.describe("external payment journeys", () => {
     await expect(secondDialog).toContainText("E2E Member Two");
 
     // Release the older response after the second attendee owns the modal.
-    const firstResponse = organizerExternalGroupPage.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        response.url().endsWith(`/purchases/${firstPurchaseId}/external-payment`),
-    );
-    releaseFirstResponse();
-    await firstResponse;
+    await waitForActionResponse(organizerExternalGroupPage, releaseFirstResponse, {
+      method: "POST",
+      pathname: `/dashboard/group/events/${event.id}/purchases/${firstPurchaseId}/external-payment`,
+      status: 204,
+    });
 
     // The older success cannot close or retarget the newer attendee's modal.
     await expect(secondDialog).toBeVisible();
@@ -353,15 +354,15 @@ test.describe("external payment journeys", () => {
     });
 
     // Submit the stale modal and verify its conflict refreshes availability.
-    const [soldOutResponse] = await Promise.all([
-      member2Page.waitForResponse(
-        (response) =>
-          response.request().method() === "POST" &&
-          response.url().includes(`/event/${event.id}/checkout`) &&
-          response.status() === 409,
-      ),
-      getCheckoutButton(member2Page).click(),
-    ]);
+    const soldOutResponse = await waitForActionResponse(
+      member2Page,
+      () => getCheckoutButton(member2Page).click(),
+      {
+        method: "POST",
+        pathname: `/${TEST_COMMUNITY_NAME}/event/${event.id}/checkout`,
+        status: 409,
+      },
+    );
     expect(await soldOutResponse.json()).toMatchObject({
       conflict: "ticket-type-sold-out",
     });
@@ -398,11 +399,7 @@ test.describe("external payment journeys", () => {
 
     // Expire the replacement hold and verify the public page releases it.
     await startExternalCheckout(member2Page, event);
-    queryE2eDatabase(`
-      update event_purchase
-      set hold_expires_at = current_timestamp - interval '1 minute'
-      where event_id = '${event.id}' and user_id = '${TEST_USER_IDS.member2}';
-    `);
+    setupLapsedCheckoutHold({ eventId: event.id, userId: TEST_USER_IDS.member2 });
     await openExternalEvent(member2Page, event);
     await expect(getAttendButton(member2Page)).toContainText("Get ticket");
     await expect
@@ -457,28 +454,15 @@ test.describe("external payment journeys", () => {
   test("claims an invitation into an external pending payment", async ({ pending1Page }) => {
     const event = TEST_EXTERNAL_PAYMENT_EVENTS.invitation;
 
-    // Seed a pending organizer invitation for the dedicated external event.
-    queryE2eDatabase(`
-      insert into admission_offer (
-        admission_offer_id,
-        event_id,
-        event_ticket_type_id,
-        expires_at,
-        organizer_user_id,
-        source,
-        status,
-        user_id
-      ) values (
-        '${INVITATION_OFFER_ID}',
-        '${event.id}',
-        '${event.ticketTypeId}',
-        current_timestamp + interval '5 days',
-        '${TEST_USER_IDS.organizer1}',
-        'organizer_invitation',
-        'pending',
-        '${TEST_USER_IDS.pending1}'
-      );
-    `);
+    // Seed a pending organizer invitation that outlasts the event's 48-hour payment window.
+    setupTicketOffer({
+      eventId: event.id,
+      expiresIn: "5 days",
+      source: "organizer_invitation",
+      status: "pending",
+      ticketTypeId: event.ticketTypeId,
+      userId: TEST_USER_IDS.pending1,
+    });
 
     // Claim the offer from the attendee dashboard through external checkout.
     await navigateToPath(pending1Page, "/dashboard/user?tab=invitations");
@@ -560,12 +544,10 @@ test.describe("external payment journeys", () => {
     const longPaymentReference = `REFERENCE-${"R".repeat(96)}`;
 
     // Store multiline instructions before checkout snapshots the payment details.
-    queryE2eDatabase(`
-      update event
-      set external_payment_instructions = $$Transfer to account 1234
-Use this unbroken bank code: ${longInstructionToken}$$
-      where event_id = '${event.id}';
-    `);
+    setExternalPaymentInstructions({
+      eventId: event.id,
+      instructions: `Transfer to account 1234\nUse this unbroken bank code: ${longInstructionToken}`,
+    });
 
     // Create a pending purchase and inspect its compact payment details.
     await startExternalCheckout(member1Page, event);

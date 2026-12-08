@@ -1,3 +1,4 @@
+- /children: deep-equal
 - paragraph: No group team members match these filters.
 - paragraph: "1 selected group has no matching team members:"
 - list "1 selected group has no matching team members:":

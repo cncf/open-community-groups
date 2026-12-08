@@ -1,5 +1,6 @@
+- /children: deep-equal
 - navigation "Event form sections":
-  - text: ""
+  - text: Event
   - list "Event":
     - listitem:
       - button "Details"

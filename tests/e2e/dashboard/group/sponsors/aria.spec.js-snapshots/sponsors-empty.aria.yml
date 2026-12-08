@@ -1,3 +1,4 @@
+- /children: deep-equal
 - text: Sponsors
 - link "Open documentation":
   - /url: /docs#/guides/group-dashboard?id=sponsors-reusable-profiles
@@ -13,5 +14,5 @@
   - rowgroup:
     - row "This group does not have any sponsors yet. You can add sponsors by clicking on the Add Sponsor button in the top right corner.":
       - cell "This group does not have any sponsors yet. You can add sponsors by clicking on the Add Sponsor button in the top right corner.":
-        - text: ""
+        - text: This group does not have any sponsors yet.
         - paragraph: You can add sponsors by clicking on the Add Sponsor button in the top right corner.

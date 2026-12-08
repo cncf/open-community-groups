@@ -23,6 +23,7 @@ import {
   futureDate,
   navigateToPath,
   selectTimezone,
+  setToggleChecked,
   uniqueName,
   waitForActionResponse,
 } from "../../utils.js";
@@ -490,46 +491,34 @@ test.describe("event management workflows", () => {
         title: "General Admission",
       });
       await openDetailsSection(organizerGroupPage);
-      if (values.testEvent) {
-        await organizerGroupPage.locator("#toggle_test_event").check({ force: true });
-      } else {
-        await organizerGroupPage.locator("#toggle_test_event").uncheck({ force: true });
-      }
-      if (values.waitlistEnabled) {
-        await organizerGroupPage.locator("#toggle_waitlist_enabled").check({ force: true });
-      } else {
-        await organizerGroupPage.locator("#toggle_waitlist_enabled").uncheck({ force: true });
-      }
-      if (values.attendeeApprovalRequired) {
-        await organizerGroupPage.locator("#toggle_attendee_approval_required").check({ force: true });
-      } else {
-        await organizerGroupPage.locator("#toggle_attendee_approval_required").uncheck({ force: true });
-      }
+      await setToggleChecked(organizerGroupPage.locator("#toggle_test_event"), values.testEvent);
+      await setToggleChecked(organizerGroupPage.locator("#toggle_waitlist_enabled"), values.waitlistEnabled);
+      await setToggleChecked(
+        organizerGroupPage.locator("#toggle_attendee_approval_required"),
+        values.attendeeApprovalRequired,
+      );
       await organizerGroupPage.locator("#meetup_url").fill(values.meetupUrl);
       await organizerGroupPage.locator("#luma_url").fill(values.lumaUrl);
       await fillMultipleInputs(organizerGroupPage.locator('multiple-inputs[field-name="tags"]'), values.tags);
       await uploadGalleryImages(organizerGroupPage, "photos_urls", values.galleryPaths);
 
       // Fill registration questions for this values set.
-      await organizerGroupPage.locator('button[data-section="questions"]').click({ force: true });
+      await organizerGroupPage.locator('button[data-section="questions"]').click();
       await setRegistrationQuestions(organizerGroupPage, values.registrationQuestions);
 
       // Fill hosts and speakers for this values set.
-      await organizerGroupPage.locator('button[data-section="contributors"]').click({ force: true });
+      await organizerGroupPage.locator('button[data-section="contributors"]').click();
       await setEventPeople(organizerGroupPage, values);
 
       // Fill date, venue, and meeting details for this values set.
-      await organizerGroupPage.locator('button[data-section="date-venue"]').click({
-        force: true,
-      });
+      await organizerGroupPage.locator('button[data-section="date-venue"]').click();
       await selectTimezone(organizerGroupPage, values.timezone);
       await organizerGroupPage.locator("#starts_at").fill(values.startsAt);
       await organizerGroupPage.locator("#ends_at").fill(values.endsAt);
-      if (values.eventReminderEnabled) {
-        await organizerGroupPage.locator("#toggle_event_reminder_enabled").check({ force: true });
-      } else {
-        await organizerGroupPage.locator("#toggle_event_reminder_enabled").uncheck({ force: true });
-      }
+      await setToggleChecked(
+        organizerGroupPage.locator("#toggle_event_reminder_enabled"),
+        values.eventReminderEnabled,
+      );
       await fillEventVenue(organizerGroupPage, {
         address: values.venueAddress,
         city: values.venueCity,
@@ -548,14 +537,10 @@ test.describe("event management workflows", () => {
       // Fill CFS fields for this values set.
       const cfsSectionButton = organizerGroupPage.locator('button[data-section="cfs"]');
       await cfsSectionButton.scrollIntoViewIfNeeded();
-      await cfsSectionButton.click({ force: true });
-      await organizerGroupPage.locator("#toggle_cfs_enabled").check({ force: true });
-      await organizerGroupPage.locator("#cfs_starts_at").fill(values.cfsStartsAt, {
-        force: true,
-      });
-      await organizerGroupPage.locator("#cfs_ends_at").fill(values.cfsEndsAt, {
-        force: true,
-      });
+      await cfsSectionButton.click();
+      await setToggleChecked(organizerGroupPage.locator("#toggle_cfs_enabled"), true);
+      await organizerGroupPage.locator("#cfs_starts_at").fill(values.cfsStartsAt);
+      await organizerGroupPage.locator("#cfs_ends_at").fill(values.cfsEndsAt);
       await fillMarkdownEditor(organizerGroupPage, "cfs_description", values.cfsDescription);
 
       // Fill the event labels for this values set.

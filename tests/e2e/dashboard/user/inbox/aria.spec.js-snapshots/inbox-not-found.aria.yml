@@ -1,3 +1,4 @@
+- /children: deep-equal
 - region "Inbox":
   - text: This conversation isn't in your Inbox. Inbox
   - link "Open documentation":
@@ -15,5 +16,5 @@
     - rowgroup:
       - row "No conversations yet Use Contact in the Organizers section of an event page to ask a question.":
         - cell "No conversations yet Use Contact in the Organizers section of an event page to ask a question.":
-          - text: ""
+          - text: No conversations yet
           - paragraph: Use Contact in the Organizers section of an event page to ask a question.

@@ -1,4 +1,5 @@
 import { expect, test, testAtBothWidths } from "../../fixtures.js";
+import { ageEmailVerificationCode, deleteUserByUsername } from "../../data-graphs/users.js";
 import { TEST_USER_CREDENTIALS } from "../../seed.js";
 import {
   buildAuthUser,
@@ -9,8 +10,6 @@ import {
   waitForActionResponse,
 } from "../../utils.js";
 import {
-  ageEmailVerificationCode,
-  deleteUserByUsername,
   fillSignUpForm,
   logInWithEmail,
   readUserIdByUsername,
@@ -34,6 +33,8 @@ test.describe("authentication", () => {
     const encodedNextUrl = encodeURIComponent(nextUrl);
     const loginForm = page.getByRole("form", { name: "Log In" });
     await expect(loginForm).toHaveAttribute("action", `/log-in?next_url=${encodedNextUrl}`);
+    await expect(loginForm.getByLabel("Username")).toHaveAttribute("name", "username");
+    await expect(loginForm.getByLabel("Password")).toHaveAttribute("name", "password");
     await expect(loginForm.getByLabel("Username")).toHaveAttribute("autocomplete", "username");
     await expect(loginForm.getByLabel("Username")).toHaveAttribute("required", "");
     await expect(loginForm.getByRole("textbox", { name: "Password required" })).toHaveAttribute(

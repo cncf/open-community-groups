@@ -1,3 +1,4 @@
+- /children: deep-equal
 - table "Co-hosted events list":
   - rowgroup:
     - row "Event Owning group Status Actions":

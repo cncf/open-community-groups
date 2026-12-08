@@ -1,9 +1,10 @@
 import { expect, test } from "../../../fixtures.js";
 
-import { queryCount, queryE2eDatabase, queryE2eDatabaseRows, sqlString, sqlUuid } from "../../../database.js";
+import { queryCount, queryE2eDatabaseRows, sqlString, sqlUuid } from "../../../database.js";
 import {
   cleanupEventsByIds,
   insertOwnedEvent,
+  publishOwnedEvent,
   setupLabeledSessionEvent,
 } from "../../../data-graphs/events.js";
 import { cleanupTemporaryGroup, setupTemporaryGroup } from "../../../data-graphs/groups.js";
@@ -929,11 +930,7 @@ test.describe("group dashboard event editor", () => {
     const sourceLabelIds = listEventLabels(sourceEventId).map((label) => label.id);
 
     // The copy selector searches published events, so publish the source without notifications.
-    queryE2eDatabase(`
-      update event
-      set published = true, published_at = current_timestamp, published_by = '${TEST_USER_IDS.organizer1}'
-      where event_id = '${sourceEventId}'
-    `);
+    publishOwnedEvent({ eventId: sourceEventId, publishedByUserId: TEST_USER_IDS.organizer1 });
 
     // Open the add form and copy the source event.
     await navigateToPath(organizerGroupPage, "/dashboard/group?tab=events");

@@ -1,5 +1,8 @@
 import { queryCount, queryE2eDatabase, sqlString, sqlUuid } from "../database.js";
-import { TEST_USER_IDS } from "../seed.js";
+import { TEST_REGISTRATION_WINDOW_EVENTS, TEST_USER_IDS } from "../seed.js";
+
+/** Seeded organizer invitation of member2 that `resetClosedWindowManualInvitation` recreates. */
+export const CLOSED_MANUAL_INVITATION_OFFER_ID = "59555555-5555-5555-5555-555555555910";
 
 /**
  * Removes a pending community team invitation by exact owner identifiers.
@@ -68,6 +71,55 @@ export const countTeamInvitationAuditLogs = ({ action, communityId, groupId, use
     where action = ${sqlString(action)}
     and actor_user_id = ${sqlUuid(userId)}
     ${scopeFilter};
+  `);
+};
+
+/**
+ * Restores member2's pending organizer invitation on the seeded event whose registration closed,
+ * after a test claimed it: deletes member2's purchase, attendee and offer rows of the event and
+ * inserts the seeded offer again for its first ticket type.
+ * @returns {void}
+ */
+export const resetClosedWindowManualInvitation = () => {
+  const eventId = sqlUuid(TEST_REGISTRATION_WINDOW_EVENTS.questionsManualInviteClosed.id);
+  const userId = sqlUuid(TEST_USER_IDS.member2);
+
+  queryE2eDatabase(`
+    delete from event_purchase
+    where event_id = ${eventId}
+    and user_id = ${userId};
+
+    delete from event_attendee
+    where event_id = ${eventId}
+    and user_id = ${userId};
+
+    delete from admission_offer
+    where event_id = ${eventId}
+    and user_id = ${userId};
+
+    insert into admission_offer (
+      admission_offer_id,
+      event_id,
+      event_ticket_type_id,
+      expires_at,
+      source,
+      status,
+      user_id
+    ) values (
+      ${sqlUuid(CLOSED_MANUAL_INVITATION_OFFER_ID)},
+      ${eventId},
+      (
+        select event_ticket_type_id
+        from event_ticket_type
+        where event_id = ${eventId}
+        order by "order"
+        limit 1
+      ),
+      '2099-12-31 00:00:00+00',
+      'organizer_invitation',
+      'pending',
+      ${userId}
+    );
   `);
 };
 

@@ -5,6 +5,7 @@ import {
   queryE2eDatabaseRows,
   sqlNullableString,
   sqlString,
+  sqlTextArray,
   sqlUuid,
 } from "../database.js";
 import {
@@ -35,19 +36,15 @@ export const cleanupCommunityTaxonomyItem = ({ itemId, kind }) => {
 };
 
 /**
- * Deletes event categories with an exact name in any community, for categories a test named.
- * @param {string} name - Unique category name used by the test.
+ * Deletes event categories, group categories or regions with any of the given names in any
+ * community, for items a test named.
+ * @param {{ kind: "eventCategory" | "groupCategory" | "region", names: string[] }} options -
+ *   Taxonomy kind and the unique names used by the test.
  */
-export const cleanupEventCategoriesByName = (name) => {
-  queryE2eDatabase(`delete from event_category where name = ${sqlString(name)};`);
-};
+export const cleanupCommunityTaxonomyItemsByName = ({ kind, names }) => {
+  const table = TAXONOMY_TABLES[kind];
 
-/**
- * Deletes regions with an exact name in any community, for regions a test named.
- * @param {string} name - Unique region name used by the test.
- */
-export const cleanupRegionsByName = (name) => {
-  queryE2eDatabase(`delete from region where name = ${sqlString(name)};`);
+  queryE2eDatabase(`delete from ${table} where name = any(${sqlTextArray(names)});`);
 };
 
 /**

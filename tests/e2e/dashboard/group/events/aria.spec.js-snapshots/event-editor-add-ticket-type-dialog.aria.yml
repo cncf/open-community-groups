@@ -1,3 +1,4 @@
+- /children: deep-equal
 - dialog "Add ticket type":
   - heading "Add ticket type" [level=3]
   - button "Close modal"

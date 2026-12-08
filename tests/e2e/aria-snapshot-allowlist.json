@@ -1,0 +1,10 @@
+[
+  {
+    "file": "site/docs/aria.spec.js-snapshots/docs-sidebar-mobile.aria.yml",
+    "reason": "Docsify builds the sidebar from docs/_sidebar.md and the docs/index.md headings, so the file keeps the heading link, the Overview entry and one heading link, not the guide list or heading names."
+  },
+  {
+    "file": "site/docs/aria.spec.js-snapshots/docs-sidebar.aria.yml",
+    "reason": "Docsify builds the sidebar from docs/_sidebar.md and the docs/index.md headings, so the file keeps the heading link, the Overview entry and one heading link, not the guide list or heading names."
+  }
+]

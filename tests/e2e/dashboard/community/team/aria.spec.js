@@ -13,6 +13,7 @@ test.describe("community dashboard team ARIA snapshots", () => {
     await expectTeamViews({ owned, page: adminCommunityPage });
   });
 
+  // The community dashboard's representative full capture in the mobile desktop version.
   test("matches the views in the mobile desktop version @mobile", async ({ adminCommunityPage, owned }) => {
     await enableDesktopVersion(adminCommunityPage);
     await expectTeamViews({ owned, page: adminCommunityPage });

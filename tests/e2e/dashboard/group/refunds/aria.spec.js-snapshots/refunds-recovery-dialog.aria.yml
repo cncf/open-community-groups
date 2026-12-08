@@ -1,3 +1,4 @@
+- /children: deep-equal
 - dialog "Complete refund recovery":
   - heading "Complete refund recovery" [level=3]
   - button "Close modal"

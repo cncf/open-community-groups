@@ -1,5 +1,5 @@
 import { expect, test, testAtBothWidths } from "../../fixtures.js";
-import { queryE2eDatabase, sqlUuid } from "../../database.js";
+import { setEventVenue } from "../../data-graphs/events.js";
 import {
   TEST_CANCELED_PUBLIC_EVENT,
   TEST_COHOSTED_EVENT,
@@ -851,11 +851,7 @@ test.describe("event page - phone layout @mobile", () => {
   test("an event without coordinates keeps its address pill and directions", async ({ owned, page }) => {
     // Create an in-person event that stores its address but no coordinates.
     const event = owned.event({ groupId: TEST_GROUP_IDS.community1.alpha, kind: "in-person" });
-    queryE2eDatabase(`
-      update event
-      set venue_city = 'Chicago', venue_name = 'Harbor Hall'
-      where event_id = ${sqlUuid(event.eventId)}
-    `);
+    setEventVenue({ eventId: event.eventId, venueCity: "Chicago", venueName: "Harbor Hall" });
 
     // Load the event.
     await navigateToEvent(page, TEST_COMMUNITY_NAME, TEST_GROUP_SLUG, event.slug);

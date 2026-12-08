@@ -1,7 +1,13 @@
 import { expect, test } from "../../../fixtures.js";
 import { cleanupEventsByIds, setupTicketAllocationEvent } from "../../../data-graphs/events.js";
+import {
+  ENDED_PRICE_APPROVAL_OFFER_ID,
+  ENDED_PRICE_WAITLIST_OFFER_ID,
+  resetEndedPriceOffers,
+} from "../../../data-graphs/invitation-requests.js";
 import { cleanupEventEnrollment, setupEventInvitation } from "../../../data-graphs/invitations.js";
-import { queryE2eDatabase } from "../../../database.js";
+import { resetPaidOfferCheckout } from "../../../data-graphs/payments.js";
+import { resetPaidOfferWaitlistOffer } from "../../../data-graphs/waitlist.js";
 import { enableDesktopVersion } from "../../../snapshots.js";
 import {
   TEST_COMMUNITY_NAME,
@@ -22,20 +28,11 @@ import {
 import { clearEventAttendeeState, openUserDashboardPath } from "../helpers.js";
 import { openEventOfferActions, readInvitationsMenuCount } from "./helpers.js";
 
-const ENDED_PRICE_APPROVAL_OFFER_ID = "59555555-5555-5555-5555-555555555923";
-
-const ENDED_PRICE_WAITLIST_OFFER_ID = "59555555-5555-5555-6555-555555555923";
-
 /** Event-user pair whose organizer invitation the claim and decline tests own. */
 const EVENT_INVITATION = {
   eventId: TEST_EVENT_IDS.alpha.two,
   userId: TEST_USER_IDS.pending1,
 };
-
-const PAID_OFFER_CHECKOUT_ID = "59555555-5555-5555-5555-555555555916";
-
-const PAID_OFFER_TICKET_TYPE_ID = "56555555-5555-5555-5555-555555555916";
-
 test.describe("user dashboard invitations view — event offers", () => {
   test("paid offer claims normalize discounts and follow checkout redirects", async ({ pending1Page }) => {
     const event = TEST_TICKETING_EVENTS.paidOffers;
@@ -546,115 +543,3 @@ test.describe("user dashboard invitations view on phones @mobile", () => {
     await expect(sheet).not.toHaveCSS("position", "fixed");
   });
 });
-
-/** Restores approval and waitlist offers after their shared ticket price ends. */
-const resetEndedPriceOffers = () => {
-  const eventId = TEST_REGISTRATION_WINDOW_EVENTS.priceEnded.id;
-
-  queryE2eDatabase(`
-    delete from event_purchase
-    where event_id = '${eventId}'
-    and user_id in ('${TEST_USER_IDS.pending1}', '${TEST_USER_IDS.pending2}');
-
-    delete from event_attendee
-    where event_id = '${eventId}'
-    and user_id in ('${TEST_USER_IDS.pending1}', '${TEST_USER_IDS.pending2}');
-
-    delete from admission_offer
-    where event_id = '${eventId}'
-    and user_id in ('${TEST_USER_IDS.pending1}', '${TEST_USER_IDS.pending2}');
-
-    update event_invitation_request
-    set
-      status = 'accepted',
-      reviewed_at = current_timestamp - interval '2 days',
-      reviewed_by = '${TEST_USER_IDS.organizer1}'
-    where event_id = '${eventId}'
-    and user_id = '${TEST_USER_IDS.pending1}';
-
-    insert into admission_offer (
-      admission_offer_id,
-      amount_minor,
-      currency_code,
-      discount_amount_minor,
-      event_id,
-      event_ticket_type_id,
-      expires_at,
-      source,
-      status,
-      ticket_title,
-      user_id
-    ) values (
-      '${ENDED_PRICE_APPROVAL_OFFER_ID}',
-      0,
-      null,
-      0,
-      '${eventId}',
-      '56555555-5555-5555-5555-555555555923',
-      current_timestamp + interval '5 days',
-      'approval',
-      'pending',
-      'Ended sales pass',
-      '${TEST_USER_IDS.pending1}'
-    ), (
-      '${ENDED_PRICE_WAITLIST_OFFER_ID}',
-      0,
-      null,
-      0,
-      '${eventId}',
-      '56555555-5555-5555-5555-555555555923',
-      current_timestamp + interval '5 days',
-      'waitlist',
-      'pending',
-      'Ended sales pass',
-      '${TEST_USER_IDS.pending2}'
-    );
-  `);
-};
-
-const resetPaidOfferCheckout = () => {
-  // The lifecycle trigger allows pending -> checkout_pending, so the canceled hold can be reopened in place.
-  queryE2eDatabase(`
-    update admission_offer
-    set status = 'checkout_pending', updated_at = current_timestamp
-    where admission_offer_id = '${PAID_OFFER_CHECKOUT_ID}'
-    and status = 'pending';
-
-    update event_purchase
-    set
-      hold_expires_at = current_timestamp + interval '5 days',
-      status = 'pending',
-      updated_at = current_timestamp
-    where event_purchase_id = '${PAID_OFFER_CHECKOUT_ID}'
-    and status = 'expired';
-  `);
-};
-
-const resetPaidOfferWaitlistOffer = () => {
-  const eventId = TEST_TICKETING_EVENTS.paidOffers.id;
-
-  // Declined offers cannot become pending again, so replace the row with the seeded one.
-  queryE2eDatabase(`
-    delete from admission_offer
-    where event_id = '${eventId}'
-    and user_id = '${TEST_USER_IDS.member1}'
-    and source = 'waitlist'
-    and status = 'declined';
-
-    insert into admission_offer (event_id, event_ticket_type_id, expires_at, source, status, user_id)
-    select
-      '${eventId}',
-      '${PAID_OFFER_TICKET_TYPE_ID}',
-      current_timestamp + interval '7 days',
-      'waitlist',
-      'pending',
-      '${TEST_USER_IDS.member1}'
-    where not exists (
-      select 1
-      from admission_offer
-      where event_id = '${eventId}'
-      and user_id = '${TEST_USER_IDS.member1}'
-      and status in ('checkout_pending', 'pending')
-    );
-  `);
-};

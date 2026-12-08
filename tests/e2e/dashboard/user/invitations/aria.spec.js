@@ -9,7 +9,7 @@ import {
   setupGroupTeamInvitation,
 } from "../../../data-graphs/invitations.js";
 import { TEST_COMMUNITY_IDS, TEST_GROUP_IDS, TEST_USER_IDS } from "../../../seed.js";
-import { enableDesktopVersion, expectAriaSnapshot, expectPageLayout } from "../../../snapshots.js";
+import { expectAriaSnapshot, expectPageLayout } from "../../../snapshots.js";
 import { openUserDashboardView } from "../aria-helpers.js";
 
 // Name of the owned event the user without data is invited to; its dates are matched with regexes.
@@ -19,11 +19,6 @@ const INVITED_EVENT_NAME = "E2E ARIA invited event";
 // decline and restore the seeded ones.
 test.describe("user dashboard invitations ARIA snapshots", () => {
   test("matches the desktop views", async ({ emptyUserPage, owned }) => {
-    await expectInvitationsViews({ emptyUserPage, owned });
-  });
-
-  test("matches the views in the mobile desktop version @mobile", async ({ emptyUserPage, owned }) => {
-    await enableDesktopVersion(emptyUserPage);
     await expectInvitationsViews({ emptyUserPage, owned });
   });
 

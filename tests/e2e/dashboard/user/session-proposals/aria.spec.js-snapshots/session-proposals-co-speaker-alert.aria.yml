@@ -1,2 +1,3 @@
+- /children: deep-equal
 - alert:
   - paragraph: You have 1 co-speaker invitation waiting for your response

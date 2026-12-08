@@ -55,30 +55,24 @@ export const postStripe = async (request, { endpoint, body, secret, signature, t
   });
 };
 
-/** Builds the Zoom `x-zm-signature` header (`v0=<hmac>` over `v0:<timestamp>:<body>`). */
-export const signZoom = (body, secret, timestamp) => {
-  const signature = createHmac("sha256", secret).update(`v0:${timestamp}:${body}`).digest("hex");
-
-  return `v0=${signature}`;
-};
-
-/**
- * Signs and posts a Zoom webhook with the timestamp header the server validates against.
- * Pass `signature` to send a precomputed (e.g. invalid) header instead of signing.
- */
-export const postZoom = async (request, { body, secret, signature, timestamp = nowInSeconds() }) => {
+/** Signs and posts a Zoom webhook at the current time, with the timestamp header the server checks. */
+export const postZoom = async (request, { body, secret }) => {
   const payload = typeof body === "string" ? body : JSON.stringify(body);
+  const timestamp = nowInSeconds();
 
   return request.post(WEBHOOK_ENDPOINTS.zoom, {
     data: payload,
     headers: {
       "content-type": "application/json",
       "x-zm-request-timestamp": String(timestamp),
-      "x-zm-signature": signature ?? signZoom(payload, secret, timestamp),
+      "x-zm-signature": signZoom(payload, secret, timestamp),
     },
   });
 };
 
-/** Computes the Zoom URL-validation response token for a `plainToken` challenge. */
-export const zoomEncryptedToken = (plainToken, secret) =>
-  createHmac("sha256", secret).update(plainToken).digest("hex");
+/** Builds the Zoom `x-zm-signature` header (`v0=<hmac>` over `v0:<timestamp>:<body>`). */
+const signZoom = (body, secret, timestamp) => {
+  const signature = createHmac("sha256", secret).update(`v0:${timestamp}:${body}`).digest("hex");
+
+  return `v0=${signature}`;
+};

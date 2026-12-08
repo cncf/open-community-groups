@@ -1,3 +1,4 @@
+- /children: deep-equal
 - text: Co-hosts
 - link "Open documentation":
   - /url: /docs#/guides/group-dashboard?id=co-hosts-partner-events
@@ -13,5 +14,5 @@
   - rowgroup:
     - row "No co-hosted events found This group has no event co-hosting invitations yet.":
       - cell "No co-hosted events found This group has no event co-hosting invitations yet.":
-        - text: ""
+        - text: No co-hosted events found
         - paragraph: This group has no event co-hosting invitations yet.

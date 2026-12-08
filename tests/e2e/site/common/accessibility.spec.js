@@ -1,44 +1,10 @@
 import { expect, test } from "../../fixtures.js";
 
 import { TEST_COMMUNITY_NAME, TEST_GROUP_SLUG, TEST_REGISTRATION_QUESTIONS_EVENT } from "../../seed.js";
-import { expectDialogClosed, navigateToEvent, navigateToPath, navigateToSiteHome } from "../../utils.js";
+import { expectDialogClosed, navigateToEvent, navigateToSiteHome } from "../../utils.js";
 import { getAttendButton, waitForAttendanceState } from "../event/helpers.js";
-import { loadPublicPage, PUBLIC_PAGES } from "./public-pages.js";
 
-test.describe("site structural accessibility", () => {
-  for (const publicPage of PUBLIC_PAGES) {
-    test(`${publicPage.name} exposes the shared public landmarks`, async ({ page }) => {
-      const { main = 1, mainNavigation = 1, siteFooter = 1 } = publicPage.landmarks ?? {};
-
-      // Load a seeded public page before checking its application shell.
-      await loadPublicPage(page, publicPage);
-
-      // Verify the shell landmark counts; event/group pages may also render breadcrumbs.
-      await expect(page.getByRole("banner")).toHaveCount(1);
-      await expect(page.getByRole("main")).toHaveCount(main);
-      await expect(page.getByRole("navigation", { name: "Main navigation" })).toHaveCount(mainNavigation);
-      await expect(page.getByRole("contentinfo", { name: "Site footer" })).toHaveCount(siteFooter);
-    });
-
-    test(`${publicPage.name} images have alternative text or are hidden`, async ({ page }) => {
-      // Load a seeded public page before scanning rendered image elements.
-      await loadPublicPage(page, publicPage);
-
-      // Verify every rendered image has an alt attribute or is explicitly hidden from assistive tech.
-      const inaccessibleImages = await page
-        .locator("img")
-        .evaluateAll((images) =>
-          images
-            .filter(
-              (image) =>
-                !image.hasAttribute("alt") && image.getAttribute("aria-hidden")?.toLowerCase() !== "true",
-            )
-            .map((image) => image.currentSrc || image.getAttribute("src") || image.outerHTML),
-        );
-      expect(inaccessibleImages).toEqual([]);
-    });
-  }
-
+test.describe("site keyboard accessibility", () => {
   test("skip link and guest header menu are keyboard operable", async ({ page }) => {
     // Load the home page and wait for the guest menu to replace its loading state.
     await navigateToSiteHome(page);
@@ -60,18 +26,6 @@ test.describe("site structural accessibility", () => {
     const userMenu = page.locator("#user-dropdown");
     await expect(userMenu).toBeVisible();
     await expect(userMenu.getByRole("menuitem", { name: "Log in" })).toBeVisible();
-  });
-
-  test("login form controls are labelled", async ({ page }) => {
-    // Load the public login form.
-    await navigateToPath(page, "/log-in");
-
-    // Verify form controls expose their labels and submit action.
-    const form = page.getByRole("form", { name: "Log In" });
-    await expect(form).toBeVisible();
-    await expect(form.getByLabel("Username")).toHaveAttribute("name", "username");
-    await expect(form.getByLabel("Password")).toHaveAttribute("name", "password");
-    await expect(form.getByRole("button", { name: "Sign In" })).toBeVisible();
   });
 
   test("registration questions dialog is named, modal, and traps focus", async ({ emptyUserPage }) => {

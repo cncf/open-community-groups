@@ -2,7 +2,12 @@ import { expect, test } from "../../../fixtures.js";
 import { readFile } from "node:fs/promises";
 import { queryE2eDatabase } from "../../../database.js";
 import { setupOwnedTicketedAttendee } from "../../../data-graphs/attendance.js";
-import { cleanupEventsByIds, setupApprovalRequiredEvent } from "../../../data-graphs/events.js";
+import {
+  cleanupEventsByIds,
+  restoreCanceledEventHistory,
+  setupApprovalRequiredEvent,
+  setupCanceledEventHistory,
+} from "../../../data-graphs/events.js";
 import {
   TEST_EVENT_CANCELLATION,
   TEST_EVENT_IDS,
@@ -22,8 +27,6 @@ import {
 import { installFakeQrScanner } from "../check-in/helpers.js";
 import { getVisibleStatusBadge, openAttendeesTab } from "./attendees-helpers.js";
 import { expectUserColumnHasRoom } from "./user-profile-modal-helpers.js";
-
-const EVENT_CANCELLATION_CONFIRMED_USER_ID = TEST_USER_IDS.admin1;
 
 const FRESH_CANCELLATION_USER_ID = TEST_USER_IDS.empty;
 
@@ -143,7 +146,7 @@ test.describe("group dashboard attendees tab", () => {
     organizerGroupPage,
   }) => {
     // Pin the retained history state without exercising the cancellation endpoint.
-    prepareCanceledEventHistoryFixture();
+    setupCanceledEventHistory();
 
     try {
       // Open retained attendee history after the pre-canceled state is prepared.
@@ -167,7 +170,7 @@ test.describe("group dashboard attendees tab", () => {
       await expect(getVisibleStatusBadge(canceledOfferRow, "Offer canceled")).toBeVisible();
     } finally {
       // Restore the canceled event history fixture.
-      restoreCanceledEventHistoryFixture();
+      restoreCanceledEventHistory();
     }
   });
 
@@ -615,76 +618,3 @@ test.describe("group dashboard attendees tab", () => {
     );
   });
 });
-
-/** Prepares event, attendee, and offer rows for canceled event history. */
-const prepareCanceledEventHistoryFixture = () => {
-  queryE2eDatabase(`
-    update event
-    set canceled = true
-    where event_id = '${TEST_EVENT_CANCELLATION.id}';
-
-    update event_attendee
-    set
-      attendance_canceled_at = current_timestamp,
-      attendance_canceled_by_user_id = '${TEST_USER_IDS.organizer1}',
-      checked_in = false,
-      checked_in_at = null,
-      status = 'attendance-canceled'
-    where event_id = '${TEST_EVENT_CANCELLATION.id}'
-    and user_id = '${EVENT_CANCELLATION_CONFIRMED_USER_ID}';
-
-    update admission_offer
-    set status = 'canceled', updated_at = current_timestamp
-    where event_id = '${TEST_EVENT_CANCELLATION.id}'
-    and status in ('checkout_pending', 'pending');
-  `);
-};
-
-/** Restores event, attendee, and offer rows for canceled event history. */
-const restoreCanceledEventHistoryFixture = () => {
-  queryE2eDatabase(`
-    update event
-    set canceled = false
-    where event_id = '${TEST_EVENT_CANCELLATION.id}';
-
-    update event_attendee
-    set
-      attendance_canceled_at = null,
-      attendance_canceled_by_user_id = null,
-      checked_in = true,
-      checked_in_at = current_timestamp - interval '1 hour',
-      status = 'confirmed'
-    where event_id = '${TEST_EVENT_CANCELLATION.id}'
-    and user_id = '${EVENT_CANCELLATION_CONFIRMED_USER_ID}';
-
-    delete from admission_offer
-    where event_id = '${TEST_EVENT_CANCELLATION.id}'
-    and user_id in (
-      '${TEST_USER_IDS.admin2}',
-      '${TEST_USER_IDS.organizer2}'
-    );
-
-    insert into admission_offer (
-      event_id,
-      event_ticket_type_id,
-      expires_at,
-      source,
-      status,
-      user_id
-    ) values (
-      '${TEST_EVENT_CANCELLATION.id}',
-      (select event_ticket_type_id from event_ticket_type where event_id = '${TEST_EVENT_CANCELLATION.id}' order by "order" limit 1),
-      '2099-12-31 00:00:00+00',
-      'organizer_invitation',
-      'pending',
-      '${TEST_USER_IDS.admin2}'
-    ), (
-      '${TEST_EVENT_CANCELLATION.id}',
-      (select event_ticket_type_id from event_ticket_type where event_id = '${TEST_EVENT_CANCELLATION.id}' order by "order" limit 1),
-      '2099-12-31 00:00:00+00',
-      'waitlist',
-      'pending',
-      '${TEST_USER_IDS.organizer2}'
-    );
-  `);
-};

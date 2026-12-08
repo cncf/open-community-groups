@@ -1,0 +1,6 @@
+- /children: deep-equal
+- text: Group Details
+- link "Open documentation":
+  - /url: /docs#/guides/group-dashboard?id=settings-group-identity
+- paragraph: Information about the group.
+- paragraph: "/\\(ID: [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\)/"

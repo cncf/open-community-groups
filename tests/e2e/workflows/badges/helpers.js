@@ -1,6 +1,6 @@
 import { expect } from "../../fixtures.js";
 
-import { waitForActionResponse } from "../../utils.js";
+import { setToggleChecked, waitForActionResponse } from "../../utils.js";
 
 /**
  * Awards a badge from an award trigger and returns the submitted award payload.
@@ -18,7 +18,7 @@ export const submitBadgeAward = async (page, openAward, badgeId, { expectedStatu
   });
   const awardDialog = page.getByRole("dialog", { name: "Award badge" });
   await expect(awardDialog.getByRole("radiogroup", { name: "Badge" })).toBeVisible();
-  await awardDialog.locator(`input[value="${badgeId}"]`).check({ force: true });
+  await setToggleChecked(awardDialog.locator(`input[value="${badgeId}"]`), true);
 
   // Submit the award and verify the accepted status.
   const response = await waitForActionResponse(

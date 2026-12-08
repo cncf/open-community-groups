@@ -19,9 +19,11 @@ import {
   expectUpcomingEventSections,
 } from "../common/helpers.js";
 
+// Desktop windows of any width keep the Explore buttons (below md they move under each list);
+// phones, which the @mobile tests cover, show "See all" pills instead.
 const EXPLORE_LINK_VIEWPORTS = [
   { name: "desktop", width: 1280 },
-  { name: "mobile", width: 375 },
+  { name: "a narrow desktop window", width: 375 },
 ];
 
 const EXPLORE_IN_PERSON_EVENTS_PATH = "/explore?entity=events&kind[0]=in-person&kind[1]=hybrid";
@@ -47,9 +49,9 @@ const EXPLORE_SECTION_LINKS = [
 ];
 
 test.describe("site home page", () => {
-  test.describe("default viewport", () => {
+  test.describe("desktop viewport", () => {
     test.beforeEach(async ({ page }) => {
-      // Load the public home page before each default viewport assertion.
+      // Load the public home page before each desktop assertion.
       await navigateToSiteHome(page);
     });
 
@@ -68,24 +70,22 @@ test.describe("site home page", () => {
       await expect(ctaLink).toHaveAttribute("href", /\/explore/);
     });
 
-    test("communities section lists community cards with correct links", async ({ page }) => {
-      // Verify community cards link to their public community pages.
+    test("communities section lists community cards with display name banners and correct links", async ({
+      page,
+    }) => {
+      // Verify the communities section renders.
       await expect(page.getByText("Communities")).toBeVisible();
 
-      // Target the first community card link.
-      const community1Link = page
-        .getByRole("link")
-        .filter({ has: page.getByAltText(`${TEST_COMMUNITY_TITLE} banner`) });
-      await expect(community1Link).toHaveAttribute("href", `/${TEST_COMMUNITY_NAME}`);
+      for (const { name, title } of [
+        { name: TEST_COMMUNITY_NAME, title: TEST_COMMUNITY_TITLE },
+        { name: TEST_COMMUNITY_NAME_2, title: TEST_COMMUNITY_TITLE_2 },
+      ]) {
+        // Verify the card shows a banner named after the community display name and links to its page.
+        const communityLink = page.getByRole("link").filter({ has: page.getByAltText(`${title} banner`) });
+        await expect(getCommunityBanner(page, title)).toBeVisible();
+        await expect(communityLink).toHaveAttribute("href", `/${name}`);
 
-      // Target the second community card link.
-      const community2Link = page
-        .getByRole("link")
-        .filter({ has: page.getByAltText(`${TEST_COMMUNITY_TITLE_2} banner`) });
-      await expect(community2Link).toHaveAttribute("href", `/${TEST_COMMUNITY_NAME_2}`);
-
-      // Verify the seeded communities, without dark mode banners, render one banner image each.
-      for (const communityLink of [community1Link, community2Link]) {
+        // Verify the seeded community, without a dark mode banner, renders one banner image.
         await expect(communityLink.locator("img")).toHaveCount(1);
         await expect(communityLink.locator("[data-theme-image]")).toHaveCount(0);
       }
@@ -123,6 +123,11 @@ test.describe("site home page", () => {
       await expect(groupCard).toContainText("No location provided");
       await expect(groupCard).toHaveAttribute("href", `/${TEST_COMMUNITY_NAME}/group/${TEST_GROUP_SLUG}`);
     });
+
+    test("stats strip displays numeric values at lg breakpoint", async ({ page }) => {
+      // Verify the desktop stats strip shows a number for every stat.
+      await expectNumericStats(page, "site", "desktop");
+    });
   });
 
   test.describe("explore links", () => {
@@ -140,44 +145,6 @@ test.describe("site home page", () => {
         }
       });
     }
-  });
-
-  test.describe("desktop viewport", () => {
-    test.beforeEach(async ({ page }) => {
-      // Load the public home page before each desktop assertion.
-      await navigateToSiteHome(page);
-    });
-
-    test("stats strip displays numeric values at lg breakpoint", async ({ page }) => {
-      // Verify the desktop stats strip shows a number for every stat.
-      await expectNumericStats(page, "site", "desktop");
-    });
-
-    test("community cards render on desktop with correct links", async ({ page }) => {
-      // Target the first desktop community card.
-      const community1Link = page
-        .getByRole("link")
-        .filter({ has: page.getByAltText(`${TEST_COMMUNITY_TITLE} banner`) })
-        .first();
-
-      // Verify desktop community cards link to public community pages.
-      await expect(community1Link).toHaveAttribute("href", `/${TEST_COMMUNITY_NAME}`);
-
-      // Set up community2 link.
-      const community2Link = page
-        .getByRole("link")
-        .filter({ has: page.getByAltText(`${TEST_COMMUNITY_TITLE_2} banner`) })
-        .first();
-      await expect(community2Link).toHaveAttribute("href", `/${TEST_COMMUNITY_NAME_2}`);
-    });
-
-    test("community banners use display name in alt text", async ({ page }) => {
-      // Verify community banners use display names in alt text.
-      await expect(getCommunityBanner(page, TEST_COMMUNITY_TITLE)).toBeVisible();
-
-      // Verify the second community banner also uses its display name.
-      await expect(getCommunityBanner(page, TEST_COMMUNITY_TITLE_2)).toBeVisible();
-    });
   });
 
   test.describe("mobile viewport @mobile", () => {
@@ -259,11 +226,14 @@ test.describe("site home page", () => {
     test("listing headings offer a sentence case See all", async ({ page }) => {
       // Find the pills in the upcoming and groups headings.
       const eventsLink = page.getByRole("link", { name: "See all upcoming in-person events" });
+      const virtualEventsLink = page.getByRole("link", { name: "See all upcoming virtual events" });
       const groupsLink = page.getByRole("link", { name: "See all latest groups added" });
 
       // Verify they sit in their headings and reach Explore.
       await expect(eventsLink).toBeVisible();
       await expect(eventsLink).toHaveAttribute("href", EXPLORE_IN_PERSON_EVENTS_PATH);
+      await expect(virtualEventsLink).toBeVisible();
+      await expect(virtualEventsLink).toHaveAttribute("href", EXPLORE_VIRTUAL_EVENTS_PATH);
       await expect(groupsLink).toBeVisible();
       await expect(groupsLink).toHaveAttribute("href", EXPLORE_LATEST_GROUPS_PATH);
 

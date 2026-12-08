@@ -1,0 +1,6 @@
+- /children: deep-equal
+- text: Group Details
+- link "Open documentation":
+  - /url: /docs#/guides/community-dashboard?id=groups-portfolio
+- paragraph: Please update as many details about this group as possible.
+- paragraph: "/\\(ID: [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\)/"

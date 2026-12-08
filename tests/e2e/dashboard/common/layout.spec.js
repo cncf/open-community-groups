@@ -1,14 +1,5 @@
 import { expect, test } from "../../fixtures.js";
-import {
-  TEST_COMMUNITY_NAME,
-  TEST_COMMUNITY_TITLE,
-  TEST_EVENT_NAME,
-  TEST_EVENT_SLUG,
-  TEST_GROUP_NAME,
-  TEST_GROUP_SLUG,
-  TEST_SITE_TITLE,
-} from "../../seed.js";
-import { getCommunityBanner, navigateToPath } from "../../utils.js";
+import { getGridColumnCount, navigateToPath } from "../../utils.js";
 
 // Class locators here mark the element whose layout is measured, not a user-facing handle.
 
@@ -37,70 +28,6 @@ const DASHBOARD_CHROME_WIDTHS = [
   { padding: 48, sidebar: 225, width: 1280 },
   { padding: 48, sidebar: 225, width: 1535 },
   { padding: 48, sidebar: 300, width: 1536 },
-];
-
-const GRID_CASES = [
-  {
-    name: "site communities",
-    path: "/",
-    ready: (page) => page.getByRole("heading", { level: 1, name: TEST_SITE_TITLE }),
-    grid: (page) => page.getByText("Communities", { exact: true }).locator("..").locator("div.grid"),
-    widths: [
-      { name: "below sm", width: 639, columns: 1 },
-      { name: "sm", width: 640, columns: 2 },
-      { name: "lg", width: 1024, columns: 3 },
-    ],
-  },
-  {
-    name: "site latest groups",
-    path: "/",
-    ready: (page) => page.getByText("Latest groups added", { exact: true }),
-    grid: (page) =>
-      page.getByText("Latest groups added", { exact: true }).locator("..").locator("..").locator("div.grid"),
-    widths: [
-      { name: "below md", width: 767, columns: 1 },
-      { name: "md", width: 768, columns: 2 },
-    ],
-  },
-  {
-    name: "community latest groups",
-    path: `/${TEST_COMMUNITY_NAME}`,
-    ready: (page) => page.getByText("About this community", { exact: true }),
-    grid: (page) =>
-      page
-        .getByText("Latest groups added", { exact: true })
-        // e2e-locator-allow: the grid is the measured element and has no other handle.
-        .locator("xpath=../following-sibling::div[1]/div[contains(@class,'grid')]"),
-    widths: [
-      { name: "below md", width: 767, columns: 1 },
-      { name: "md", width: 768, columns: 2 },
-    ],
-  },
-  {
-    name: "group upcoming events",
-    path: `/${TEST_COMMUNITY_NAME}/group/${TEST_GROUP_SLUG}`,
-    ready: (page) => page.getByRole("heading", { level: 1, name: TEST_GROUP_NAME }),
-    grid: (page) =>
-      page
-        .getByText("Upcoming Events", { exact: true })
-        // e2e-locator-allow: the grid is the measured element and has no other handle.
-        .locator("xpath=../following-sibling::div[contains(@class,'grid')]"),
-    widths: [
-      { name: "below lg", width: 1023, columns: 1 },
-      { name: "lg", width: 1024, columns: 2 },
-    ],
-  },
-  {
-    name: "event speaker",
-    path: `/${TEST_COMMUNITY_NAME}/group/${TEST_GROUP_SLUG}/event/${TEST_EVENT_SLUG}`,
-    ready: (page) => page.getByRole("heading", { level: 1, name: TEST_EVENT_NAME }),
-    grid: (page) => page.locator(".regular-speakers-grid"),
-    widths: [
-      { name: "below md", width: 767, columns: 1 },
-      { name: "md", width: 768, columns: 2 },
-      { name: "lg", width: 1024, columns: 3 },
-    ],
-  },
 ];
 
 const MOBILE_WARNING = "This dashboard is not optimized yet for mobile devices";
@@ -222,25 +149,6 @@ test.describe("dashboard layout", () => {
     });
   }
 
-  for (const gridCase of GRID_CASES) {
-    test(`${gridCase.name} grid changes columns at declared breakpoints`, async ({ page }) => {
-      // Load the page at the first asserted breakpoint before measuring the grid.
-      await page.setViewportSize({ width: gridCase.widths[0].width, height: 900 });
-      await navigateToPath(page, gridCase.path);
-      await expect(gridCase.ready(page)).toBeVisible();
-
-      // Verify each breakpoint reports the declared grid column count.
-      for (const widthCase of gridCase.widths) {
-        await test.step(`${widthCase.name}: ${widthCase.width}px`, async () => {
-          await page.setViewportSize({ width: widthCase.width, height: 900 });
-          const grid = gridCase.grid(page);
-          await expect(grid.first()).toBeVisible();
-          expect(await getGridColumnCount(grid.first())).toBe(widthCase.columns);
-        });
-      }
-    });
-  }
-
   test("community settings gallery shows 3 columns at md and 4 from lg", async ({ adminCommunityPage }) => {
     // Load community settings at the narrowest md viewport.
     await adminCommunityPage.setViewportSize({ width: 768, height: 900 });
@@ -262,25 +170,6 @@ test.describe("dashboard layout", () => {
         await expect.poll(() => getGridColumnCount(galleryGrid)).toBe(columns);
       });
     }
-  });
-
-  test("community cards show a darker inset shadow on hover", async ({ page }) => {
-    // Load the public home page and target a seeded community card.
-    await navigateToPath(page, "/");
-    const communityCard = page
-      .getByRole("link")
-      .filter({ has: getCommunityBanner(page, TEST_COMMUNITY_TITLE) })
-      .first();
-
-    // Verify hovering enables the pseudo-element inset shadow.
-    await expect(communityCard).toBeVisible();
-    await expect
-      .poll(() => communityCard.evaluate((element) => window.getComputedStyle(element, "::after").boxShadow))
-      .toBe("none");
-    await communityCard.hover();
-    await expect
-      .poll(() => communityCard.evaluate((element) => window.getComputedStyle(element, "::after").boxShadow))
-      .not.toBe("none");
   });
 });
 
@@ -321,10 +210,6 @@ const getDocumentWidths = (page) =>
       scrollbarWidth: window.innerWidth - root.clientWidth,
     };
   });
-
-/** Returns the computed CSS grid column count for a grid element. */
-const getGridColumnCount = (grid) =>
-  grid.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(" ").filter(Boolean).length);
 
 /** Opens the mobile dashboard drawer and returns its visible panel. */
 const openMobileDashboardDrawer = async (page) => {

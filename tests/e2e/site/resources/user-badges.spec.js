@@ -1,7 +1,10 @@
 import { expect, test } from "../../fixtures.js";
 
-import { queryE2eDatabase } from "../../database.js";
-import { cleanupCredential, setupRevocableCredential } from "../../data-graphs/badges.js";
+import {
+  cleanupCredential,
+  setupCredentialUnlisting,
+  setupRevocableCredential,
+} from "../../data-graphs/badges.js";
 import { TEST_GROUP_IDS, TEST_USER_IDS } from "../../seed.js";
 import { buildE2eUrl } from "../../utils.js";
 
@@ -96,11 +99,7 @@ test.describe("public user badge resources", () => {
 
     try {
       // Hide the owned credential from the public profile.
-      queryE2eDatabase(`
-        update user_badge
-        set is_listed = false
-        where user_badge_id = '${credential.userBadgeId}'::uuid;
-      `);
+      setupCredentialUnlisting({ userBadgeId: credential.userBadgeId });
 
       // Verify the active but unlisted credential is absent.
       const response = await request.get(buildE2eUrl("/users/e2e-member-1/badges"));

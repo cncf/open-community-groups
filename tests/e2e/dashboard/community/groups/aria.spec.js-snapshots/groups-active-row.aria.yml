@@ -1,6 +1,7 @@
+- /children: deep-equal
 - 'row /Open group dashboard: E2E temporary group [0-9a-f]{8} - E2E temporary group category [0-9a-f]{8} Edit group: E2E temporary group [0-9a-f]{8} View group page: E2E temporary group [0-9a-f]{8} Open actions menu for group E2E temporary group [0-9a-f]{8}/':
   - 'rowheader /Open group dashboard: E2E temporary group [0-9a-f]{8}/':
-    - 'button /Open group dashboard: E2E temporary group [0-9a-f]{8}/'
+    - 'button /Open group dashboard: E2E temporary group [0-9a-f]{8}/': /E2E temporary group [0-9a-f]{8}/
   - cell "-"
   - cell /E2E temporary group category [0-9a-f]{8}/
   - 'cell /Edit group: E2E temporary group [0-9a-f]{8} View group page: E2E temporary group [0-9a-f]{8} Open actions menu for group E2E temporary group [0-9a-f]{8}/':

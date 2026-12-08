@@ -1,12 +1,13 @@
+- /children: deep-equal
 - dialog "Registration questions":
   - heading "Registration questions" [level=3]
   - paragraph: Registration Answers Lab
   - button "Close modal"
   - group "1 What are you hoping to learn from this event? *":
-    - text: ""
+    - text: "1 What are you hoping to learn from this event? *"
     - textbox "1 What are you hoping to learn from this event? *": I want practical patterns for incident readiness. I am also comparing governance models for our internal platform.
   - group "2 Preferred session format *":
-    - text: ""
+    - text: "2 Preferred session format *"
     - radio "Hands-on workshop" [checked]
     - text: Hands-on workshop
     - radio "Panel discussion"
@@ -14,7 +15,7 @@
     - radio "Lightning talks"
     - text: Lightning talks
   - group "3 Topics you want covered *":
-    - text: ""
+    - text: "3 Topics you want covered *"
     - checkbox "Platform reliability" [checked]
     - text: Platform reliability
     - checkbox "Developer experience" [checked]
@@ -24,7 +25,7 @@
     - checkbox "Open source governance" [checked]
     - text: Open source governance
   - group "4 Anything the organizers should know?":
-    - text: ""
+    - text: "4 Anything the organizers should know?"
     - textbox "4 Anything the organizers should know?": Vegetarian lunch if food is provided.
   - paragraph: "* Questions marked with an asterisk are required."
   - button "Cancel"

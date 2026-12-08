@@ -1,7 +1,7 @@
 import { expect, test } from "../../../fixtures.js";
-import { queryE2eDatabase } from "../../../database.js";
 import { cleanupEventsByIds, setupOrganizerEvent } from "../../../data-graphs/events.js";
 import { cleanupEventEnrollment } from "../../../data-graphs/invitations.js";
+import { resetPendingPaymentClosedCheckout } from "../../../data-graphs/payments.js";
 import { openEventUpdateFormByName, waitForEventEditorAfterSave } from "../../group/events/helpers.js";
 import {
   TEST_COMMUNITY_NAME,
@@ -402,7 +402,7 @@ test.describe("user dashboard my events view", () => {
     const event = TEST_REGISTRATION_WINDOW_EVENTS.pendingPaymentClosed;
 
     // Restore the active checkout hold after registration closes.
-    resetClosedCheckoutAnswers();
+    resetPendingPaymentClosedCheckout();
 
     try {
       // Load the held registration and open its completion flow.
@@ -477,7 +477,7 @@ test.describe("user dashboard my events view", () => {
       ).toHaveValue(answer);
     } finally {
       // Restore the seeded checkout hold for later tests.
-      resetClosedCheckoutAnswers();
+      resetPendingPaymentClosedCheckout();
     }
   });
 });
@@ -520,25 +520,4 @@ const fillRegistrationQuestions = async (modal, values) => {
 /** Opens the actions menu for a My Events row. */
 const openEventActions = async (eventRow) => {
   await eventRow.getByLabel("Open event actions").click();
-};
-
-/** Restores the active checkout hold and its unanswered registration state. */
-const resetClosedCheckoutAnswers = () => {
-  const eventId = TEST_REGISTRATION_WINDOW_EVENTS.pendingPaymentClosed.id;
-
-  queryE2eDatabase(`
-    update event_attendee
-    set
-      registration_answers = null,
-      status = 'registration-questions-pending'
-    where event_id = '${eventId}'
-    and user_id = '${TEST_USER_IDS.member2}';
-
-    update event_purchase
-    set
-      hold_expires_at = current_timestamp + interval '2 days',
-      provider_checkout_url = 'https://example.test/checkout/registration-window-pending',
-      status = 'pending'
-    where event_purchase_id = '59555555-5555-5555-5555-555555555911';
-  `);
 };

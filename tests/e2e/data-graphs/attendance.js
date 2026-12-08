@@ -1,4 +1,4 @@
-import { queryE2eDatabase, sqlString } from "../database.js";
+import { queryE2eDatabase, sqlString, sqlUuid } from "../database.js";
 import { setupCompletedFreePurchases } from "./events.js";
 
 /**
@@ -15,6 +15,26 @@ export const cleanupOwnedAttendee = ({ eventId, userId }) => {
     delete from event_attendee
     where event_id = ${sqlString(eventId)}::uuid
     and user_id = ${sqlString(userId)}::uuid;
+  `);
+};
+
+/**
+ * Resets an existing attendee to confirmed and not checked in, with a known check-in code, for
+ * seeded attendees a check-in test scans or marks.
+ * @param {{ checkInCode: string, eventId: string, userId: string }} input - Attendee identity and
+ *   the check-in code its credential carries.
+ * @returns {void}
+ */
+export const resetAttendeeCheckIn = ({ checkInCode, eventId, userId }) => {
+  queryE2eDatabase(`
+    update event_attendee
+    set
+      check_in_code = ${sqlUuid(checkInCode)},
+      checked_in = false,
+      checked_in_at = null,
+      status = 'confirmed'
+    where event_id = ${sqlUuid(eventId)}
+    and user_id = ${sqlUuid(userId)};
   `);
 };
 

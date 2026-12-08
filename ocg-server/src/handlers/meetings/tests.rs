@@ -1,7 +1,7 @@
 use anyhow::anyhow;
 use axum::{
     body::Body,
-    http::{Request, StatusCode, header::CONTENT_TYPE},
+    http::{HeaderValue, Request, StatusCode, header::CONTENT_TYPE},
 };
 use serde_json::{Value, json};
 
@@ -255,6 +255,40 @@ async fn test_zoom_event_returns_unauthorized_for_invalid_signature() {
 }
 
 #[tokio::test]
+async fn test_zoom_event_returns_unauthorized_for_stale_timestamp() {
+    // Send a webhook signed one second outside the replay window
+    let body = recording_completed_body(Some("https://zoom.example/recording"));
+    let router = TestRouterBuilder::new(MockDB::new())
+        .with_meetings_cfg(sample_zoom_meetings_cfg(ZOOM_SECRET))
+        .build()
+        .await;
+    let timestamp = chrono::Utc::now().timestamp() - MAX_TIMESTAMP_AGE_SECS - 1;
+    let request = signed_zoom_webhook_request_at(&body, ZOOM_SECRET, timestamp);
+    let (parts, bytes) = send(router, request).await;
+
+    // Check the replayed event is rejected without database writes
+    assert_empty_response(&parts, &bytes, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn test_zoom_event_returns_unauthorized_when_signature_headers_are_missing() {
+    // Send a webhook without the signature and timestamp headers
+    let body = recording_completed_body(Some("https://zoom.example/recording"));
+    let router = TestRouterBuilder::new(MockDB::new())
+        .with_meetings_cfg(sample_zoom_meetings_cfg(ZOOM_SECRET))
+        .build()
+        .await;
+    let request = request("POST", "/webhooks/zoom")
+        .header(CONTENT_TYPE, "application/json")
+        .body(Body::from(body))
+        .unwrap();
+    let (parts, bytes) = send(router, request).await;
+
+    // Check the unsigned event is rejected without database writes
+    assert_empty_response(&parts, &bytes, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn test_zoom_event_skips_recording_without_share_url() {
     // Send a signed recording event without a share URL
     let body = recording_completed_body(None);
@@ -287,13 +321,18 @@ async fn test_zoom_event_validates_url() {
     let request = signed_zoom_webhook_request(&body, ZOOM_SECRET);
     let (parts, bytes) = send(router, request).await;
 
-    // Check response matches expectations
+    // Check the response echoes the token with its HMAC-SHA256 digest under the secret
     assert_eq!(parts.status, StatusCode::OK);
-    let response_json = serde_json::from_slice::<Value>(&bytes).unwrap();
-    assert_eq!(response_json["plainToken"], plain_token);
     assert_eq!(
-        response_json["encryptedToken"],
-        compute_hmac(plain_token, ZOOM_SECRET)
+        parts.headers.get(CONTENT_TYPE),
+        Some(&HeaderValue::from_static("application/json")),
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap(),
+        json!({
+            "encryptedToken": "2858a09aba3c64732915d3eb5236851e01eee03a36e013743bdf25a38420c861",
+            "plainToken": plain_token,
+        })
     );
 }
 
@@ -315,14 +354,18 @@ fn recording_completed_body(share_url: Option<&str>) -> String {
 
 /// Builds a Zoom webhook request signed with `secret` at the current time.
 fn signed_zoom_webhook_request(body: &str, secret: &str) -> Request<Body> {
-    let timestamp = chrono::Utc::now().timestamp().to_string();
+    signed_zoom_webhook_request_at(body, secret, chrono::Utc::now().timestamp())
+}
+
+/// Builds a Zoom webhook request signed with `secret` at `timestamp` (Unix seconds).
+fn signed_zoom_webhook_request_at(body: &str, secret: &str, timestamp: i64) -> Request<Body> {
     let message = format!("v0:{timestamp}:{body}");
     let signature = format!("v0={}", compute_hmac(&message, secret));
 
     request("POST", "/webhooks/zoom")
         .header(CONTENT_TYPE, "application/json")
         .header(HEADER_SIGNATURE, signature)
-        .header(HEADER_TIMESTAMP, timestamp)
+        .header(HEADER_TIMESTAMP, timestamp.to_string())
         .body(Body::from(body.to_string()))
         .unwrap()
 }

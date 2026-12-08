@@ -1,32 +1,40 @@
 import { expect, test } from "../../../fixtures.js";
 
 import { expectAriaSnapshot, expectPageLayout } from "../../../snapshots.js";
+import { TEST_COMMUNITY_NAME } from "../../../seed.js";
 import { navigateToPath } from "../../../utils.js";
-import { getDashboardMenu, getMobileNotice, setupAriaGroup } from "../aria-helpers.js";
+import {
+  expectTabsLoadInDesktopVersion,
+  getDashboardMenu,
+  getMobileNotice,
+  setupAriaGroup,
+} from "../aria-helpers.js";
 
-// Every group dashboard tab; on mobile all but Check-In show the mobile notice instead of the content.
+// Every group dashboard tab, with a locator in the dashboard content that only that tab renders; on
+// mobile all but Check-In show the mobile notice instead of the content.
 const GROUP_TABS = [
-  "analytics",
-  "artwork",
-  "awards",
-  "badges",
-  "check-in",
-  "cohosts",
-  "events",
-  "inbox",
-  "logs",
-  "members",
-  "refunds",
-  "settings",
-  "sponsors",
-  "team",
+  { ready: (content) => content.getByText(/^Group statistics and growth trends\./), tab: "analytics" },
+  { ready: (content) => content.getByRole("region", { name: "Badges Artwork" }), tab: "artwork" },
+  { ready: (content) => content.getByRole("region", { name: "Badges Awards" }), tab: "awards" },
+  { ready: (content) => content.getByRole("region", { exact: true, name: "Badges" }), tab: "badges" },
+  { ready: (content) => content.getByRole("region", { name: "Check-In" }), tab: "check-in" },
+  { ready: (content) => content.getByRole("table", { name: "Co-hosted events list" }), tab: "cohosts" },
+  { ready: (content) => content.getByRole("table", { name: "Upcoming events list" }), tab: "events" },
+  { ready: (content) => content.getByRole("table", { name: "Inbox conversations" }), tab: "inbox" },
+  { ready: (content) => content.getByRole("table", { name: "Audit logs table" }), tab: "logs" },
+  { ready: (content) => content.getByRole("table", { name: "Members list" }), tab: "members" },
+  { ready: (content) => content.getByRole("table", { name: "Refunds list" }), tab: "refunds" },
+  { ready: (content) => content.locator("#groups-form"), tab: "settings" },
+  { ready: (content) => content.getByRole("table", { name: "Sponsors list" }), tab: "sponsors" },
+  { ready: (content) => content.getByRole("button", { exact: true, name: "Add member" }), tab: "team" },
 ];
 
-// The tabs' own aria.spec.js files cover their content, also in the mobile desktop version.
+// The tabs' own aria.spec.js files capture their content on desktop, and members also in the mobile
+// desktop version; the last test checks that every tab loads its content there.
 test.describe("group dashboard shell ARIA snapshots", () => {
   test("matches the desktop header and menu", async ({ organizerGroupPage, owned }) => {
     // Load the default tab of a temporary group, so the menu shows no inbox count.
-    await setupAriaGroup({ owned, page: organizerGroupPage });
+    const { slug } = await setupAriaGroup({ owned, page: organizerGroupPage });
     const header = organizerGroupPage.locator("#dashboard-header");
     const menu = getDashboardMenu(organizerGroupPage);
     await navigateToPath(organizerGroupPage, "/dashboard/group");
@@ -40,6 +48,12 @@ test.describe("group dashboard shell ARIA snapshots", () => {
 
     // Capture the selectors and the menu sections of an admin, with the default tab current.
     await expectAriaSnapshot(organizerGroupPage, menu, "group-dashboard-menu-desktop");
+
+    // Verify the public site link opens the selected group's page.
+    await expect(menu.getByRole("link", { name: "Group public site" })).toHaveAttribute(
+      "href",
+      `/${TEST_COMMUNITY_NAME}/group/${slug}`,
+    );
   });
 
   test("matches the mobile header, notice and menu drawer @mobile", async ({ organizerGroupPage, owned }) => {
@@ -70,7 +84,7 @@ test.describe("group dashboard shell ARIA snapshots", () => {
     const main = organizerGroupPage.locator("#dashboard-main-content");
     const notice = getMobileNotice(organizerGroupPage);
 
-    for (const tab of GROUP_TABS) {
+    for (const { tab } of GROUP_TABS) {
       await test.step(tab, async () => {
         // Load the tab of the seeded group with the most dashboard data.
         await navigateToPath(organizerGroupPage, `/dashboard/group?tab=${tab}`);
@@ -85,5 +99,11 @@ test.describe("group dashboard shell ARIA snapshots", () => {
         }
       });
     }
+  });
+
+  test("every tab loads its content in the mobile desktop version @mobile", async ({
+    organizerGroupPage,
+  }) => {
+    await expectTabsLoadInDesktopVersion(organizerGroupPage, { path: "/dashboard/group", tabs: GROUP_TABS });
   });
 });

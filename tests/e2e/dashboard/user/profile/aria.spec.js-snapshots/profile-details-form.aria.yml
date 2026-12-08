@@ -1,3 +1,4 @@
+- /children: deep-equal
 - text: Personal Details
 - link "Open documentation":
   - /url: /docs#/guides/user-dashboard?id=profile-public-identity
@@ -18,14 +19,13 @@
 - button "Photo Click or drop image":
   - paragraph: Click or drop image
 - paragraph: "/Images must be \\d+ x \\d+ px \\(square\\)\\. Maximum size: [\\d,.]+[bkmBKM]+\\. Supported formats: SVG, PNG, JPEG, GIF and WEBP\\./"
-- button "Upload image for Photo"
+- button "Upload image for Photo": Upload image
 - button "Remove image" [disabled]
 - text: Bio
 - textbox "Bio"
 - paragraph: /A description about yourself and your background\. Max \d+ characters\./
 - text: Interests (topics and technologies you're interested in)
-- textbox "Interest 1":
-  - /placeholder: ""
+- textbox "Interest 1"
 - button "Remove item" [disabled]
 - button "Add Interest"
 - text: Location

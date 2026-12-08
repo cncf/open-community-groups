@@ -1,5 +1,6 @@
 import { expect, test } from "../../../fixtures.js";
 import { queryE2eDatabase, restoreRow, snapshotRow } from "../../../database.js";
+import { resetCfsSubmissionReview } from "../../../data-graphs/cfs.js";
 import { TEST_COMMUNITY_NAME, TEST_EVENT_IDS, TEST_EVENT_SLUGS, TEST_GROUP_SLUGS } from "../../../seed.js";
 import { expectCurrentPaginationNavigation, navigateToPath, waitForActionResponse } from "../../../utils.js";
 import { selectLabels } from "./event-form-helpers.js";
@@ -236,27 +237,11 @@ test.describe("group dashboard submissions tab", () => {
       await expect(agendaSession).toContainText(CFS_SPEAKER_NAME);
     } finally {
       // Remove the approved agenda fixture and restore the seeded event.
-      deleteCfsApprovalAgendaFixture();
+      resetCfsSubmissionReview({ eventId: CFS_EVENT_ID, submissionId: CFS_APPROVAL_SUBMISSION_ID });
       restoreRow(eventSnapshot);
     }
   });
 });
-
-/** Resets CFS approval session and submission rows in the database. */
-const deleteCfsApprovalAgendaFixture = () => {
-  queryE2eDatabase(`
-    delete from session
-    where event_id = '${CFS_EVENT_ID}'
-    and cfs_submission_id = '${CFS_APPROVAL_SUBMISSION_ID}';
-
-    update cfs_submission
-    set
-      action_required_message = null,
-      reviewed_by = null,
-      status_id = 'not-reviewed'
-    where cfs_submission_id = '${CFS_APPROVAL_SUBMISSION_ID}';
-  `);
-};
 
 /** Returns the generated approval session ID from the session table. */
 const readCfsApprovalSessionId = () =>

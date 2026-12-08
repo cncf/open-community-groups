@@ -1,3 +1,4 @@
+- /children: deep-equal
 - region "Badges Artwork":
   - heading "Badges Artwork" [level=1]
   - paragraph: Upload artwork once and reuse it across badges.
@@ -5,7 +6,7 @@
   - button "Upload artwork Click or drop image":
     - paragraph: Click or drop image
   - paragraph: "/Images must be \\d+ x \\d+ px \\(square\\)\\. Maximum size: [\\d,.]+[bkmBKM]+\\. Supported formats: PNG, JPEG and WEBP\\./"
-  - button "Upload image for Upload artwork"
+  - button "Upload image for Upload artwork": Upload image
   - button "Save to library" [disabled]
   - heading "Saved artwork" [level=2]
   - paragraph: Choose these images when creating or editing a badge.

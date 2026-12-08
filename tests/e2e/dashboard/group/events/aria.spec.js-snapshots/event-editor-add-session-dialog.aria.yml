@@ -1,3 +1,4 @@
+- /children: deep-equal
 - dialog "Add session":
   - heading "Add session" [level=3]
   - button "Close modal"
@@ -18,24 +19,7 @@
     - /placeholder: Optional - physical location or meeting room
   - text: Description
   - application:
-    - toolbar:
-      - button "Bold"
-      - button "Italic"
-      - button "Heading"
-      - text: "|"
-      - button "Quote"
-      - button "Generic List"
-      - button "Numbered List"
-      - button "Check List"
-      - text: "|"
-      - button "Create Link"
-      - button "Insert Table"
-      - button "Insert Horizontal Line"
-      - text: "|"
-      - button "Toggle Preview"
-      - text: "|"
-      - button "Undo"
-      - button "Redo"
+    - /children: contain
   - text: Speakers
   - button "Add speaker"
   - paragraph: Add speakers or presenters for this session.

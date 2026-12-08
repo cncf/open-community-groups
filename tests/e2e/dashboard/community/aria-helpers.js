@@ -3,7 +3,13 @@ import { TEST_USER_IDS } from "../../seed.js";
 import { selectCommunityContext } from "../../utils.js";
 import { openDashboardView } from "../aria-helpers.js";
 
-export { getDashboardMenu, getMobileNotice, openActionsMenu } from "../aria-helpers.js";
+export {
+  expectTabsLoadInDesktopVersion,
+  getDashboardMenu,
+  getInnermostBlock,
+  getMobileNotice,
+  openActionsMenu,
+} from "../aria-helpers.js";
 
 /**
  * Opens a community dashboard view, checks its layout with the header, the menu, the main content

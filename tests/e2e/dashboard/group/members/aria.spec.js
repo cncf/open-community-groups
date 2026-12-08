@@ -9,6 +9,7 @@ test.describe("group dashboard members ARIA snapshots", () => {
     await expectMembersViews({ owned, page: organizerGroupPage });
   });
 
+  // The group dashboard's representative full capture in the mobile desktop version.
   test("matches the views in the mobile desktop version @mobile", async ({ organizerGroupPage, owned }) => {
     await enableDesktopVersion(organizerGroupPage);
     await expectMembersViews({ owned, page: organizerGroupPage });

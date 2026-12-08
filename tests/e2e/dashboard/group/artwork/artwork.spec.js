@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { expect, test } from "../../../fixtures.js";
-import { queryE2eDatabase, queryE2eDatabaseRows } from "../../../database.js";
+import { cleanupBadgeArtwork, readBadgeArtwork, restoreBadgeArtwork } from "../../../data-graphs/badges.js";
 import { TEST_GROUP_IDS } from "../../../seed.js";
 import {
   dismissAlert,
@@ -58,7 +58,10 @@ test.describe("group badge artwork", () => {
   });
 
   test("organizer can remove unreferenced artwork", async ({ organizerGroupPage }) => {
-    const originalArtwork = readBadgeArtwork(TEST_GROUP_IDS.community1.alpha, REMOVABLE_ARTWORK_FILE_NAME);
+    const originalArtwork = readBadgeArtwork({
+      fileName: REMOVABLE_ARTWORK_FILE_NAME,
+      groupId: TEST_GROUP_IDS.community1.alpha,
+    });
 
     try {
       // Open the gallery and select the dedicated unreferenced fixture.
@@ -124,10 +127,10 @@ test.describe("group badge artwork", () => {
       await successAlert.getByRole("button", { name: "OK" }).click();
 
       // Record the saved artwork ID for cleanup.
-      createdArtworkId = readBadgeArtwork(
-        TEST_GROUP_IDS.community1.externalPayments,
-        artworkFileName,
-      ).badgeArtworkId;
+      createdArtworkId = readBadgeArtwork({
+        fileName: artworkFileName,
+        groupId: TEST_GROUP_IDS.community1.externalPayments,
+      }).badgeArtworkId;
 
       // Verify the new artwork joined the gallery.
       const newArtworkItem = dashboardContent.locator(`li:has(img[src$="${artworkFileName}"])`);
@@ -146,7 +149,7 @@ test.describe("group badge artwork", () => {
     } finally {
       // Delete the saved artwork record if UI cleanup did not finish.
       if (createdArtworkId) {
-        deleteBadgeArtwork(createdArtworkId);
+        cleanupBadgeArtwork({ badgeArtworkId: createdArtworkId });
       }
     }
   });
@@ -310,55 +313,6 @@ test.describe("group badge artwork", () => {
     await expect(organizerGroupPage.getByRole("heading", { name: "Badges Artwork" })).toBeVisible();
   });
 });
-
-/** Deletes badge artwork from the badge_artwork table by ID. */
-const deleteBadgeArtwork = (badgeArtworkId) => {
-  queryE2eDatabase(`
-    delete from badge_artwork
-    where badge_artwork_id = '${badgeArtworkId}'::uuid;
-  `);
-};
-
-/** Returns a badge_artwork row for restoring the uploaded file fixture. */
-const readBadgeArtwork = (groupId, fileName) => {
-  const [row] = queryE2eDatabaseRows(`
-    select badge_artwork_id, created_at, file_name, group_id
-    from badge_artwork
-    where group_id = '${groupId}'::uuid
-    and file_name = '${fileName.replaceAll("'", "''")}'
-  `);
-
-  if (!row) {
-    throw new Error(`Expected badge artwork ${fileName} in group ${groupId}`);
-  }
-
-  const [badgeArtworkId, createdAt, restoredFileName, restoredGroupId] = row;
-
-  return {
-    badgeArtworkId,
-    createdAt,
-    fileName: restoredFileName,
-    groupId: restoredGroupId,
-  };
-};
-
-/** Restores a badge_artwork row for the uploaded file fixture. */
-const restoreBadgeArtwork = ({ badgeArtworkId, createdAt, fileName, groupId }) => {
-  queryE2eDatabase(`
-    insert into badge_artwork (
-      badge_artwork_id,
-      created_at,
-      file_name,
-      group_id
-    ) values (
-      '${badgeArtworkId}'::uuid,
-      '${createdAt}'::timestamptz,
-      '${fileName.replaceAll("'", "''")}',
-      '${groupId}'::uuid
-    )
-    on conflict do nothing;
-  `);
-};
 
 /**
  * Opens the crop editor for a non-square artwork source and reads its stage colors.

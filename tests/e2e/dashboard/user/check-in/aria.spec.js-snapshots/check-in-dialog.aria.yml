@@ -1,3 +1,4 @@
+- /children: deep-equal
 - dialog "Attendee check-in":
   - button "Close check-in code"
   - heading "Attendee check-in" [level=2]

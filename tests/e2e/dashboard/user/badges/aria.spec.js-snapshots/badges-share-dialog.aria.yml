@@ -1,3 +1,4 @@
+- /children: deep-equal
 - dialog "Share":
   - heading "Share" [level=3]
   - button "Close modal"

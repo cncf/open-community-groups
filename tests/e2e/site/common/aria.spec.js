@@ -1,7 +1,6 @@
 import { expect, test, testAtBothWidths } from "../../fixtures.js";
 
 import { expectAriaSnapshot, expectPageLayout } from "../../snapshots.js";
-import { navigateToPath } from "../../utils.js";
 import { openAccountMenuOnStats } from "./helpers.js";
 import { loadPublicPage, PUBLIC_PAGES } from "./public-pages.js";
 
@@ -11,7 +10,7 @@ const BADGE_PAGES = new Set(["badge credential", "badge verification"]);
 // These pages load no user menu, so the phone header has no menu button.
 const NO_USER_MENU_PAGES = new Set(["login", "sign-up"]);
 
-test.describe("public page layout and shell ARIA snapshots", () => {
+test.describe("public page layout, landmarks and shell ARIA snapshots", () => {
   for (const publicPage of PUBLIC_PAGES) {
     testAtBothWidths(`${publicPage.name} keeps its layout and shell`, async ({ isMobile, page }) => {
       const hasFooter = (publicPage.landmarks?.siteFooter ?? 1) > 0;
@@ -26,6 +25,10 @@ test.describe("public page layout and shell ARIA snapshots", () => {
         regions: [header, page.locator("#main-content"), ...(hasFooter ? [footer] : [])],
       });
 
+      // Verify the landmark counts and that every image has alt text or is hidden.
+      await expectShellLandmarks(page, publicPage.landmarks);
+      expect(await listImagesWithoutAlt(page)).toEqual([]);
+
       // Capture the header, whose navigation links collapse on mobile.
       await expectAriaSnapshot(
         page,
@@ -37,18 +40,13 @@ test.describe("public page layout and shell ARIA snapshots", () => {
       if (hasFooter) {
         await expectAriaSnapshot(page, footer, "site-footer");
       }
+
+      // Capture the main content of a page without a folder of its own, such as not found.
+      if (publicPage.mainSnapshot) {
+        await expectAriaSnapshot(page, page.locator("#main-content"), publicPage.mainSnapshot);
+      }
     });
   }
-});
-
-test.describe("not found page ARIA snapshots", () => {
-  testAtBothWidths("matches the message", async ({ page }) => {
-    // Load a missing page.
-    const main = await openNotFound(page);
-
-    // Capture the message and the way back home.
-    await expectAriaSnapshot(page, main, "not-found-main");
-  });
 });
 
 test.describe("account menu ARIA snapshots", () => {
@@ -70,6 +68,21 @@ test.describe("account menu ARIA snapshots", () => {
 });
 
 /**
+ * Verifies the shell landmark counts the snapshotted regions leave open. The strict header and
+ * footer locators already prove one banner and, where the page renders it, one site footer.
+ * @param {import("@playwright/test").Page} page - Page already loaded.
+ * @param {{ main?: number, mainNavigation?: number, siteFooter?: number }} [landmarks] - Count
+ *   overrides of the page's `PUBLIC_PAGES` row.
+ */
+const expectShellLandmarks = async (page, { main = 1, mainNavigation = 1, siteFooter = 1 } = {}) => {
+  await expect(page.getByRole("main")).toHaveCount(main);
+  await expect(page.getByRole("navigation", { name: "Main navigation" })).toHaveCount(mainNavigation);
+  if (siteFooter === 0) {
+    await expect(page.getByRole("contentinfo", { name: "Site footer" })).toHaveCount(0);
+  }
+};
+
+/**
  * Names the header snapshot of a page. The site header collapses its navigation links on mobile,
  * and the home header also drops the logo link.
  */
@@ -83,9 +96,21 @@ const getHeaderSnapshotName = (pageName, viewport) => {
   return `${pageName === "home" ? "home" : "site"}-header-${viewport}`;
 };
 
-/** Opens a missing public page and returns its main content. */
-const openNotFound = async (page) => {
-  await navigateToPath(page, "/missing-public-page");
-  await expect(page.getByRole("heading", { name: "We could not find that page" })).toBeVisible();
-  return page.locator("#main-content");
-};
+/**
+ * Lists the images, rendered or not, that neither carry an `alt` attribute nor are hidden with
+ * `aria-hidden="true"`. Stricter than axe `image-alt`, which also accepts `aria-label`, `title`
+ * and a presentation role.
+ * @param {import("@playwright/test").Page} page - Page already loaded.
+ * @returns {Promise<string[]>} Sources of the images without alt text.
+ */
+const listImagesWithoutAlt = (page) =>
+  page
+    .locator("img")
+    .evaluateAll((images) =>
+      images
+        .filter(
+          (image) =>
+            !image.hasAttribute("alt") && image.getAttribute("aria-hidden")?.toLowerCase() !== "true",
+        )
+        .map((image) => image.currentSrc || image.getAttribute("src") || image.outerHTML),
+    );

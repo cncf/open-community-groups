@@ -6,6 +6,23 @@ import { navigateToPath, waitForActionResponse } from "../../../utils.js";
 // Sidebar warning shown while the selected group is inactive.
 const GROUP_DEACTIVATED_WARNING = "This group has been deactivated. Please contact a community admin.";
 
+// Desktop group menu tabs whose links swap the dashboard content with HTMX.
+const GROUP_MENU_TABS = [
+  "analytics",
+  "artwork",
+  "awards",
+  "badges",
+  "cohosts",
+  "events",
+  "inbox",
+  "logs",
+  "members",
+  "refunds",
+  "settings",
+  "sponsors",
+  "team",
+];
+
 test.describe("group dashboard navigation", () => {
   test("leaving Check-In keeps the page header mounted", async ({ organizerGroupPage }) => {
     // Load Check-In and mark the header node before desktop tab navigation.
@@ -62,54 +79,21 @@ test.describe("group dashboard navigation", () => {
     await expect(organizerGroupPage.locator(".swal2-popup")).toHaveCount(0);
   });
 
-  test("shows the dashboard shell, selectors, and primary navigation", async ({ organizerGroupPage }) => {
-    // Load the group events tab before checking the dashboard shell.
+  test("menu links request their tab with HTMX and hide Check-In on desktop", async ({
+    organizerGroupPage,
+  }) => {
+    // Load the group events tab.
     await navigateToPath(organizerGroupPage, "/dashboard/group?tab=events");
+    const menu = organizerGroupPage.locator("#dashboard-menu");
 
-    // Verify shows the dashboard shell, selectors, and primary navigation.
-    await expect(organizerGroupPage.getByText("Group Dashboard", { exact: true }).last()).toBeVisible();
-    await expect(organizerGroupPage.locator("#dashboard-content")).toBeVisible();
-    await expect(organizerGroupPage.locator("#community-selector-button")).toBeVisible();
-    await expect(organizerGroupPage.locator("#group-selector-button")).toBeVisible();
+    // Verify each menu link requests its own tab (the menu ARIA snapshot pins names and hrefs).
+    for (const tab of GROUP_MENU_TABS) {
+      const path = `/dashboard/group?tab=${tab}`;
+      await expect(menu.locator(`a[href="${path}"]`), tab).toHaveAttribute("hx-get", path);
+    }
 
-    // Assert the expected text is rendered.
-    await expect(organizerGroupPage.locator('a[hx-get="/dashboard/group?tab=settings"]')).toContainText(
-      "Settings",
-    );
-    await expect(organizerGroupPage.locator('a[hx-get="/dashboard/group?tab=team"]')).toContainText("Team");
-    await expect(organizerGroupPage.locator('a[hx-get="/dashboard/group?tab=events"]')).toContainText(
-      "Events",
-    );
-    await expect(organizerGroupPage.locator('a[hx-get="/dashboard/group?tab=check-in"]')).toBeHidden();
-    await expect(organizerGroupPage.locator('a[hx-get="/dashboard/group?tab=refunds"]')).toContainText(
-      "Refunds",
-    );
-    await expect(organizerGroupPage.locator('a[hx-get="/dashboard/group?tab=cohosts"]')).toContainText(
-      "Co-hosts",
-    );
-    await expect(organizerGroupPage.locator('a[hx-get="/dashboard/group?tab=badges"]')).toContainText(
-      "Badges",
-    );
-    await expect(organizerGroupPage.locator('a[hx-get="/dashboard/group?tab=artwork"]')).toContainText(
-      "Artwork",
-    );
-    await expect(organizerGroupPage.locator('a[hx-get="/dashboard/group?tab=awards"]')).toContainText(
-      "Awards",
-    );
-    await expect(organizerGroupPage.locator('a[hx-get="/dashboard/group?tab=members"]')).toContainText(
-      "Members",
-    );
-    await expect(organizerGroupPage.locator('a[hx-get="/dashboard/group?tab=sponsors"]')).toContainText(
-      "Sponsors",
-    );
-    await expect(organizerGroupPage.locator('a[hx-get="/dashboard/group?tab=analytics"]')).toContainText(
-      "Analytics",
-    );
-    await expect(organizerGroupPage.locator('a[hx-get="/dashboard/group?tab=logs"]')).toContainText("Logs");
-    await expect(organizerGroupPage.getByRole("link", { name: "Group public site" })).toHaveAttribute(
-      "href",
-      /\/e2e-test-community\/group\/test-group-alpha$/,
-    );
+    // Verify the mobile-only Check-In link stays hidden on desktop.
+    await expect(menu.locator('a[href="/dashboard/group?tab=check-in"]')).toBeHidden();
   });
 
   test("shows the deactivated warning for an inactive group", async ({ organizerEmptyGroupPage }) => {

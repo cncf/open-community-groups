@@ -1,3 +1,4 @@
+- /children: deep-equal
 - navigation "Dashboard navigation":
   - text: Group Dashboard Community and group
   - button "Platform Engineering Community"
@@ -9,7 +10,7 @@
   - link "Inbox":
     - /url: /dashboard/group?tab=inbox
   - link "Group public site":
-    - /url: /\/e2e-test-community\/group\/e2e-temporary-group-[0-9a-f]{12}/
+    - /url: /^\/e2e-test-community\/group\/e2e-temporary-group-[0-9a-f]{12}$/
   - text: Analytics
   - link "Analytics":
     - /url: /dashboard/group?tab=analytics

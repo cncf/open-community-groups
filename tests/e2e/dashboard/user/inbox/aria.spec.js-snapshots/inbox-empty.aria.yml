@@ -1,5 +1,6 @@
+- /children: deep-equal
 - region "Inbox":
-  - text: ""
+  - text: Inbox
   - link "Open documentation":
     - /url: /docs#/guides/user-dashboard?id=inbox-conversations-with-organizers
   - paragraph: Your conversations with group organizers.
@@ -15,5 +16,5 @@
     - rowgroup:
       - row "No conversations yet Use Contact in the Organizers section of an event page to ask a question.":
         - cell "No conversations yet Use Contact in the Organizers section of an event page to ask a question.":
-          - text: ""
+          - text: No conversations yet
           - paragraph: Use Contact in the Organizers section of an event page to ask a question.

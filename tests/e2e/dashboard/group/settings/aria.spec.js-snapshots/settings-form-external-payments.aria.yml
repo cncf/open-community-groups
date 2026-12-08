@@ -1,0 +1,10 @@
+- /children: deep-equal
+- text: External payments
+- paragraph: Collect ticket payments outside this platform when Stripe Connect is not available.
+- text: Legal Name
+- textbox "Legal Name" [disabled]:
+  - /placeholder: Example Organization, Inc.
+- paragraph: Legal name of the organization collecting ticket payments outside this platform. Required while external payments are enabled and shown to attendees on the event page.
+- checkbox "Collect ticket payments outside this platform" [disabled]
+- text: Collect ticket payments outside this platform
+- note: External payments are offered in a limited set of countries. Set the group's location above and save the settings to determine eligibility.

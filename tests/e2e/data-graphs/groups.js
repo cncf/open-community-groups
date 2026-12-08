@@ -39,11 +39,20 @@ export const cleanupGroupMember = ({ groupId, userId }) => {
 };
 
 /**
- * Deletes a group sponsor a test created with `setupGroupSponsor`.
+ * Deletes a group sponsor a test created, by identifier, whether with `setupGroupSponsor` or
+ * through the dashboard.
  * @param {{ sponsorId: string }} sponsor - Sponsor identifier.
  */
 export const cleanupGroupSponsor = ({ sponsorId }) => {
   queryE2eDatabase(`delete from group_sponsor where group_sponsor_id = ${sqlUuid(sponsorId)};`);
+};
+
+/**
+ * Deletes group sponsors with an exact name in any group, for sponsors a test named.
+ * @param {string} name - Unique sponsor name used by the test.
+ */
+export const cleanupGroupSponsorsByName = (name) => {
+  queryE2eDatabase(`delete from group_sponsor where name = ${sqlString(name)};`);
 };
 
 /**
@@ -73,6 +82,20 @@ export const cleanupTemporaryGroup = (groupId) => {
 };
 
 /**
+ * Clears a group's country, as for a group whose location was never saved. Nothing restores it:
+ * on a seeded group, take a `snapshotRow` of its `group` row first and write it back with
+ * `restoreRow` (or wrap the change in `withRowRestore`, both in `database.js`).
+ * @param {{ groupId: string }} options - Group identifier.
+ */
+export const clearGroupCountry = ({ groupId }) => {
+  queryE2eDatabase(`
+    update "group"
+    set country_code = null, country_name = null
+    where group_id = ${sqlUuid(groupId)};
+  `);
+};
+
+/**
  * Returns the IDs of every event, deleted or not, that belongs to a group.
  * @param {string} groupId - Group identifier.
  * @returns {string[]}
@@ -81,6 +104,19 @@ export const eventIdsByGroup = (groupId) =>
   queryE2eDatabaseRows(`select event_id from event where group_id = ${sqlUuid(groupId)};`).map(
     ([eventId]) => eventId,
   );
+
+/**
+ * Adds a user to a group, keeping a membership that already exists. Release it with
+ * `cleanupGroupMember`, for user-group pairs without a seeded membership.
+ * @param {{ groupId: string, userId: string }} options - Membership identifiers.
+ */
+export const setupGroupMember = ({ groupId, userId }) => {
+  queryE2eDatabase(`
+    insert into group_member (group_id, user_id)
+    values (${sqlUuid(groupId)}, ${sqlUuid(userId)})
+    on conflict do nothing;
+  `);
+};
 
 /**
  * Creates a featured sponsor in a group. Release it with `cleanupGroupSponsor`.

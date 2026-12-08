@@ -1,0 +1,43 @@
+- /children: deep-equal
+- text: UTM tracking
+- paragraph: Optional attribution of event page views to the UTM parameters of the links that bring visitors.
+- paragraph:
+  - text: UTM tracking is opt-in. Event page views are only attributed when the link's
+  - code: utm_source
+  - text: is one of the sources or its
+  - code: utm_campaign
+  - text: is one of the campaigns defined below, so define at least one source or campaign to start tracking.
+- paragraph: "Every UTM parameter in the link must be accepted: views whose source, campaign, or medium is not listed here are still counted, but without attribution. Links may omit the medium."
+- group "Sources":
+  - text: Sources
+  - textbox "Source 1":
+    - /placeholder: newsletter
+  - button "Remove item" [disabled]
+  - paragraph: /Values accepted for utm_source, such as newsletter or mastodon\. Up to \d+ values of up to \d+ lowercase letters, numbers, dots, hyphens, or underscores\./
+  - button "Add Source"
+- group "Campaigns":
+  - text: Campaigns
+  - textbox "Campaign 1":
+    - /placeholder: spring-launch
+  - button "Remove item" [disabled]
+  - paragraph: /Values accepted for utm_campaign\. Up to \d+ values of up to \d+ lowercase letters, numbers, dots, hyphens, or underscores\./
+  - button "Add Campaign"
+- group "Additional mediums":
+  - text: Additional mediums
+  - paragraph: "Mediums accepted by default:"
+  - list "Mediums accepted by default:":
+    - listitem: affiliate
+    - listitem: cpc
+    - listitem: display
+    - listitem: email
+    - listitem: organic
+    - listitem: qr
+    - listitem: referral
+    - listitem: sms
+    - listitem: social
+    - listitem: video
+  - textbox "Medium 1":
+    - /placeholder: podcast
+  - button "Remove item" [disabled]
+  - paragraph: /Values accepted for utm_medium in addition to the default ones\. Up to \d+ values of up to \d+ lowercase letters, numbers, dots, hyphens, or underscores\./
+  - button "Add Medium"

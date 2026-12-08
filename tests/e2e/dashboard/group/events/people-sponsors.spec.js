@@ -1,8 +1,7 @@
 import { expect, test } from "../../../fixtures.js";
-import { queryE2eDatabase } from "../../../database.js";
-import { cleanupEventsByIds, setupOrganizerEvent } from "../../../data-graphs/events.js";
+import { cleanupEventsByIds, setupCanceledContributorEvent } from "../../../data-graphs/events.js";
 import { TEST_GROUP_IDS, TEST_USER_IDS } from "../../../seed.js";
-import { navigateToPath, uniqueName, waitForActionResponse } from "../../../utils.js";
+import { navigateToPath, setToggleChecked, uniqueName, waitForActionResponse } from "../../../utils.js";
 import { fillVirtualEventDraft, openAddEventForm, publishCurrentEvent } from "./event-form-helpers.js";
 import {
   expectSearchDropdownInViewport,
@@ -259,22 +258,14 @@ test.describe("group dashboard event contributors", () => {
   test("canceled event lists contributors without row actions", async ({ organizerGroupPage, owned }) => {
     // Create an event with one organizer, host, and speaker, then cancel it.
     const event = owned.track(
-      setupOrganizerEvent({
+      setupCanceledContributorEvent({
         groupId: TEST_GROUP_IDS.community1.alpha,
+        hostUserId: TEST_USER_IDS.member1,
         organizerUserIds: [TEST_USER_IDS.organizer1],
+        speakerUserId: TEST_USER_IDS.member2,
       }),
       ({ eventId }) => cleanupEventsByIds([eventId]),
     );
-
-    queryE2eDatabase(`
-      insert into event_host (event_id, user_id)
-      values ('${event.eventId}', '${TEST_USER_IDS.member1}');
-
-      insert into event_speaker (event_id, user_id, featured)
-      values ('${event.eventId}', '${TEST_USER_IDS.member2}', false);
-
-      update event set canceled = true where event_id = '${event.eventId}';
-    `);
 
     // Open the contributors section of the canceled event.
     await openEventUpdateFormByName(organizerGroupPage, event.name, event.eventId);
@@ -368,7 +359,7 @@ const addEventSpeaker = async (page, { featured = false, name, userId, username 
   await speakerModal.getByText(name, { exact: true }).click();
 
   if (featured) {
-    await speakerModal.getByLabel("Featured speaker").check({ force: true });
+    await setToggleChecked(speakerModal.getByLabel("Featured speaker"), true);
   }
 
   await speakerModal.getByRole("button", { name: "Add speaker" }).click();

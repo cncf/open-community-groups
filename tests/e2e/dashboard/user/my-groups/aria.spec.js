@@ -11,6 +11,7 @@ test.describe("user dashboard my groups ARIA snapshots", () => {
     await expectMyGroupsViews({ emptyUserPage, member1Page });
   });
 
+  // The user dashboard's representative full capture in the mobile desktop version.
   test("matches the views in the mobile desktop version @mobile", async ({ emptyUserPage, member1Page }) => {
     await enableDesktopVersion(emptyUserPage);
     await enableDesktopVersion(member1Page);

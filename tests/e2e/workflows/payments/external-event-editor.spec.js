@@ -2,6 +2,7 @@ import { expect, test } from "../../fixtures.js";
 
 import { queryE2eDatabase, queryE2eDatabaseRows } from "../../database.js";
 import { cleanupEventsByIds } from "../../data-graphs/events.js";
+import { resetExternalPaymentFixtures } from "../../data-graphs/payments.js";
 import { fillEventVenue, fillMarkdownEditor } from "../../dashboard/form-helpers.js";
 import {
   addDiscountCode,
@@ -15,7 +16,7 @@ import {
 } from "../../dashboard/group/events/event-form-helpers.js";
 import { TEST_COMMUNITY_IDS, TEST_EVENT_CATEGORY_IDS, TEST_GROUP_NAMES } from "../../seed.js";
 import { futureDate, selectTimezone, uniqueName, waitForActionResponse } from "../../utils.js";
-import { EXTERNAL_GROUP_ID, resetExternalPaymentFixtures } from "./external-helpers.js";
+import { EXTERNAL_GROUP_ID } from "./external-helpers.js";
 
 // Event timezone whose wall-clock times the price windows must keep.
 const EVENT_TIMEZONE = "America/New_York";

@@ -1,3 +1,4 @@
+- /children: deep-equal
 - dialog "Claim offer":
   - heading "Claim offer" [level=3]
   - paragraph: E2E ARIA invited event

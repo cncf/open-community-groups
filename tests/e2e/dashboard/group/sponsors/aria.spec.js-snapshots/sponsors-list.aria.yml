@@ -1,3 +1,4 @@
+- /children: deep-equal
 - table "Sponsors list":
   - rowgroup:
     - row "Sponsor Website Featured Actions":
@@ -9,7 +10,7 @@
     - 'row /E2E sponsor [0-9a-f]{8} logo E2E sponsor [0-9a-f]{8} - Visible on group page for E2E sponsor [0-9a-f]{8} Edit sponsor: E2E sponsor [0-9a-f]{8} Delete sponsor: E2E sponsor [0-9a-f]{8}/':
       - cell /E2E sponsor [0-9a-f]{8} logo E2E sponsor [0-9a-f]{8}/:
         - img /E2E sponsor [0-9a-f]{8} logo/
-        - text: ""
+        - text: /E2E sponsor [0-9a-f]{8}/
       - cell "-"
       - cell /Visible on group page for E2E sponsor [0-9a-f]{8}/:
         - checkbox /Visible on group page for E2E sponsor [0-9a-f]{8}/ [checked]

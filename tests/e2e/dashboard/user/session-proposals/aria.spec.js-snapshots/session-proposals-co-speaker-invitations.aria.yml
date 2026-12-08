@@ -1,3 +1,4 @@
+- /children: deep-equal
 - table:
   - rowgroup:
     - row "Proposal Invited by Updated Actions":

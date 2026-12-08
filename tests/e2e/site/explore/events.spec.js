@@ -1734,12 +1734,12 @@ test.describe("site explore events page", () => {
     // Fail the Groups section request.
     await navigateToPath(page, "/explore?entity=events");
     await page.route("**/explore/groups-section*", (route) => route.fulfill({ status: 500 }));
-    const groupsResponse = page.waitForResponse((response) =>
-      response.url().includes("/explore/groups-section"),
-    );
     const entitySwitch = getEntitySwitch(page);
-    await entitySwitch.getByRole("button", { name: "Groups" }).click();
-    await groupsResponse;
+    await waitForActionResponse(page, () => entitySwitch.getByRole("button", { name: "Groups" }).click(), {
+      method: "GET",
+      pathname: "/explore/groups-section",
+      status: 500,
+    });
 
     // Verify the failure is reported, and the page stays on Events.
     await expect(entitySwitch.getByRole("button", { name: "Events", pressed: true })).toBeVisible();

@@ -1,4 +1,5 @@
 import { expect, test } from "../../fixtures.js";
+import { restoreEventLabelColors } from "../../data-graphs/events.js";
 import { queryE2eDatabase, queryE2eDatabaseRows, restoreRow, snapshotRow } from "../../database.js";
 import { TEST_COMMUNITY_NAME, TEST_EVENT_IDS, TEST_GROUP_SLUGS, TEST_USER_IDS } from "../../seed.js";
 import { navigateToEvent, uniqueName, waitForActionResponse } from "../../utils.js";
@@ -435,13 +436,6 @@ const readSubmissionLabels = (submissionId) =>
     where csl.cfs_submission_id = '${submissionId}'
     order by el.name
   `).map(([name]) => name);
-
-/** Restores event label colors changed when the editor saves the seeded CFS event. */
-const restoreEventLabelColors = (labels) => {
-  for (const label of labels) {
-    queryE2eDatabase(`update event_label set color = '${label.color}' where event_label_id = '${label.id}'`);
-  }
-};
 
 /** Saves the seeded CFS event editor and waits for it to reload. */
 const saveCfsEventUpdate = async (page) => {

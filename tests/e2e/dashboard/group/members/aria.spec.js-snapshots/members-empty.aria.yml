@@ -1,3 +1,4 @@
+- /children: deep-equal
 - text: Members
 - link "Open documentation":
   - /url: /docs#/guides/group-dashboard?id=members-communication
@@ -12,5 +13,5 @@
   - rowgroup:
     - row "No members yet. Members of this group will appear here once users join.":
       - cell "No members yet. Members of this group will appear here once users join.":
-        - text: ""
+        - text: No members yet.
         - paragraph: Members of this group will appear here once users join.

@@ -8,7 +8,7 @@ import {
   waitForImageUpload,
 } from "../../form-helpers.js";
 import { TEST_COMMUNITY_IDS } from "../../../seed.js";
-import { navigateToPath, uniqueName, waitForActionResponse } from "../../../utils.js";
+import { navigateToPath, setToggleChecked, uniqueName, waitForActionResponse } from "../../../utils.js";
 
 // Seeded community row changed by the settings round-trip tests.
 const COMMUNITY_ROW = { key: { community_id: TEST_COMMUNITY_IDS.community1 }, table: "community" };
@@ -429,9 +429,7 @@ test.describe("community dashboard settings view", () => {
         "new_group_details",
         "Extended details shown to organizers creating new groups.",
       );
-      await restrictionToggle.setChecked(!originalValues.restricted, {
-        force: true,
-      });
+      await setToggleChecked(restrictionToggle, !originalValues.restricted);
       await expect(restrictionHiddenInput).toHaveValue(String(!originalValues.restricted));
       await extraLinksField.getByPlaceholder("Link Name").last().fill("E2E Extra Docs");
       await extraLinksField.getByPlaceholder("URL").last().fill("https://example.com/e2e-extra-docs");
@@ -457,9 +455,7 @@ test.describe("community dashboard settings view", () => {
       await setImageFieldValue(adminCommunityPage, "ad_banner_url", originalValues.adBannerUrl);
       await bannerLinkInput.fill(originalValues.adBannerLinkUrl);
       await fillMarkdownEditor(adminCommunityPage, "new_group_details", originalValues.newGroupDetails);
-      await restrictionToggle.setChecked(originalValues.restricted, {
-        force: true,
-      });
+      await setToggleChecked(restrictionToggle, originalValues.restricted);
       await extraLinksField.getByRole("button", { name: "Remove item", exact: true }).first().click();
       await expect(extraLinkHiddenInput).toHaveCount(0);
       await saveSettings();

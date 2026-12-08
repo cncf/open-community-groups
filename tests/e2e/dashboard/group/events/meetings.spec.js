@@ -1,11 +1,13 @@
 import { expect, test } from "../../../fixtures.js";
-import { queryE2eDatabase, restoreRow, snapshotRow } from "../../../database.js";
-import { cleanupEventsByIds } from "../../../data-graphs/events.js";
+import { restoreRow, snapshotRow } from "../../../database.js";
+import { cleanupEventsByIds, setupInFlightMeetingSync } from "../../../data-graphs/events.js";
+import { cleanupSessionsByIds, setupFailedMeetingSession } from "../../../data-graphs/sessions.js";
 import { TEST_EVENT_CATEGORY_IDS, TEST_MEETING_EVENTS, TEST_MEETINGS } from "../../../seed.js";
 import {
   futureDate,
   navigateToPath,
   selectTimezone,
+  setToggleChecked,
   uniqueName,
   waitForActionResponse,
 } from "../../../utils.js";
@@ -82,9 +84,7 @@ test.describe("group dashboard event meetings", () => {
 
       // Configure automatic meeting recording for the event.
       const eventOnlineDetails = organizerGroupPage.locator("#online-event-details");
-      await eventOnlineDetails.locator('input[type="radio"][value="automatic"]').check({
-        force: true,
-      });
+      await setToggleChecked(eventOnlineDetails.locator('input[type="radio"][value="automatic"]'), true);
       const recordMeetingLabel = eventOnlineDetails.getByText("Record meeting", {
         exact: true,
       });
@@ -286,7 +286,7 @@ test.describe("group dashboard event meetings", () => {
       // The meetings worker marks claims older than 15 minutes as unknown, so restart the claim.
       if (meetingState.freshClaim) {
         owned.track(snapshotRow({ key: { event_id: meetingState.event.id }, table: "event" }), restoreRow);
-        restartMeetingSyncClaim(meetingState.event.id);
+        setupInFlightMeetingSync(meetingState.event.id);
       }
 
       // Open the seeded event editor on the section that owns online meeting state.
@@ -337,14 +337,12 @@ test.describe("group dashboard event meetings", () => {
     owned,
   }) => {
     const event = TEST_MEETING_EVENTS.error;
-    const sessionId = "55555555-5555-5555-5555-555555559946";
     const sessionName = uniqueName("failed session meeting");
 
     // Seed an upcoming session with a terminal meeting sync error on the event.
-    insertFailedSessionMeeting(event.id, sessionId, sessionName);
-    owned.track(sessionId, (id) => {
-      queryE2eDatabase(`delete from session where session_id = '${id}';`);
-    });
+    const sessionId = owned.track(setupFailedMeetingSession({ eventId: event.id, name: sessionName }), (id) =>
+      cleanupSessionsByIds([id]),
+    );
 
     // Open the event editor on the sessions tab and edit the failed session.
     await openMeetingEventEditor(organizerGroupPage, event);
@@ -377,37 +375,6 @@ test.describe("group dashboard event meetings", () => {
   });
 });
 
-/** Inserts an upcoming virtual session with a failed automatic meeting sync. */
-const insertFailedSessionMeeting = (eventId, sessionId, sessionName) => {
-  queryE2eDatabase(`
-    insert into session (
-      session_id,
-      event_id,
-      name,
-      session_kind_id,
-      starts_at,
-      ends_at,
-      meeting_provider_id,
-      meeting_requested,
-      meeting_in_sync,
-      meeting_error
-    )
-    select
-      '${sessionId}',
-      e.event_id,
-      '${sessionName}',
-      'virtual',
-      e.starts_at + interval '15 minutes',
-      e.starts_at + interval '45 minutes',
-      'zoom',
-      true,
-      true,
-      'The meeting provider is currently unavailable.'
-    from event e
-    where e.event_id = '${eventId}';
-  `);
-};
-
 /** Shifts a UTC datetime-local input value by whole days. */
 const shiftDateTimeValue = (value, { days }) => {
   const date = new Date(`${value}:00Z`);
@@ -429,20 +396,4 @@ const openMeetingEventEditor = async (page, event) => {
   await expect(onlineEventDetails).toBeVisible();
   await expect(onlineEventDetails.locator('input[type="radio"][value="automatic"]')).toBeChecked();
   return onlineEventDetails;
-};
-
-/**
- * Puts a seeded automatic meeting event back into a just-claimed, in-flight sync state.
- * @param {string} eventId - Seeded event with an automatic meeting.
- */
-const restartMeetingSyncClaim = (eventId) => {
-  queryE2eDatabase(`
-    update event
-    set
-      meeting_error = null,
-      meeting_in_sync = false,
-      meeting_provider_host_user = null,
-      meeting_sync_claimed_at = current_timestamp
-    where event_id = '${eventId}';
-  `);
 };

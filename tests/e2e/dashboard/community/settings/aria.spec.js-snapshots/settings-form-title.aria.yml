@@ -1,0 +1,5 @@
+- /children: deep-equal
+- text: General Settings
+- link "Open documentation":
+  - /url: /docs#/guides/community-dashboard?id=settings-community-identity
+- paragraph: Configure core community information and basic settings.

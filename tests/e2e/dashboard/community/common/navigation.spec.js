@@ -13,43 +13,20 @@ import { navigateToPath, waitForActionResponse } from "../../../utils.js";
 const COMMUNITY_DEACTIVATED_WARNING =
   "This community has been deactivated. Please contact the site administrators.";
 
+// Desktop community menu tabs whose links swap the dashboard content with HTMX.
+const COMMUNITY_MENU_TABS = [
+  "analytics",
+  "contact",
+  "event-categories",
+  "group-categories",
+  "groups",
+  "logs",
+  "regions",
+  "settings",
+  "team",
+];
+
 test.describe("community dashboard navigation", () => {
-  test("shows the dashboard shell, selector, and primary navigation", async ({ adminCommunityPage }) => {
-    // Load the community groups tab before checking the dashboard shell.
-    await navigateToPath(adminCommunityPage, "/dashboard/community?tab=groups");
-
-    // Verify the dashboard shell and selector are visible.
-    await expect(adminCommunityPage.getByText("Community Dashboard", { exact: true }).last()).toBeVisible();
-    await expect(adminCommunityPage.locator("#dashboard-content")).toBeVisible();
-    await expect(adminCommunityPage.locator("#community-selector-button")).toBeVisible();
-
-    // Verify the primary community navigation links are available.
-    await expect(adminCommunityPage.locator('a[hx-get="/dashboard/community?tab=settings"]')).toContainText(
-      "Settings",
-    );
-    await expect(adminCommunityPage.locator('a[hx-get="/dashboard/community?tab=team"]')).toContainText(
-      "Team",
-    );
-    await expect(adminCommunityPage.locator('a[hx-get="/dashboard/community?tab=regions"]')).toContainText(
-      "Regions",
-    );
-    await expect(
-      adminCommunityPage.locator('a[hx-get="/dashboard/community?tab=group-categories"]'),
-    ).toContainText("Group Categories");
-    await expect(
-      adminCommunityPage.locator('a[hx-get="/dashboard/community?tab=event-categories"]'),
-    ).toContainText("Event Categories");
-    await expect(adminCommunityPage.locator('a[hx-get="/dashboard/community?tab=groups"]')).toContainText(
-      "Groups",
-    );
-    await expect(adminCommunityPage.locator('a[hx-get="/dashboard/community?tab=analytics"]')).toContainText(
-      "Analytics",
-    );
-    await expect(adminCommunityPage.locator('a[hx-get="/dashboard/community?tab=logs"]')).toContainText(
-      "Logs",
-    );
-  });
-
   test("shows the deactivated warning for an inactive community", async ({ adminEmptyCommunityPage }) => {
     // Load the dashboard of the seeded inactive community.
     await navigateToPath(adminEmptyCommunityPage, "/dashboard/community?tab=groups");
@@ -131,6 +108,18 @@ test.describe("community dashboard navigation", () => {
         urlEndsWith: `/dashboard/community/${TEST_COMMUNITY_IDS.community1}/select`,
       });
       await expect(communitySelectorButton).toContainText(TEST_COMMUNITY_TITLE);
+    }
+  });
+
+  test("menu links request their tab with HTMX", async ({ adminCommunityPage }) => {
+    // Load the community groups tab.
+    await navigateToPath(adminCommunityPage, "/dashboard/community?tab=groups");
+    const menu = adminCommunityPage.locator("#dashboard-menu");
+
+    // Verify each menu link requests its own tab (the menu ARIA snapshot pins names and hrefs).
+    for (const tab of COMMUNITY_MENU_TABS) {
+      const path = `/dashboard/community?tab=${tab}`;
+      await expect(menu.locator(`a[href="${path}"]`), tab).toHaveAttribute("hx-get", path);
     }
   });
 });

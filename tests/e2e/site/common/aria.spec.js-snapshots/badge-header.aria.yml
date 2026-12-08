@@ -3,4 +3,4 @@
   - navigation "Badge navigation":
     - link "Go to E2E Test Site homepage":
       - /url: /
-      - text: ""
+      - text: E2E Test Site

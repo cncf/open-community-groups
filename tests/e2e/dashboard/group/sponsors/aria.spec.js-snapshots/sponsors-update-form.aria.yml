@@ -1,3 +1,4 @@
+- /children: deep-equal
 - text: Sponsor Details
 - link "Open documentation":
   - /url: /docs#/guides/group-dashboard?id=sponsors-reusable-profiles
@@ -8,9 +9,9 @@
 - text: Logo *
 - button "Logo * Change image":
   - img "Image preview"
-  - text: ""
+  - text: Change image
 - paragraph: "/Images must be \\d+ x \\d+ px \\(square\\)\\. Maximum size: [\\d,.]+[bkmBKM]+\\. Supported formats: SVG, PNG, JPEG, GIF and WEBP\\./"
-- button "Upload image for Logo"
+- button "Upload image for Logo": Upload image
 - button "Remove image"
 - text: Website
 - textbox "Website":

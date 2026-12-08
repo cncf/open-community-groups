@@ -1,3 +1,4 @@
+- /children: deep-equal
 - text: Events
 - link "Open documentation":
   - /url: /docs#/guides/event-operations?id=events-list-work-queue
@@ -19,5 +20,5 @@
   - rowgroup:
     - row "It looks like you don't have any upcoming events. You can create a new event by clicking on the Add Event button in the top right corner.":
       - cell "It looks like you don't have any upcoming events. You can create a new event by clicking on the Add Event button in the top right corner.":
-        - text: ""
+        - text: It looks like you don't have any upcoming events.
         - paragraph: You can create a new event by clicking on the Add Event button in the top right corner.

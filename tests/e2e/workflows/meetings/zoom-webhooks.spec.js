@@ -1,21 +1,9 @@
 import { expect, test } from "../../fixtures.js";
-import {
-  queryE2eDatabase,
-  queryE2eDatabaseRows,
-  restoreRow,
-  snapshotRow,
-  sqlString,
-} from "../../database.js";
+import { restoreMeetingRecordings, snapshotMeetingRecordings } from "../../data-graphs/events.js";
+import { queryE2eDatabaseRows, restoreRow, snapshotRow } from "../../database.js";
 import { TEST_COMMUNITY_NAME, TEST_GROUP_SLUG, TEST_MEETING_EVENTS, TEST_MEETINGS } from "../../seed.js";
 import { navigateToEvent } from "../../utils.js";
-import {
-  nowInSeconds,
-  postZoom,
-  signZoom,
-  WEBHOOK_ENDPOINTS,
-  WEBHOOK_SECRETS,
-  zoomEncryptedToken,
-} from "../../webhooks.js";
+import { postZoom, WEBHOOK_SECRETS } from "../../webhooks.js";
 import {
   openEventUpdateFormByName,
   waitForEventEditorAfterSave,
@@ -26,25 +14,6 @@ const ZOOM_RECORDING_EVENT = TEST_MEETING_EVENTS.recording;
 const ZOOM_RECORDING_MEETING = TEST_MEETINGS.recording;
 
 test.describe("Zoom meeting webhooks", () => {
-  test("validates Zoom URL challenge tokens", async ({ request }) => {
-    const plainToken = "zoom-e2e-url-validation";
-
-    // Post the signed URL-validation challenge and verify Zoom's expected response body.
-    const response = await postZoom(request, {
-      body: {
-        event: "endpoint.url_validation",
-        payload: { plainToken },
-      },
-      secret: WEBHOOK_SECRETS.zoom,
-    });
-    expect(response.status()).toBe(200);
-    await expect(response).toBeOK();
-    expect(await response.json()).toEqual({
-      encryptedToken: zoomEncryptedToken(plainToken, WEBHOOK_SECRETS.zoom),
-      plainToken,
-    });
-  });
-
   test("stores recording URLs once and exposes the reviewed public recording", async ({
     organizerGroupPage,
     page,
@@ -62,7 +31,7 @@ test.describe("Zoom meeting webhooks", () => {
 
     // Snapshot the seeded meeting and event rows the webhooks and the editor save change.
     const eventSnapshot = snapshotRow({ key: { event_id: ZOOM_RECORDING_EVENT.id }, table: "event" });
-    const meetingSnapshot = snapshotZoomRecordingMeeting();
+    const meetingSnapshot = snapshotMeetingRecordings({ meetingId: ZOOM_RECORDING_MEETING.id });
 
     try {
       // Deliver the signed recording webhook and verify the raw provider URL is persisted.
@@ -116,71 +85,9 @@ test.describe("Zoom meeting webhooks", () => {
       );
     } finally {
       // Restore the seeded recording fixture.
-      restoreZoomRecordingMeeting(meetingSnapshot);
+      restoreMeetingRecordings(meetingSnapshot);
       restoreRow(eventSnapshot);
     }
-  });
-
-  test("rejects bad signatures", async ({ request }) => {
-    // Send a syntactically valid payload with an invalid signature header.
-    const response = await postZoom(request, {
-      body: { event: "recording.completed" },
-      secret: WEBHOOK_SECRETS.zoom,
-      signature: "v0=invalid",
-    });
-
-    // Verify the invalid signature is rejected.
-    expect(response.status()).toBe(401);
-  });
-
-  test("rejects malformed JSON", async ({ request }) => {
-    // Sign the exact malformed bytes so parsing, not authentication, rejects the request.
-    const body = "{";
-    const timestamp = nowInSeconds();
-    const response = await request.post(WEBHOOK_ENDPOINTS.zoom, {
-      data: Buffer.from(body),
-      headers: {
-        "content-type": "application/json",
-        "x-zm-request-timestamp": String(timestamp),
-        "x-zm-signature": signZoom(body, WEBHOOK_SECRETS.zoom, timestamp),
-      },
-    });
-
-    // Verify malformed JSON is rejected.
-    expect(response.status()).toBe(400);
-  });
-
-  test("rejects missing signature headers", async ({ request }) => {
-    // Omit Zoom auth headers entirely to exercise the closed authentication path.
-    const response = await request.post(WEBHOOK_ENDPOINTS.zoom, {
-      data: JSON.stringify({ event: "recording.completed" }),
-      headers: { "content-type": "application/json" },
-    });
-
-    // Verify requests without signatures are rejected.
-    expect(response.status()).toBe(401);
-  });
-
-  test("rejects stale timestamps", async ({ request }) => {
-    // Sign with a timestamp outside the five-minute replay window.
-    const response = await postZoom(request, {
-      body: { event: "recording.completed" },
-      secret: WEBHOOK_SECRETS.zoom,
-      timestamp: 1,
-    });
-
-    // Verify stale signatures are rejected.
-    expect(response.status()).toBe(401);
-  });
-
-  test("ignores unknown event types", async ({ request }) => {
-    // Unknown but authenticated events are acknowledged so Zoom does not retry them.
-    const response = await postZoom(request, {
-      body: { event: "meeting.started" },
-      secret: WEBHOOK_SECRETS.zoom,
-    });
-    expect(response.status()).toBe(200);
-    await expect(response).toBeOK();
   });
 });
 
@@ -204,27 +111,3 @@ const readRecordingUrls = () => {
 
   return rows.map(([recordingUrl]) => recordingUrl);
 };
-
-/**
- * Puts back the recording fields of the Zoom fixture meeting.
- * @param {string} meetingJson - Row returned by `snapshotZoomRecordingMeeting`.
- */
-const restoreZoomRecordingMeeting = (meetingJson) => {
-  queryE2eDatabase(`
-    update meeting m
-    set
-      recording_urls = s.recording_urls,
-      updated_at = s.updated_at
-    from jsonb_populate_record(null::meeting, ${sqlString(meetingJson)}::jsonb) s
-    where m.meeting_id = '${ZOOM_RECORDING_MEETING.id}';
-  `);
-};
-
-/**
- * Captures the Zoom fixture meeting row.
- * @returns {string} The `meeting` row as JSON.
- */
-const snapshotZoomRecordingMeeting = () =>
-  queryE2eDatabase(
-    `select to_jsonb(m)::text from meeting m where meeting_id = '${ZOOM_RECORDING_MEETING.id}'`,
-  );

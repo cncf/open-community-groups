@@ -1,18 +1,17 @@
 import { expect, test } from "../../fixtures.js";
-import {
-  queryCount,
-  queryE2eDatabase,
-  queryE2eDatabaseRows,
-  queryScalar,
-  sqlString,
-  sqlUuid,
-} from "../../database.js";
+import { queryCount, queryE2eDatabaseRows, queryScalar, sqlString, sqlUuid } from "../../database.js";
+import { cleanupBadgeDefinition } from "../../data-graphs/badges.js";
 import { cleanupCohostEvents, readCohostStatus, setupCohostEvent } from "../../data-graphs/cohosts.js";
-import { cleanupTemporaryCommunity, setupTemporaryCommunity } from "../../data-graphs/communities.js";
+import {
+  cleanupCommunityTaxonomyItem,
+  cleanupTemporaryCommunity,
+  setupTemporaryCommunity,
+} from "../../data-graphs/communities.js";
 import { cleanupEventsByIds, setupCheckInEventGraph } from "../../data-graphs/events.js";
 import {
   BADGE_ARTWORK_FILE_NAME,
   cleanupGroupCustomNotificationsBySubject,
+  cleanupGroupSponsor,
   cleanupTemporaryGroup,
   setupTemporaryGroup,
 } from "../../data-graphs/groups.js";
@@ -497,7 +496,7 @@ function createCommunityTaxonomyOperation(role, expectedStatus) {
     },
     cleanup: () => {
       if (eventCategoryId) {
-        queryE2eDatabase(`delete from event_category where event_category_id = ${sqlUuid(eventCategoryId)};`);
+        cleanupCommunityTaxonomyItem({ itemId: eventCategoryId, kind: "eventCategory" });
       }
       if (community) {
         cleanupTemporaryCommunity(community.communityId);
@@ -526,11 +525,7 @@ function createCommunityTeamOperation(role, expectedStatus) {
       expect(after).toBe(allowed ? 1 : before);
     },
     cleanup: () => {
-      queryE2eDatabase(`
-        delete from community_team
-        where community_id = ${sqlUuid(communityId)}
-        and user_id = ${sqlUuid(targetUser.userId)};
-      `);
+      // The target user's cleanup also removes the community team row the invitation added.
       if (community) {
         cleanupTemporaryCommunity(community.communityId);
       }
@@ -571,9 +566,7 @@ function createGroupBadgesOperation(role, expectedStatus) {
       expect(badgeId).toBeTruthy();
     },
     cleanup: () => {
-      if (badgeId) {
-        queryE2eDatabase(`delete from badge where badge_id = ${sqlUuid(badgeId)};`);
-      }
+      cleanupBadgeDefinition({ badgeId });
       if (group) {
         cleanupTemporaryGroup(group.groupId);
       }
@@ -805,7 +798,7 @@ function createGroupSponsorsOperation(role, expectedStatus) {
     },
     cleanup: () => {
       if (sponsorId) {
-        queryE2eDatabase(`delete from group_sponsor where group_sponsor_id = ${sqlUuid(sponsorId)};`);
+        cleanupGroupSponsor({ sponsorId });
       }
       if (group) {
         cleanupTemporaryGroup(group.groupId);
@@ -832,11 +825,7 @@ function createGroupTeamOperation(role, expectedStatus) {
       expect(after).toBe(allowed ? 1 : before);
     },
     cleanup: () => {
-      queryE2eDatabase(`
-        delete from group_team
-        where group_id = ${sqlUuid(groupId)}
-        and user_id = ${sqlUuid(targetUser.userId)};
-      `);
+      // The target user's cleanup also removes the group team row the invitation added.
       if (group) {
         cleanupTemporaryGroup(group.groupId);
       }
@@ -1047,8 +1036,8 @@ function communityNewGroupDetails(communityId) {
 /** Builds the community settings form payload. */
 function communitySettingsForm(newGroupDetails, community) {
   return {
-    banner_mobile_url: community ? TEST_COMMUNITY_BANNER_MOBILE_URL : TEST_COMMUNITY_BANNER_MOBILE_URL,
-    banner_url: community ? TEST_COMMUNITY_BANNER_URL : TEST_COMMUNITY_BANNER_URL,
+    banner_mobile_url: TEST_COMMUNITY_BANNER_MOBILE_URL,
+    banner_url: TEST_COMMUNITY_BANNER_URL,
     description: community?.displayName ?? TEST_COMMUNITY_DESCRIPTION,
     display_name: community?.displayName ?? TEST_COMMUNITY_TITLE,
     group_team_management_restricted: "false",

@@ -43,6 +43,27 @@ export const readSessionProposalId = (userId, title) =>
   `);
 
 /**
+ * Returns a CFS submission to not reviewed after an organizer approved it: deletes the agenda
+ * session created from it and clears its review message and reviewer.
+ * @param {{ eventId: string, submissionId: string }} input - Event and submission identifiers.
+ * @returns {void}
+ */
+export const resetCfsSubmissionReview = ({ eventId, submissionId }) => {
+  queryE2eDatabase(`
+    delete from session
+    where event_id = ${sqlUuid(eventId)}
+    and cfs_submission_id = ${sqlUuid(submissionId)};
+
+    update cfs_submission
+    set
+      action_required_message = null,
+      reviewed_by = null,
+      status_id = 'not-reviewed'
+    where cfs_submission_id = ${sqlUuid(submissionId)};
+  `);
+};
+
+/**
  * Creates a not-reviewed CFS submission, as the public CFS submit does without labels.
  * Cleaned up with its proposal by `cleanupSessionProposals`.
  * @param {{ eventId: string, proposalId: string }} input - Event with an open CFS and proposal.

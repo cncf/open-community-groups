@@ -28,10 +28,13 @@ const NO_FOOTER_LANDMARKS = { siteFooter: 0 };
 const DOCS_LANDMARKS = { ...NO_FOOTER_LANDMARKS, main: 2 };
 
 /**
- * Seeded public pages shared by the structural accessibility and responsive specs.
- * `landmarks` overrides the expected count (1 by default) of a shared shell landmark.
+ * Seeded public pages shared by the shell (layout, landmarks, alt text, snapshots), responsive and
+ * axe specs.
+ * `landmarks` overrides the expected count (1 by default) of a shared shell landmark, and
+ * `mainSnapshot` names the ARIA snapshot of the main content of a page without a folder of its own.
  * @type {{
  *   landmarks?: { main?: number, mainNavigation?: number, siteFooter?: number },
+ *   mainSnapshot?: string,
  *   name: string,
  *   path: string,
  *   ready: (page: import("@playwright/test").Page) => import("@playwright/test").Locator,
@@ -112,6 +115,7 @@ export const PUBLIC_PAGES = [
   },
   {
     landmarks: NO_FOOTER_LANDMARKS,
+    mainSnapshot: "not-found-main",
     name: "not found",
     path: "/missing-public-page",
     ready: (page) => page.getByRole("heading", { name: "We could not find that page" }),

@@ -1,3 +1,4 @@
+- /children: deep-equal
 - table "Upcoming events list":
   - rowgroup:
     - row "Name Date Type Status Actions":
@@ -9,7 +10,7 @@
   - rowgroup:
     - 'row "Open event details: E2E ARIA event Jun 15, 2035 06:00 PM UTC virtual Published Edit event: E2E ARIA event View event page: E2E ARIA event Open actions for E2E ARIA event"':
       - 'rowheader "Open event details: E2E ARIA event"':
-        - 'button "Open event details: E2E ARIA event"'
+        - 'button "Open event details: E2E ARIA event"': E2E ARIA event
       - cell "Jun 15, 2035 06:00 PM UTC"
       - cell "virtual"
       - cell "Published"

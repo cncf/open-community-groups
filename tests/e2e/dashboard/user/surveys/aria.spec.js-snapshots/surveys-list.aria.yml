@@ -1,3 +1,4 @@
+- /children: deep-equal
 - table:
   - rowgroup:
     - row "Survey Status Closing Actions":
@@ -11,10 +12,10 @@
       - cell "To answer"
       - cell "No closing date"
       - 'cell "Answer: E2E ARIA open survey"':
-        - 'button "Answer: E2E ARIA open survey"'
+        - 'button "Answer: E2E ARIA open survey"': Answer
     - 'row /E2E survey event [0-9a-f]{8} · Platform Ops Meetup E2E ARIA answered survey Answered No closing date Edit answers: E2E ARIA answered survey/':
       - rowheader /E2E survey event [0-9a-f]{8} · Platform Ops Meetup E2E ARIA answered survey/
       - cell "Answered"
       - cell "No closing date"
       - 'cell "Edit answers: E2E ARIA answered survey"':
-        - 'button "Edit answers: E2E ARIA answered survey"'
+        - 'button "Edit answers: E2E ARIA answered survey"': Edit answers

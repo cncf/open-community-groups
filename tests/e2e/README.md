@@ -456,15 +456,17 @@ dir, so the first run is slow.
 ## Script Tests
 
 The scripts that gate CI have `node --test` suites next to them
-(`scripts/*.test.js`): `changed-specs.js`, `check-locators.js`,
-`covered-by.js`, `db-coverage.js`, `route-coverage.js`,
-`template-fingerprint.js` and the module walker they share,
+(`scripts/*.test.js`): `changed-specs.js`, `check-aria-snapshots.js`,
+`check-locators.js`, `covered-by.js`, `db-coverage.js`, `route-coverage.js`,
+`template-fingerprint.js` and the file walker they share,
 `suite-modules.js`. Each script exports its pure functions and only
 runs its command line when executed directly, so the tests import the
 functions and also run the command line on fixtures (`route-coverage.js`
-and `db-coverage.js` take `--allowlist`, and the former `--manifest`, for
-that). Only a few cases read the committed files: that every allowlist
-reference resolves and that the committed manifest and allowlist load.
+and `db-coverage.js` take `--allowlist`, and the former `--manifest`;
+`check-locators.js` takes `--root`, and `check-aria-snapshots.js` `--root`,
+`--allowlist` and `--seed`, for that). Only a few cases read the committed
+files: that every allowlist reference resolves and that the committed
+manifest and allowlists load.
 
 ```sh
 node --test tests/e2e/scripts/*.test.js
@@ -505,13 +507,13 @@ screenshots, so they give the same result on every OS and need no
 CI-rendered baselines.
 
 - They catch: missing, renamed or reordered regions, headings, links,
-  buttons and form fields, changed copy and wrong link targets. Added
-  nodes, such as elements shown at the wrong viewport, fail only in files
-  that start with `- /children: deep-equal` (see Conventions); Playwright
-  otherwise matches in contain mode, where the file only has to appear as an
-  ordered subsequence of the tree. `expectPageLayout` adds horizontal
-  overflow, key regions leaving the viewport and a stylesheet that does not
-  apply.
+  buttons and form fields, changed copy and wrong link targets, and added
+  nodes, such as elements shown at the wrong viewport. Added nodes fail
+  because the files start with `- /children: deep-equal` (see Conventions);
+  without that line Playwright matches in contain mode, where the file only
+  has to appear as an ordered subsequence of the tree. `expectPageLayout`
+  adds horizontal overflow, key regions leaving the viewport and a
+  stylesheet that does not apply.
 - They do not catch styling: colour, spacing, font, size and alignment
   changes pass unnoticed. Review those changes in a browser.
 - Files: `toMatchAriaSnapshot({ name })` reads `<name>.aria.yml` from the
@@ -543,42 +545,81 @@ A run without `--update-snapshots` also writes a missing file, but fails
 the test, so CI never passes on a snapshot it has not compared.
 
 Review the changed files with `git diff -- '*.aria.yml'` like code: every
-changed line should follow from the change under review. Playwright writes
-numbers of two or more digits as `\d+`, but single digits, month names and
-hand-written regexes come out literally, and the `/children` line is
-dropped, so restore the regexes and the `/children` line an update replaced
-(for example with `git checkout -p`), then run the specs again with the
-repeat rule.
+changed line should follow from the change under review. An update loses
+what was written by hand, so restore it (for example with
+`git checkout -p`), then run the specs again with the repeat rule:
+
+- Every `/children` line is dropped, the first line and the nested ones.
+- Playwright writes numbers of two or more digits as `\d+`, but single
+  digits, month names and hand-written regexes come out literally.
+- A text node that repeats its parent's accessible name is written as
+  `- text: ""`, and an empty string matches anything, even under
+  `deep-equal`: write the real text, or a regex when it is dynamic. The
+  same holds for any empty value or empty accessible name.
+- A control's visible text that repeats part of its accessible name is left
+  out, which fails under `deep-equal`: add it back, as in
+  `- button "Upload image for Logo": Upload image`.
+
+After the run, `just e2e-update-snapshots` prints the files that
+`scripts/check-aria-snapshots.js` rejects, without changing its exit status.
+The same check runs strictly in `just frontend-fmt-and-lint` and CI. It
+rejects a file without a `/children` first line (unless allowlisted, see
+Conventions) or with a second one at the root, an empty-string value or
+accessible name, and a UUID that is not a seeded ID from
+`database/tests/data/e2e.sql`, since an update bakes generated IDs in. Its
+summary counts the nested `/children` lines. A regex the update replaced
+with a literal is not detected, hence the diff review.
 
 Conventions, for public pages and dashboard tabs alike:
 
 - Each page or dashboard tab keeps its snapshots in an `aria.spec.js` in its
-  own folder (`site/<page>/`, `dashboard/<scope>/<tab>/`), with a desktop
-  test and a `@mobile` test that open the page the same way and call
-  `expectPageLayout` with the regions they snapshot. Write such a pair
-  with `testAtBothWidths` (`fixtures.js`); its body reads `isMobile` where
-  the two widths differ.
+  own folder (`site/<page>/`, `dashboard/<scope>/<tab>/`). Public pages and
+  dashboard tabs with a phone layout have a desktop test and a `@mobile`
+  test that open the page the same way and call `expectPageLayout` with the
+  regions they snapshot. Write such a pair with `testAtBothWidths`
+  (`fixtures.js`); its body reads `isMobile` where the two widths differ.
   `site/common/aria.spec.js` covers the layout, header and footer of every
   `PUBLIC_PAGES` row at both viewports; shared dashboard chrome (header,
   menu) belongs in `dashboard/<scope>/common/aria.spec.js`.
-- Dashboard tabs that show the mobile notice instead of their content run
-  their `@mobile` test in the desktop version (`enableDesktopVersion`),
-  matching the desktop files. The scope's `common/aria.spec.js` captures the
-  notice and checks every tab's mobile layout once. A tab's views (filters,
-  dialogs, add and update forms, nested tabs) are `test.step`s of those two
-  tests; a tab with many views may split them into several desktop and
-  `@mobile` pairs, one per group of views (`dashboard/group/events/`).
+- Dashboard tabs that show the mobile notice instead of their content have
+  a desktop test only. The scope's `common/aria.spec.js` captures the
+  notice, checks every tab's mobile layout once and checks once that every
+  tab loads its own content in the desktop version
+  (`expectTabsLoadInDesktopVersion`).
+  One tab per scope without a markdown editor also matches its desktop
+  files in the mobile desktop version: community `team`, group `members`
+  and user `my-groups`. Tabs with a phone layout (Check-In, user
+  Invitations) keep a `@mobile` test of their own. A tab's views (filters,
+  dialogs, add and update forms, nested tabs) are `test.step`s of its test;
+  a tab with many views may split them into several tests, one per group of
+  views (`dashboard/group/events/`).
 - Snapshot 2 to 4 meaningful regions per page, and 1 to 3 per dashboard
   view, found by role and name (`getByRole("region", { name })`, forms,
   navigation, tables): the navigation, the page summary, forms, toolbars,
-  table headers and the rows or cards of seeded read-only entities.
+  table headers and the rows or cards of seeded read-only entities. A long
+  form is the exception to the count: split it into focused regions (its
+  title, each group of fields worth pinning, its actions) instead of one
+  file for the whole form; `getInnermostBlock`
+  (`dashboard/aria-helpers.js`) finds a form section without a landmark from
+  its title and one of its fields.
 - Name a file after its page and region (`group-summary`). Add `-desktop`
   and `-mobile` only when the mobile tree differs (responsive elements
   hidden or replaced); otherwise both tests match the same file.
-- Public page files start with `- /children: deep-equal`, so the region's
-  tree must match the file exactly and an element added or leaked to the
-  wrong viewport fails. Leave it out only for a partial template, and say
-  why in the spec (`site/docs/aria.spec.js` leaves out the docs content).
+- Every file starts with `- /children: deep-equal`, so the region's tree
+  must match the file exactly and an element added or leaked to the wrong
+  viewport fails. `- /children: equal` (only the top level is exact) is
+  allowed but unused. A file without either line is a partial template and
+  needs an entry in `aria-snapshot-allowlist.json` with its path and the
+  reason (the docs sidebar, which Docsify builds from the docs files).
+  Entries are sorted by path; folders and globs are not accepted, and an
+  entry whose file gained the line fails as stale.
+- Where one node of a region cannot be exact, put `- /children: contain`
+  as the first child of that node and list what must be there: the rest of
+  the file stays exact. Use it for the toolbar of a markdown editor, which
+  is vendored and captured once, by the new session proposal dialog
+  (`dashboard/user/session-proposals/`), and for option lists other tests
+  extend or another test layer pins (seeded categories and regions, the
+  audit action catalog), and say why in the spec.
 - Leave out what other tests change: rows they add to seeded groups,
   communities or events (event, group, member and attendee lists, explore
   results), counts, and dates or relative times. When a region cannot avoid
@@ -595,8 +636,6 @@ Conventions, for public pages and dashboard tabs alike:
   (`setupAriaCommunity` in `dashboard/community/aria-helpers.js`). Match the
   generated group, category and community names and slugs, and the IDs in
   links, with regexes.
-- Markdown editors expose their text area only in the desktop layout, so
-  leave that bare `- textbox` child of `- application` out of the file.
 
 ## CI
 
@@ -700,8 +739,11 @@ Take the first rule that matches:
    `dashboard/<scope>/common/`.
 5. One public page goes to `site/<page>/`, and contracts shared by public
    pages go to `site/common/`. A new public page also gets a `PUBLIC_PAGES`
-   row in `site/common/public-pages.js`, so the landmark, alt-text,
-   responsive and axe checks cover it. Specs load `PUBLIC_PAGES` rows with
+   row in `site/common/public-pages.js`, so the shell checks cover it: the
+   layout, landmark counts, image alt text and shell snapshots
+   (`site/common/aria.spec.js`), the responsive checks
+   (`site/common/responsive.spec.js`) and the axe scans
+   (`site/common/axe.spec.js`). Specs load `PUBLIC_PAGES` rows with
    `loadPublicPage`, which waits for the row's ready state, settled HTMX and
    attendance controls, and map preview attributions.
 
@@ -748,6 +790,11 @@ rewritten.
     an outline or box-shadow appeared on `indicator` (default `locator`)
     compared with before focus. With `outlineColor`, it must be an outline of
     that colour.
+- Visually hidden toggle inputs (switches, and the radios and checkboxes
+  drawn as cards) are set with `setToggleChecked(input, checked)` from
+  `utils.js`, which clicks the label wrapping the input (`getToggleLabel`),
+  as a user does, and checks the resulting state. Only a checkbox can be
+  unchecked this way.
 - Storage, theme and basemap helpers in `utils.js`:
   - `seedLocalStorage(page, entries)` registers a context init script that
     writes the entries before any page script runs, including the inline
@@ -828,19 +875,24 @@ rewritten.
   style itself is under test, then an existing hook or component class, and
   add a `data-*` hook only when the element has no accessible handle (justify
   it in the PR). Tailwind utility classes, `contains(@class…)` XPath and
-  `title` attributes are not locators; `scripts/check-locators.js` (run by
-  `just frontend-fmt-and-lint` and CI) rejects escaped Tailwind variants
-  (`md\\:hidden`), `contains(@class` and `[title=` selectors unless the line,
-  or the one above it, carries `// e2e-locator-allow: <reason>`. It reports
-  every rule a line breaks and does not check `scripts/`. Assert a class only
-  for a JS or third-party state contract, with a comment.
+  `title` attributes are not locators; `scripts/check-locators.js` rejects
+  escaped Tailwind variants (`md\\:hidden`), `contains(@class` and `[title=`
+  selectors (see [Hygiene Checks](#hygiene-checks)). Assert a class only for
+  a JS or third-party state contract, with a comment.
 - Response waits use the `utils.js` matchers instead of raw
   `page.waitForResponse`: `waitForActionResponse` (one response, then HTMX
   settles; `settle: false` when the action navigates),
   `waitForActionResponses` (several responses from one action) and
   `waitForResponseMatching` (arm, act in steps, then await). Match on
   `method` plus `pathname` and `params` and pin the exact `status` (a number
-  or an array of the allowed ones).
+  or an array of the allowed ones). Assets and cross-origin requests match
+  on `urlEndsWith` or `urlIncludes` instead.
+- Actions run without `force: true`, so Playwright checks that the element
+  is visible, enabled and not covered. When a click is refused, act as a
+  user would: scroll the element into view or close what covers it.
+- Waits name a condition (`expect`, `expect.poll`, a response matcher).
+  `page.waitForTimeout` is only for proving that something does not happen
+  within a window that no event marks.
 - SweetAlert dialogs use `confirmAlert` (checks the message and confirms,
   inside the action when it sends a request), `dismissAlert` (checks the
   message and closes) and `dismissAlertIfPresent` only for optional prompts.
@@ -848,9 +900,57 @@ rewritten.
   and include the job row status in the failure message.
 - Tests fit the default 30 s timeout. A `test.setTimeout` or
   `test.describe.configure({ timeout })` override needs a one-line comment
-  giving the reason, such as an `expect.poll` budget beyond the default, and
-  review rejects overrides without one. Move slow setup into a data graph
-  instead of raising the budget.
+  giving the reason, such as an `expect.poll` budget beyond the default;
+  the [hygiene checks](#hygiene-checks) reject an override without one.
+  Move slow setup into a data graph instead of raising the budget.
+
+### Hygiene Checks
+
+`scripts/check-locators.js` (run by `just frontend-fmt-and-lint` and CI)
+rejects the constructs below. A hit passes only when a `//` comment at the
+end of its line, or a comment line directly above it, carries the rule's
+tag with a reason. It reports every rule a line breaks, one `path:line` per
+hit.
+
+- Escaped Tailwind variant, class-predicate XPath or `[title=` selector:
+  `// e2e-locator-allow: <reason>`.
+- Action option `force: true` or `{ force }`:
+  `// e2e-force-allow: <reason>`.
+- Raw response wait, `.waitForResponse(` or `.waitForEvent("response")`:
+  `// e2e-response-wait-allow: <reason>`.
+- Fixed wait, `waitForTimeout` or a promise sleep
+  (`new Promise((resolve) => setTimeout(resolve, ms))`, or `setTimeout`
+  from `node:timers/promises`): `// e2e-timeout-wait-allow: <reason>`.
+- SQL `insert`, `update` or `delete` statement:
+  `// e2e-sql-allow: <reason>`.
+- Timeout override without a reason (`test.setTimeout`,
+  `test.describe.configure({ timeout })`, `test.slow()` and
+  `test.info().setTimeout`): no tag, write the reason comment.
+
+Details:
+
+- Scope: the locator rules apply to every module outside `scripts/`. The
+  other rules apply to specs and folder helpers, that is, the modules in
+  subfolders; root modules (`utils.js`, `database.js`, `notifications.js`
+  and the like), `reporters/` and `scripts/` are exempt, and the SQL rule
+  also skips `data-graphs/`, where that SQL belongs.
+- For the action, wait and timeout rules, comments and strings never
+  count, while code inside a template literal's `${}` does. The locator
+  rules read whole lines, comments included. A `setTimeout` outside a
+  promise executor, such as an abort timer, is not a wait, and neither is
+  one in `addInitScript` page code.
+- The SQL rule reads string and template literals only, in any letter case,
+  and counts a literal that is passed to a `database.js` query helper,
+  spans several lines or holds another SQL token (`where`, `values`, `;`
+  and the like), so a test title such as "can delete from the list"
+  passes. Its tag goes on the line where the literal starts, or the comment
+  line above it. A call to a
+  database function that writes (`select some_function(...)`) is not seen,
+  so review keeps those out of specs.
+- A timeout override passes with a `//` reason comment directly above it or
+  at the end of its line.
+- The suite passes without `e2e-force-allow` and `e2e-sql-allow` tags; add
+  one only for a case the rule cannot express, and say why in the PR.
 
 ### Tags and Accessibility
 

@@ -8,11 +8,13 @@ import {
   pickThemeFromAccountMenu,
   resolveCssColor,
   useTheme,
+  waitForActionResponse,
   waitForHtmxSettle,
+  waitForResponseMatching,
 } from "../../utils.js";
 import { openContents } from "./helpers.js";
 
-// Docsify's anchor scroll takes 500ms, and no event marks its end.
+// Docsify's anchor scroll takes 500ms, and no event marks its start or end.
 const ANCHOR_SCROLL_END_MS = 700;
 // Docs elements whose backgrounds must never flash white while the docs stylesheets load.
 const DOCS_BACKGROUND_SELECTORS = [".ocg-docs-root", ".ocg-docs-root .content", ".ocg-docs-root .sidebar"];
@@ -26,6 +28,8 @@ const PHONE_ANCHOR_OFFSET_PX = 72;
 const SCOPED_DOCS_STYLE_SELECTOR = "#ocg-docsify-vue-scoped-style, #ocg-docs-theme-scoped-style";
 // Shell stylesheet, held back to reproduce a slow docs stylesheet load.
 const SHELL_STYLESHEET_ROUTE = "**/static/css/docs/shell.*.css";
+// User menu section response, held back by `holdUserMenu` until Docsify has mounted.
+const USER_MENU_RESPONSE = { method: "GET", pathname: "/section/user-menu", status: 200 };
 // Computed white background, which no docs surface paints in dark.
 const WHITE_BACKGROUND = "rgb(255, 255, 255)";
 
@@ -101,10 +105,7 @@ test.describe("site docs page", () => {
     });
 
     // Land the user menu, whose swap must leave the mount alone.
-    const userMenuResponse = page.waitForResponse("**/section/user-menu");
-    releaseUserMenu();
-    await userMenuResponse;
-    await waitForHtmxSettle(page);
+    await waitForActionResponse(page, releaseUserMenu, USER_MENU_RESPONSE);
 
     // Verify the mount still enhances the tables of the next page.
     await page
@@ -215,8 +216,7 @@ test.describe("site docs page", () => {
     await navigateToPath(page, "/docs#/guides/group-dashboard?id=utm-tracking");
     const section = page.locator("#utm-tracking");
     await expect(section).toBeVisible({ timeout: 15000 });
-    await page.waitForTimeout(ANCHOR_SCROLL_END_MS);
-    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+    await expect.poll(readSettledScroll(page)).toBeGreaterThan(1000);
 
     // Scroll away from the section, then leave and come Back.
     await scrollPageTo(page, 700);
@@ -226,6 +226,7 @@ test.describe("site docs page", () => {
     await expectPageScroll(page, 700);
 
     // Verify the position outlasts the anchor scroll Docsify starts on load.
+    // e2e-timeout-wait-allow: proves Docsify's 500 ms anchor scroll never starts, which no event marks.
     await page.waitForTimeout(ANCHOR_SCROLL_END_MS);
     await expectPageScroll(page, 700);
   });
@@ -364,10 +365,7 @@ test.describe("site docs page", () => {
     expect((await subRow.boundingBox()).height).toBeGreaterThanOrEqual(44);
 
     // Land the user menu with the sheet still open.
-    const userMenuResponse = page.waitForResponse("**/section/user-menu");
-    releaseUserMenu();
-    await userMenuResponse;
-    await waitForHtmxSettle(page);
+    await waitForActionResponse(page, releaseUserMenu, USER_MENU_RESPONSE);
     await expect(page.locator("body")).toHaveClass(/\bclose\b/);
 
     // Verify the toggle closes the sheet and a close request still works afterwards.
@@ -524,7 +522,7 @@ test.describe("site docs page", () => {
   ]) {
     test(`a page loaded in landscape gets the phone shell after ${name} @mobile`, async ({ page }) => {
       // Hold the user menu until Docsify has replaced the app node.
-      const releaseUserMenu = heldUserMenu ? await holdUserMenu(page) : () => {};
+      const releaseUserMenu = heldUserMenu ? await holdUserMenu(page) : null;
 
       // Load a guide above the phone query.
       await page.setViewportSize({ height: 390, width: 844 });
@@ -532,10 +530,11 @@ test.describe("site docs page", () => {
       await expect(page.getByRole("heading", { name: "Quickstart", level: 1 })).toBeVisible({
         timeout: 15000,
       });
-      const userMenuResponse = heldUserMenu ? page.waitForResponse("**/section/user-menu") : null;
-      releaseUserMenu();
-      await userMenuResponse;
-      await waitForHtmxSettle(page);
+      if (releaseUserMenu) {
+        await waitForActionResponse(page, releaseUserMenu, USER_MENU_RESPONSE);
+      } else {
+        await waitForHtmxSettle(page);
+      }
 
       // Mark the document, so the rotation below can show it needed no reload.
       await page.evaluate(() => {
@@ -869,6 +868,24 @@ const openGroupDashboardGuide = async (page) => {
 };
 
 /**
+ * Builds an `expect.poll` callback that reads the page scroll position once it stopped moving
+ * between two polls, such as after Docsify's anchor scroll, and -1 while it still moves.
+ * @param {import("@playwright/test").Page} page - Page showing the docs.
+ * @returns {() => Promise<number>} Poll callback.
+ */
+const readSettledScroll = (page) => {
+  let previous = null;
+
+  return async () => {
+    const current = await page.evaluate(() => Math.round(window.scrollY));
+    const settled = current === previous;
+    previous = current;
+
+    return settled ? current : -1;
+  };
+};
+
+/**
  * Records, on every animation frame from the first script on until the first docs heading
  * renders, which docs elements paint a white background. The result is
  * `window.ocgDocsBackgrounds`: `{ done, frames, white }`, where `white` lists the selectors of
@@ -927,7 +944,7 @@ const sidebarGuideLink = (page, slug) =>
 const waitForScopedDocsSources = async (page) => {
   const responses = await Promise.all(
     [/^\/static\/vendor\/css\/docsify-vue\./, /^\/static\/css\/docs\/theme\./].map((pattern) =>
-      page.waitForResponse((response) => pattern.test(new URL(response.url()).pathname)),
+      waitForResponseMatching(page, { method: "GET", pathname: pattern, status: 200 }),
     ),
   );
   await Promise.all(responses.map((response) => response.finished()));

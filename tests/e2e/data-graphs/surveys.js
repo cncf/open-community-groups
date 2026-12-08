@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { queryE2eDatabase, sqlString, sqlTextArray, sqlUuidArray } from "../database.js";
+import { queryE2eDatabase, sqlString, sqlTextArray, sqlUuid, sqlUuidArray } from "../database.js";
 import { TEST_GROUP_IDS } from "../seed.js";
 import { insertOwnedEvent } from "./events.js";
 
@@ -170,6 +170,20 @@ export const cleanupSurveyResponse = ({ surveyId, userId }) => {
     delete from event_survey_response
     where event_survey_id = ${sqlString(surveyId)}::uuid
     and user_id = ${sqlString(userId)}::uuid;
+  `);
+};
+
+/**
+ * Records that the opening email of a survey owned by an E2E scenario was already sent, as the
+ * notification producer does, so status changes treat the survey as announced.
+ * @param {string} surveyId - Survey owned by the scenario.
+ * @returns {void}
+ */
+export const markOwnedSurveyOpenNotificationSent = (surveyId) => {
+  queryE2eDatabase(`
+    update event_survey
+    set open_notification_processed_at = current_timestamp, open_notification_recipients = 0
+    where event_survey_id = ${sqlUuid(surveyId)};
   `);
 };
 

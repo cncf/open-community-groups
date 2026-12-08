@@ -15,9 +15,10 @@ import {
   setupOwnedSurveyResponse,
 } from "../../../data-graphs/surveys.js";
 import { TEST_USER_IDS } from "../../../seed.js";
-import { enableDesktopVersion, expectAriaSnapshot, expectPageLayout } from "../../../snapshots.js";
+import { expectAriaSnapshot, expectPageLayout } from "../../../snapshots.js";
 import {
   ARIA_EVENT,
+  getInnermostBlock,
   openActionsMenu,
   openGroupDashboardView,
   setupAriaEvent,
@@ -25,72 +26,53 @@ import {
 } from "../aria-helpers.js";
 import { openEventUpdateFormByName } from "./helpers.js";
 
-// Sections of the add event form, in tab order.
-const ADD_SECTIONS = [
-  "details",
-  "date-venue",
-  "cohosts",
-  "contributors",
-  "payments",
-  "questions",
-  "labels",
-  "cfs",
-  "sessions",
-];
+// Sections of the add event form captured whole, in tab order after details and date & venue,
+// which are captured by form block. In the cohosts files only the community options are matched
+// in contain mode (`/children: contain`), as other tests add active temporary communities; in
+// the cfs files only the markdown editor is, keeping one toolbar button for its disabled state and
+// leaving out the rest of its vendored toolbar, which the user session proposal dialog pins once.
+const ADD_SECTIONS = ["cohosts", "contributors", "payments", "questions", "labels", "cfs", "sessions"];
 
-// Sections of the event editor of a published event without approval or waitlist, in tab order.
-const EDITOR_SECTIONS = [...ADD_SECTIONS, "submissions", "attendees", "surveys", "analytics"];
+// Sections of the event editor of a published event without approval or waitlist captured whole,
+// after details.
+const EDITOR_SECTIONS = ["date-venue", ...ADD_SECTIONS, "submissions", "attendees", "surveys", "analytics"];
 
 // Name and fixed start (UTC) of the owned past event of the temporary group.
 const PAST_EVENT = { name: "E2E ARIA past event", slug: "e2e-aria-past-event", startsAt: "2024-03-10 18:00" };
 
-// Each view runs as a desktop test and as a @mobile test in the desktop version.
-for (const viewport of ["desktop", "mobile"]) {
-  const title = (name) =>
-    viewport === "desktop"
-      ? `matches the desktop ${name}`
-      : `matches the ${name} in the mobile desktop version @mobile`;
-
-  test.describe(`group dashboard events ARIA snapshots (${viewport})`, () => {
-    test.beforeEach(async ({ organizerGroupPage }) => {
-      if (viewport === "mobile") {
-        await enableDesktopVersion(organizerGroupPage);
-      }
-    });
-
-    test(title("events list views"), async ({ organizerGroupPage, owned }) => {
-      await expectEventsListViews({ owned, page: organizerGroupPage });
-    });
-
-    test(title("add event form sections"), async ({ organizerGroupPage, owned }) => {
-      await expectAddEventViews({ owned, page: organizerGroupPage });
-    });
-
-    test(title("event editor sections"), async ({ organizerGroupPage, owned }) => {
-      await expectEventEditorViews({ owned, page: organizerGroupPage });
-    });
-
-    test(title("event editor dialogs"), async ({ organizerGroupPage, owned }) => {
-      await expectEventEditorDialogs({ owned, page: organizerGroupPage });
-    });
-
-    test(title("event attendees views"), async ({ organizerGroupPage, owned }) => {
-      await expectAttendeesViews({ owned, page: organizerGroupPage });
-    });
-
-    test(title("event requests and waitlist views"), async ({ organizerGroupPage, owned }) => {
-      await expectRequestsAndWaitlistViews({ owned, page: organizerGroupPage });
-    });
-
-    test(title("event submissions views"), async ({ organizerGroupPage, owned }) => {
-      await expectSubmissionsViews({ owned, page: organizerGroupPage });
-    });
-
-    test(title("event surveys views"), async ({ organizerGroupPage, owned }) => {
-      await expectSurveysViews({ owned, page: organizerGroupPage });
-    });
+test.describe("group dashboard events ARIA snapshots", () => {
+  test("matches the desktop events list views", async ({ organizerGroupPage, owned }) => {
+    await expectEventsListViews({ owned, page: organizerGroupPage });
   });
-}
+
+  test("matches the desktop add event form sections", async ({ organizerGroupPage, owned }) => {
+    await expectAddEventViews({ owned, page: organizerGroupPage });
+  });
+
+  test("matches the desktop event editor sections", async ({ organizerGroupPage, owned }) => {
+    await expectEventEditorViews({ owned, page: organizerGroupPage });
+  });
+
+  test("matches the desktop event editor dialogs", async ({ organizerGroupPage, owned }) => {
+    await expectEventEditorDialogs({ owned, page: organizerGroupPage });
+  });
+
+  test("matches the desktop event attendees views", async ({ organizerGroupPage, owned }) => {
+    await expectAttendeesViews({ owned, page: organizerGroupPage });
+  });
+
+  test("matches the desktop event requests and waitlist views", async ({ organizerGroupPage, owned }) => {
+    await expectRequestsAndWaitlistViews({ owned, page: organizerGroupPage });
+  });
+
+  test("matches the desktop event submissions views", async ({ organizerGroupPage, owned }) => {
+    await expectSubmissionsViews({ owned, page: organizerGroupPage });
+  });
+
+  test("matches the desktop event surveys views", async ({ organizerGroupPage, owned }) => {
+    await expectSurveysViews({ owned, page: organizerGroupPage });
+  });
+});
 
 /** Checks the layout of the add event form sections and captures them. */
 const expectAddEventViews = async ({ owned, page }) => {
@@ -106,6 +88,34 @@ const expectAddEventViews = async ({ owned, page }) => {
 
     // Capture the authoring sections offered before the event exists.
     await expectAriaSnapshot(page, navigation, "event-add-navigation");
+  });
+
+  await test.step("details section", async () => {
+    // Open the section and capture its empty event fields, with the copy-from selector, and its
+    // additional settings.
+    const content = await openFormSection(page, "details");
+    await expectAriaSnapshot(page, getDetailsFields(page, content), "event-add-details-fields");
+    const settings = getInnermostBlock(content, [
+      page.getByText("Additional Information", { exact: true }),
+      page.getByRole("checkbox", { name: "Enable Waitlist" }),
+    ]);
+    await expectAriaSnapshot(page, settings, "event-add-details-settings");
+  });
+
+  await test.step("date-venue section", async () => {
+    // Open the section and capture its empty schedule, venue and online meeting blocks.
+    const content = await openFormSection(page, "date-venue");
+    for (const [name, title, field] of [
+      ["schedule", "Date & Venue", "Start Date & Time"],
+      ["venue", "Venue Information", "Venue Name"],
+      ["online", "Online Event Details", "Meeting URL"],
+    ]) {
+      const block = getInnermostBlock(content, [
+        page.getByText(title, { exact: true }),
+        page.getByRole("textbox", { name: field, exact: true }),
+      ]);
+      await expectAriaSnapshot(page, block, `event-add-date-venue-${name}`);
+    }
   });
 
   for (const section of ADD_SECTIONS) {
@@ -217,7 +227,9 @@ const expectEventEditorDialogs = async ({ owned, page }) => {
       await expect(dialog).toBeVisible();
       await expectPageLayout(page, { regions: [dialog] });
 
-      // Capture the empty form.
+      // Capture the empty form. The session dialog file matches only the markdown editor in
+      // contain mode (`/children: contain`), leaving out its vendored toolbar, which the user
+      // session proposal dialog pins once.
       await expectAriaSnapshot(page, dialog, name);
     });
   }
@@ -238,6 +250,13 @@ const expectEventEditorViews = async ({ owned, page }) => {
     // Capture the back link, the title, the facts, the actions and the sections of a published event.
     await expectAriaSnapshot(page, header, "event-editor-header");
     await expectAriaSnapshot(page, navigation, "event-editor-navigation");
+  });
+
+  await test.step("details section", async () => {
+    // Open the section and capture the event fields filled with the owned event; the additional
+    // settings are the add form's block, unset for this event too.
+    const content = await openFormSection(page, "details");
+    await expectAriaSnapshot(page, getDetailsFields(page, content), "event-editor-details-fields");
   });
 
   for (const section of EDITOR_SECTIONS) {
@@ -525,6 +544,21 @@ const expectSurveysViews = async ({ owned, page }) => {
     await expectAriaSnapshot(page, content, "event-surveys-add-form");
   });
 };
+
+/**
+ * Returns the event fields block of the details section. Its files match two nodes in contain mode
+ * (`/children: contain`): the markdown editor, whose vendored toolbar the user session proposal
+ * dialog pins once, and the category options, which list the seeded community's event categories
+ * that other tests add to.
+ * @param {import("@playwright/test").Page} page - Page showing the event form.
+ * @param {import("@playwright/test").Locator} content - Details section.
+ * @returns {import("@playwright/test").Locator}
+ */
+const getDetailsFields = (page, content) =>
+  getInnermostBlock(content, [
+    page.getByText("Event details", { exact: true }),
+    page.getByRole("textbox", { name: "Name *" }),
+  ]);
 
 /** Opens a section of the add or update event form and checks the layout with it as a key region. */
 const openFormSection = async (page, section) => {

@@ -368,6 +368,7 @@ frontend-fmt-and-lint: prettier-version-check
     oxlint -c .oxlintrc.json --deny-warnings ocg-server/static/js ocg-server/templates tests/theme-lint tests/e2e tests/unit
     djlint --check --configuration ocg-server/templates/.djlintrc ocg-server/templates
     node tests/e2e/scripts/check-locators.js
+    node tests/e2e/scripts/check-aria-snapshots.js
     node tests/theme-lint/theme-lint.mjs
 
 # Run frontend unit tests.
@@ -480,7 +481,7 @@ e2e-tests-parallel *args: e2e-db-guard
 e2e-tests-file spec *args:
     cd tests/e2e && PATH="{{ pg_bin }}:$PATH" npx playwright test --config playwright.config.js "{{ spec }}" {{ args }}
 
-# Update the ARIA snapshots on isolated stacks (any OS): writes missing files and rewrites mismatched ones; spec paths limit the run (default: every aria.spec.js), extra flags go to Playwright.
+# Update the ARIA snapshots on isolated stacks (any OS): writes missing files and rewrites mismatched ones; spec paths limit the run (default: every aria.spec.js), extra flags go to Playwright. Then check-aria-snapshots.js --advisory lists the files with a missing or extra `/children` directive, empty-string matchers or non-seeded UUIDs (replaced regexes still need the `git diff -- '*.aria.yml'` review); the exit status stays the Playwright one.
 [positional-arguments]
 e2e-update-snapshots *args:
     #!/usr/bin/env bash
@@ -488,4 +489,7 @@ e2e-update-snapshots *args:
     specs=()
     for arg in "$@"; do case "$arg" in -*) ;; *) specs+=("$arg") ;; esac; done
     if [ "${#specs[@]}" -eq 0 ]; then set -- "$@" aria.spec.js; fi
-    just e2e-tests-parallel --update-snapshots=changed --retries=0 "$@"
+    status=0
+    just e2e-tests-parallel --update-snapshots=changed --retries=0 "$@" || status=$?
+    node tests/e2e/scripts/check-aria-snapshots.js --advisory || true
+    exit "$status"

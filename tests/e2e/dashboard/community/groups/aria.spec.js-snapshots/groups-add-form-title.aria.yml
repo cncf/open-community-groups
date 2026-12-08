@@ -1,0 +1,5 @@
+- /children: deep-equal
+- text: Group Details
+- link "Open documentation":
+  - /url: /docs#/guides/community-dashboard?id=groups-portfolio
+- paragraph: Please add as many details about this group as possible.
