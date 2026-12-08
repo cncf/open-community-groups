@@ -5,7 +5,7 @@ server and a dedicated PostgreSQL database seeded with fixed test data.
 
 ## Prerequisites
 
-- Node.js 22+
+- Node.js 22.15+
 - PostgreSQL 17+ with `pgcrypto` and `postgis`
 - Rust toolchain
 - `tailwindcss`, `tern` (2.3.0+) and `just` on `PATH`
@@ -24,7 +24,7 @@ just e2e-db-reset
 # Start the e2e server (keep it running in another terminal)
 just e2e-server
 
-# Run all tests
+# Run the default suite (every project in playwright.config.js, not boundaries)
 just e2e-tests
 ```
 
@@ -111,7 +111,9 @@ differences:
   `$TMPDIR/ocg-e2e-check.lock`, and Playwright writes to `test-results-check/`
   and `playwright-report-check/`. Playwright empties its results folder when
   it starts, so sharing `test-results/` would delete the route attribution
-  and JS coverage records of a parallel run in flight.
+  and JS coverage records of a parallel run in flight. Under `CI=1`, runs
+  without `OCG_E2E_RUN_ARCHIVE` share `blob-report/`, so set a distinct
+  `OCG_E2E_RUN_ARCHIVE` per concurrent `CI=1` run.
 - Template: the migrated template database is kept between runs. Its comment
   stores a fingerprint of `database/migrations` and `config/tern.conf`
   (`scripts/template-fingerprint.js`), and the template is migrated again
@@ -181,20 +183,20 @@ are relative to `tests/e2e/boundaries`):
   certificate authority and a certificate for `localhost` with `openssl`
   for each run, gives the certificate to the SMTP server and the authority
   to the server (`email.smtp.ca_cert`), and points the server at that port
-  of `localhost`.
-  They are kept in the environment of the run only. The SMTP server accepts
-  a message only over TLS and after authentication, and appends it to
-  `smtp-messages.jsonl` in the run folder; `boundaries/mailbox.js` reads the
-  subject, the HTML body and the attachments of the ones sent to an address
-  (`readEmails`). The delivery workers look for new notifications every 15
-  seconds, so a test waits up to that long for its email:
-  `boundaries/email-delivery.spec.js` has one delivery per test, to an
-  account the test owns, and reads the email once the notification is
-  recorded as delivered, so nothing is in flight when the fixtures remove
-  it. Each of those tests therefore adds up to 15 seconds per repetition to
-  a run that must stay under the five minutes of the post-stop probe. The
-  emails of the other specs are delivered too, and ignored. The SMTP server
-  logs to `services.log` too.
+  of `localhost`. The certificate, its key and the authority are kept in the
+  environment of the run only. The SMTP server accepts a message only over
+  TLS and after authentication, and appends it to `smtp-messages.jsonl` in
+  the run folder; `boundaries/mailbox.js` reads the subject, the HTML body
+  and the attachments of the ones sent to an address (`readEmails`). The
+  delivery workers look for new notifications every 15 seconds, so an email
+  can take that long to arrive, and `boundaries/email-delivery.spec.js` waits
+  up to 25 seconds for it. It has one delivery per test, to an account the
+  test owns, and reads the email once the notification is recorded as
+  delivered, so nothing is in flight when the fixtures remove it. Because of
+  the 15-second polling interval, each of those tests can add up to about 15
+  seconds (25 at most) per repetition to a run that must stay under the five
+  minutes of the post-stop probe. The emails of the other specs are delivered
+  too, and ignored. The SMTP server logs to `services.log` too.
 - Configuration: `playwright.boundaries.config.js`, which takes everything
   it does not set from `playwright.config.js` and has one project,
   `chromium-boundaries`. `just e2e-tests` never collects these specs
@@ -219,7 +221,7 @@ are relative to `tests/e2e/boundaries`):
   coverage gates describe the default stack, so a route or function only
   the boundary suite reaches still needs an allowlist entry.
 
-Other useful commands:
+### Other Commands
 
 ```sh
 # One spec file (path relative to tests/e2e), extra flags go to Playwright
@@ -240,7 +242,7 @@ just e2e-server-watch
 just db-client-tests-e2e
 ```
 
-Format the suite with `just frontend-fmt-and-lint`.
+Format and lint the suite with `just frontend-fmt-and-lint`.
 
 ## Configuration
 
@@ -278,11 +280,13 @@ Playwright only collects `*.spec.js` files (`testMatch` in
 `playwright.config.js`); the `*.test.js` files in `scripts/` are
 `node --test` suites (see [Script Tests](#script-tests)). The specs under
 `boundaries/` are left to `playwright.boundaries.config.js` (`testIgnore`),
-so each configuration lists a set of its own. While looking for
-specs it skips the generated folders listed in `tests/e2e/.gitignore`
+so each configuration lists a set of its own. While looking for specs it
+skips the generated folders listed in `tests/e2e/.gitignore`
 (`respectGitIgnore`), because another run may be emptying its results folder
-at that moment. A new generated folder goes in that file and in the root
-`.gitignore`, the only one Prettier reads.
+at that moment. A new generated folder goes in that file, in the root
+`.gitignore` (the only one Prettier reads) and, if its name does not already
+match `SKIPPED_FOLDER_PATTERN`, in `scripts/suite-modules.js` so the locator
+and ARIA snapshot checks skip it too.
 
 `OCG_E2E_BROWSER_HEALTH` sets what the `browserHealth` fixture does with
 unexpected page errors and server 5xx responses: `enforce` (default) fails the
@@ -308,12 +312,13 @@ Coverage reports show what a run reached, not what it asserted: a route hit,
 a called function or a written audit row is not a check of its result. Only
 complete runs give meaningful lists.
 
-CI blocks on route and DB function coverage (see [CI](#ci)). A new route
-needs an e2e hit or a [route coverage](#route-coverage) allowlist entry, and a
-new `plpgsql` or trigger function needs an e2e call or a
-[DB function](#db-functions-and-audit-actions) allowlist entry. Allowlist
-entries name the Rust or pgTAP test that covers the route or function
-instead.
+CI blocks on route and DB function coverage from the merged default suite
+(`functional` and `smoke`, see [CI](#ci); hits from `boundaries` do not
+count). A new route needs a default-suite e2e hit or a
+[route coverage](#route-coverage) allowlist entry (naming an `e2e`, `rust` or
+`pgtap` test), and a new `plpgsql` or trigger function needs a default-suite
+e2e call or a [DB function](#db-functions-and-audit-actions) allowlist entry
+(naming a `pgtap` or `rust` test).
 
 ### Route Hits
 
@@ -493,14 +498,19 @@ WebKit pages are not recorded. The unit tests write the same raw format to
 report.
 
 `scripts/js-coverage-report.js` merges both with
-[monocart](https://github.com/cenfun/monocart-coverage-reports). It maps each
-served script back to its file in `ocg-server/static/js` (the content hash is
+[monocart](https://github.com/cenfun/monocart-coverage-reports). By default
+it reads `tests/e2e/test-results/js-coverage/raw/` (from `just e2e-tests` or
+`just e2e-tests-parallel`); pass `--e2e <dir>` for another run's raw folder,
+such as `tests/e2e/test-results-check/js-coverage/raw/`. It maps each served
+script back to its file in `ocg-server/static/js` (the content hash is
 stripped from e2e paths, and the import specifiers the servers rewrite are
 aligned with the source), writes `e2e/`, `unit/` and `merged/` HTML reports
 and `js-coverage-matrix.json` to `coverage-reports/js-coverage/`, and prints
 which suites ran each module: `both`, `e2e-only`, `unit-only` or `neither`,
 with their line coverage. Scripts served from other sources than the checkout
-(a stale server build) are skipped and counted.
+(a stale server build) are skipped and counted. `just e2e-js-coverage` needs
+both `tests/unit` (with Chromium installed) and `tests/e2e` npm dependencies
+installed.
 
 ```sh
 OCG_E2E_JS_COVERAGE=1 just e2e-tests-parallel --project=chromium-deep site/event
@@ -527,8 +537,8 @@ the `llvm-tools-preview` rustup component. The recipe loads
 `target/llvm-cov-target` (the regular build is left alone), runs the chromium
 suite with `--update-snapshots=none`, so it never writes ARIA snapshots, through
 `just e2e-tests-parallel` (stopping the servers with SIGINT writes their
-profiles) and exports `target/llvm-cov/e2e.lcov`. It then
-runs `cargo test -p ocg-server` into `target/llvm-cov/unit.lcov`.
+profiles) and exports `target/llvm-cov/e2e.lcov`. It then runs
+`cargo test -p ocg-server` into `target/llvm-cov/unit.lcov`.
 `scripts/rust-coverage-diff.js` compares both and writes
 `target/llvm-cov/e2e-vs-unit.md`: the totals per area, then the lines of
 `ocg-server/src/handlers` and `ocg-server/src/services` hit only by
@@ -561,14 +571,14 @@ compares the two server profiles in `config/`, and
 `boundaries-mailbox.test.js` and `boundaries-smtp-capture.test.js` cover the
 email parser and the SMTP server of the boundary suite
 (`boundaries/mailbox.js` and `boundaries/smtp-capture.js`; the latter needs
-`openssl` on `PATH`). Each script exports its pure functions
-and only runs its command line when executed directly, so the tests import
-the functions and also run the command line on fixtures
-(`route-coverage.js` and `db-coverage.js` take `--allowlist`, and the former
-`--manifest`; `check-locators.js` takes `--root`, and
-`check-aria-snapshots.js` `--root`, `--allowlist` and `--seed`, for that).
-Only a few cases read the committed files: that every allowlist reference
-resolves and that the committed manifest and allowlists load.
+`openssl` on `PATH`). Each script exports its pure functions and only runs
+its command line when executed directly, so the tests import the functions
+and also run the command line on fixtures (`route-coverage.js` and
+`db-coverage.js` take `--allowlist`, and the former `--manifest`;
+`check-locators.js` takes `--root`, and `check-aria-snapshots.js` `--root`,
+`--allowlist` and `--seed`, for that). Most cases use fixtures; some also
+check repository inputs (such as the committed manifest, allowlists, server
+profiles, migration sources and spec graph).
 
 ```sh
 node --test tests/e2e/scripts/*.test.js
@@ -582,9 +592,10 @@ only use Node built-ins, so they need no `npm ci`.
 - `chromium-deep`: every desktop test on Chromium.
 - `chromium-mobile-deep`: tests tagged `@mobile` on a mobile device.
 - `firefox-smoke`, `webkit-smoke`: desktop tests tagged `@smoke` on Firefox
-  and WebKit (see Writing Tests).
+  and WebKit (see [Tags and Accessibility](#tags-and-accessibility)).
 - `webkit-mobile-smoke`: tests tagged both `@mobile` and `@smoke` on WebKit
-  with the iPhone 12 descriptor (see Writing Tests).
+  with the iPhone 12 descriptor (see
+  [Tags and Accessibility](#tags-and-accessibility)).
 - `chromium-boundaries`: the only project of
   `playwright.boundaries.config.js`, every test of the
   [boundary suite](#boundary-suite) on desktop Chromium.
@@ -652,7 +663,8 @@ the test, so CI never passes on a snapshot it has not compared.
 Review the changed files with `git diff -- '*.aria.yml'` like code: every
 changed line should follow from the change under review. An update loses
 what was written by hand, so restore it (for example with
-`git checkout -p`), then run the specs again with the repeat rule:
+`git checkout -p`), then run the specs again with the
+[repeat rule](#data-ownership-and-isolation):
 
 - Every `/children` line is dropped, the first line and the nested ones.
 - Playwright writes numbers of two or more digits as `\d+`, but single
@@ -690,14 +702,13 @@ Conventions, for public pages and dashboard tabs alike:
   a desktop test only. The scope's `common/aria.spec.js` captures the
   notice, checks every tab's mobile layout once and checks once that every
   tab loads its own content in the desktop version
-  (`expectTabsLoadInDesktopVersion`).
-  One tab per scope without a markdown editor also matches its desktop
-  files in the mobile desktop version: community `team`, group `members`
-  and user `my-groups`. Tabs with a phone layout (Check-In, user
-  Invitations) keep a `@mobile` test of their own. A tab's views (filters,
-  dialogs, add and update forms, nested tabs) are `test.step`s of its test;
-  a tab with many views may split them into several tests, one per group of
-  views (`dashboard/group/events/`).
+  (`expectTabsLoadInDesktopVersion`). One tab per scope without a markdown
+  editor also matches its desktop files in the mobile desktop version:
+  community `team`, group `members` and user `my-groups`. Tabs with a phone
+  layout (Check-In, user Invitations) keep a `@mobile` test of their own. A
+  tab's views (filters, dialogs, add and update forms, nested tabs) are
+  `test.step`s of its test; a tab with many views may split them into
+  several tests, one per group of views (`dashboard/group/events/`).
 - Snapshot 2 to 4 meaningful regions per page, and 1 to 3 per dashboard
   view, found by role and name (`getByRole("region", { name })`, forms,
   navigation, tables): the navigation, the page summary, forms, toolbars,
@@ -753,13 +764,16 @@ server binary on fresh isolated stacks:
   `OCG_E2E_ROUTE_ATTRIBUTION=1`.
 - `smoke` (Smoke (Firefox and WebKit)): the `firefox-smoke`, `webkit-smoke`
   and `webkit-mobile-smoke` projects with two workers.
-- `repeat-changed-specs`: the repeat rule on pull requests (see below).
+- `repeat-changed-specs`: the [repeat rule](#data-ownership-and-isolation)
+  on pull requests (see below).
 - `boundaries`: `just e2e-tests-boundaries --repeat-each=3 --retries=0` on
   its own stack, with the redirector binary, which the build job uploads as
   an artifact of its own. Every run repeats each test three times (the
-  repeat rule), whatever changed. `OCG_E2E_ACTIVITY_PROBE_REQUIRED=1` makes
-  the post-stop probe fail a run that does not prove the write on shutdown.
-  Its HTML report, results, server and redirector logs are uploaded as
+  [repeat rule](#data-ownership-and-isolation)), whatever changed.
+  `OCG_E2E_ACTIVITY_PROBE_REQUIRED=1` makes the post-stop probe fail a run
+  that does not prove the write on shutdown. Its HTML report, results and
+  run folder (server log, `services.log` of the redirector and the SMTP
+  server, captured emails and activity probes) are uploaded as
   `e2e-boundaries-run`, and it takes no part in `merge-reports`.
 - `merge-reports`: runs whenever `functional` or `smoke` ran, failed shards
   included. It merges the blob reports into one HTML and JSON report (the
@@ -768,22 +782,21 @@ server binary on fresh isolated stacks:
   coverage of all runs to the step summary, and uploads the coverage reports
   as `coverage-reports`. When `functional` and `smoke` both succeeded, it then
   runs the route and DB function coverage checks with `--blocking` on the
-  merged reports. A failed test job skips the checks: its runs are partial,
-  and the job is already red. The checks first make sure every run archive
-  (`functional-1` to `functional-3` and `smoke`) holds one server log per
-  stack and its `db-coverage.json`, and fail otherwise, so an archive that was
-  not uploaded or a post-run report that failed never passes as a complete
-  merge.
+  merged reports. When either `functional` or `smoke` fails, those checks are
+  skipped: its runs are partial, and the job is already red. The checks first
+  make sure every run archive (`functional-1` to `functional-3` and `smoke`)
+  holds one server log per stack and its `db-coverage.json`, and fail
+  otherwise, so an archive that was not uploaded or a post-run report that
+  failed never passes as a complete merge.
 
 Each `functional` and `smoke` run sets `OCG_E2E_RUN_ARCHIVE`, so
 `parallel.sh` also keeps the run's files in a folder named after the run
-(`functional-N`, `smoke`): the
-blob report (`blob/`), the server logs, `route-hits.json`,
-`db-coverage.json`, the route attribution records, the raw JS coverage
-(`js-coverage/`, with `OCG_E2E_JS_COVERAGE=1`) and `run.json` with the
-duration and exit status. The jobs upload these folders as `e2e-run-*`
-artifacts. The blob reports carry the traces and screenshots of failed tests,
-so the merged HTML report shows them; videos are off.
+(`functional-N`, `smoke`): the blob report (`blob/`), the server logs,
+`route-hits.json`, `db-coverage.json`, the route attribution records, the
+raw JS coverage (`js-coverage/`, with `OCG_E2E_JS_COVERAGE=1`) and `run.json`
+with the duration and exit status. The jobs upload these folders as
+`e2e-run-*` artifacts. The blob reports carry the traces and screenshots of
+failed tests, so the merged HTML report shows them; videos are off.
 
 The `stack_workers` and `repeat_each` dispatch inputs change the functional
 shards for flake measurements. The `js_coverage` input sets
@@ -810,21 +823,25 @@ node scripts/db-coverage.js --summary --blocking \
 ```
 
 The jobs follow the changed paths. `boundaries` runs for the redirector,
-the server, the database, the suite's own files and the shared modules it
-imports (the root modules, `data-graphs/`, `dashboard/form-helpers.js`,
-`site/event/helpers.js` and `workflows/auth/helpers.js`).
-The other test jobs run for everything e2e reads, except when every changed
-file is one only the boundary suite reads (`boundaries/`,
-`config/server-boundaries.yml`, `playwright.boundaries.config.js`,
-`scripts/boundaries.sh`, the `scripts/boundaries-*.test.js` suites and
-`database/tests/data/e2e-boundaries.sql`). A new
-file of that kind goes into the `boundaries_only` filter of the workflow,
-and a module the suite starts importing from another folder into its
-`boundaries` filter.
+the server, the database, the boundary suite's own files and the shared
+modules it imports (the root modules, `data-graphs/`,
+`dashboard/form-helpers.js`, `site/event/helpers.js` and
+`workflows/auth/helpers.js`). The other test jobs run for everything e2e
+reads, except when every changed file is listed in `boundaries_only`
+(`boundaries/`, `config/server-boundaries.yml`,
+`playwright.boundaries.config.js`, `scripts/boundaries.sh`, the
+`scripts/boundaries-*.test.js` suites and
+`database/tests/data/e2e-boundaries.sql`). A new boundary-only file goes into
+the `boundaries_only` filter of the workflow, and a module the suite starts
+importing from another folder into its `boundaries` filter. A change limited
+to `scripts/boundaries-*.test.js` starts no e2e job (skipped by functional,
+smoke, build and `boundaries`), since `ci.yml` runs those suites in the CI
+JavaScript format job (`check-js-files-format`).
 
-On pull requests, CI enforces the repeat rule (see Writing Tests) on
-changed specs. The specs under `boundaries/` are left to the `boundaries`
-job. For the others, `scripts/changed-specs.js` selects:
+On pull requests, CI enforces the
+[repeat rule](#data-ownership-and-isolation) on changed specs. The specs
+under `boundaries/` are left to the `boundaries` job. For the others,
+`scripts/changed-specs.js` selects:
 
 - The changed specs and the specs whose ARIA snapshot files changed.
 - The specs importing a changed spec-local helper (`helpers.js`,
@@ -952,8 +969,11 @@ rewritten.
 
 - Seeded rows are read-only. A test that mutates data owns the rows it creates
   or changes and restores them by ID in `finally` or `owned` teardown, so any
-  spec passes with `--repeat-each=5 --retries=0` without reseeding. CI repeats
-  changed specs three times on pull requests.
+  spec passes `--repeat-each=3 --retries=0` on one stack without reseeding
+  (the **repeat rule**, e.g.
+  `just e2e-check <spec> --repeat-each=3 --retries=0`). CI enforces it for
+  changed specs and for the boundary suite; passing `--repeat-each=5` locally
+  gives an extra margin.
 - Tests in one file may run on different stacks and in any order, so a test
   never relies on rows or state left by another test. A file that cannot avoid
   it opts out with `test.describe.configure({ mode: "default" })` and a
@@ -982,10 +1002,13 @@ rewritten.
   left unreferenced and every `custom_notification` row created since the
   snapshot. Assert the new rows by kind and recipient with
   `notifications.expectNew(expectations)`, using
-  `{ since: notifications.checkpoint() }` for a later window. The
-  time-window delete relies on one worker per database, which both runners
-  enforce. The default suite does not assert email delivery, since its
-  server delivers none; the [boundary suite](#boundary-suite) does.
+  `{ since: notifications.checkpoint() }` for a later window. The time-window
+  delete relies on one worker per database: on isolated stacks
+  `playwright.config.js` runs one worker per stack and `preflight.js` rejects
+  more. `just e2e-tests` defaults to one worker and does not reject
+  `--workers` above 1, so use `just e2e-tests-parallel` instead. The default
+  suite does not assert email delivery, since its server delivers none; the
+  [boundary suite](#boundary-suite) does.
 - Stripe and Zoom are covered through signed webhooks only; flows that need the
   real providers (for example `checkout.session.completed`) are out of scope.
 
@@ -1062,19 +1085,21 @@ rewritten.
   message and closes) and `dismissAlertIfPresent` only for optional prompts.
 - Worker-owned transitions (payments, badges, enrollment) are awaited with
   `expect.poll` and include the job row status in the failure message.
-- Tests fit the default 30 s timeout. A `test.setTimeout` or
-  `test.describe.configure({ timeout })` override needs a one-line comment
-  giving the reason, such as an `expect.poll` budget beyond the default;
-  the [hygiene checks](#hygiene-checks) reject an override without one.
-  Move slow setup into a data graph instead of raising the budget.
+- Tests fit the default 30 s timeout. A timeout override (`test.setTimeout`,
+  `test.slow()` and the other forms listed in
+  [Hygiene Checks](#hygiene-checks)) needs a one-line comment giving the
+  reason, such as an `expect.poll` budget beyond the default; the check
+  rejects an override without one. Move slow setup into a data graph instead
+  of raising the budget.
 
 ### Hygiene Checks
 
 `scripts/check-locators.js` (run by `just frontend-fmt-and-lint` and CI)
-rejects the constructs below. A hit passes only when a `//` comment at the
-end of its line, or a comment line directly above it, carries the rule's
-tag with a reason. It reports every rule a line breaks, one `path:line` per
-hit.
+rejects the constructs below. For the locator, action, wait and SQL rules, a
+hit passes only when a `//` comment at the end of its line, or a comment line
+directly above it, carries the rule's tag with a reason; timeout overrides
+take an ordinary reason comment with no tag. It reports every rule a line
+breaks, one `path:line` per hit.
 
 - Escaped Tailwind variant, class-predicate XPath or `[title=` selector:
   `// e2e-locator-allow: <reason>`.
@@ -1088,8 +1113,9 @@ hit.
 - SQL `insert`, `update` or `delete` statement:
   `// e2e-sql-allow: <reason>`.
 - Timeout override without a reason (`test.setTimeout`,
-  `test.describe.configure({ timeout })`, `test.slow()` and
-  `test.info().setTimeout`): no tag, write the reason comment.
+  `test.describe.configure({ timeout })`, `test.slow()`,
+  `test.info().setTimeout` and `testInfo.setTimeout`): no tag, write the
+  reason comment.
 
 Details:
 
@@ -1108,9 +1134,9 @@ Details:
   spans several lines or holds another SQL token (`where`, `values`, `;`
   and the like), so a test title such as "can delete from the list"
   passes. Its tag goes on the line where the literal starts, or the comment
-  line above it. A call to a
-  database function that writes (`select some_function(...)`) is not seen,
-  so review keeps those out of specs.
+  line above it. A call to a database function that writes
+  (`select some_function(...)`) is not seen, so review keeps those out of
+  specs.
 - A timeout override passes with a `//` reason comment directly above it or
   at the end of its line.
 - The suite passes without `e2e-force-allow` and `e2e-sql-allow` tags; add
@@ -1147,23 +1173,27 @@ Details:
   once the markup is fixed.
 - Dark scans seed the theme with `useTheme(page, { stored: "dark" })`
   before loading, wait for `html[data-theme="dark"]` with
-  `expectDarkTheme(page)` and pass
-  `colorOnly: true`, which runs only `color-contrast` and
-  `link-in-text-block` once every finite animation and transition has
-  finished. `include` limits a scan to the given selectors, such as an open
-  overlay. A dark scan key appends `" dark"` to the light key (for example
-  `event dark` or `badge verify mobile dark`), so its allowlist entries never
-  apply to the light scan. A dark failure is fixed in a dark token value, a
-  Rust dark role or a move to a token with the same light value, never by
-  changing light, and a failure only a light change could fix gets a
-  reasoned `axe-allowlist.js` entry under the dark scan key; only text
+  `expectDarkTheme(page)` and pass `colorOnly: true`, which runs only
+  `color-contrast` and `link-in-text-block` once every finite animation and
+  transition has finished. `include` limits a scan to the given selectors,
+  such as an open overlay. A dark scan key appends `" dark"` to the light key
+  (for example `event dark` or `badge verify mobile dark`), so its allowlist
+  entries never apply to the light scan. A dark failure is fixed in a dark
+  token value, a Rust dark role or a move to a token with the same light
+  value, never by changing light, and a failure only a light change could fix
+  gets a reasoned `axe-allowlist.js` entry under the dark scan key; only text
   inside a `plate` or `ink` island and opacity-dimmed enabled content
   qualify.
 
 ## Troubleshooting
 
-- Preflight failure: run `just e2e-db-reset`, restart `just e2e-server` and
-  make sure both use the same `OCG_E2E_*` values.
+- Preflight failure: for a single-server run (`just e2e-tests`,
+  `just e2e-tests-file`), make sure `just e2e-server` is running and healthy;
+  on a marker mismatch, run `just e2e-db-reset`, restart `just e2e-server`
+  and make sure both use the same `OCG_E2E_*` values. For
+  `just e2e-tests-parallel`, `just e2e-check` or `just e2e-tests-boundaries`,
+  check the failing run's `server-*.log` (and `services.log` for boundary
+  readiness failures) under `$TMPDIR/ocg-e2e-<run name>/` instead.
 - Navigation errors: check `<OCG_E2E_BASE_URL>/health-check` responds.
   `navigateToPath` retries only connection failures (refused or reset, up to
   3 attempts; each retry is recorded as a `navigation-retry` annotation). Goto
@@ -1171,15 +1201,23 @@ Details:
   names the stylesheet or HTMX script that did not load.
   `logInWithSeededUser` submits once and fails with "Login rejected" when
   `POST /log-in` redirects back to the login page.
-- Port `9001` busy: start the server with `OCG_SERVER__ADDR=127.0.0.1:9002`
-  and set `OCG_E2E_BASE_URL` to match.
-- A run waits for another one: `just e2e-tests-parallel` and `just e2e-check`
-  each wait for a run of the same kind to release its lock file
-  (`$TMPDIR/ocg-e2e-parallel.lock`, `$TMPDIR/ocg-e2e-check.lock`). If no such
-  run exists and the wait does not end, remove the file and the `.reclaim`
-  file next to it, if any.
-- "port ... is already in use": a run that was killed can leave its servers
-  running. Stop them (`pkill -f 'ocg-server -c'`) and run again.
+- Port `9001` busy: start the server with
+  `OCG_SERVER__ADDR=127.0.0.1:9002` and
+  `OCG_SERVER__BASE_URL=http://127.0.0.1:9002`, and set `OCG_E2E_BASE_URL`
+  to match.
+- A run waits for another one: runs with the same name (`parallel` for
+  `just e2e-tests-parallel`, `just e2e-update-snapshots` and
+  `just e2e-rust-coverage`; `check`; `boundaries`; or a custom
+  `OCG_E2E_RUN_NAME`) take turns on `$TMPDIR/ocg-e2e-<run name>.lock`. A lock
+  left by a dead run is taken over automatically. If a run stops with a lock
+  error after `OCG_E2E_LOCK_WAIT_SECS` and no such run exists, remove the
+  lock file and the `.reclaim` file next to it, if any.
+- "port ... is already in use": a run that was killed can leave its server
+  (and for a boundary run, `ocg-redirector` and `smtp-capture.js`) listening
+  on the reported port. Identify the listener on that port
+  (`lsof -nP -iTCP:<port> -sTCP:LISTEN`), verify it belongs to the abandoned
+  run and stop only that PID so other runs in flight keep going, or pick
+  other ports with `OCG_E2E_BASE_PORT`.
 - `OCG_E2E_START_SERVER=true` lets Playwright start the server itself
   (`OCG_E2E_SERVER_CMD`, `OCG_E2E_SERVER_TIMEOUT`, `OCG_E2E_REUSE_SERVER`).
 - Keep `package-lock.json` committed and use `npm ci` so browser versions stay
