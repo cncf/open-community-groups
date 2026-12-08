@@ -2,8 +2,8 @@ apiVersion: v2
 name: ocg
 description: Open Community Groups
 type: application
-version: 0.2.0
-appVersion: 0.7.0
+version: 0.8.0
+appVersion: 0.8.0
 kubeVersion: ">= 1.23.0-0"
 keywords:
   - cncf

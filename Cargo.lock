@@ -4145,7 +4145,7 @@ dependencies = [
 
 [[package]]
 name = "ocg-common"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "deadpool-postgres",
@@ -4162,7 +4162,7 @@ dependencies = [
 
 [[package]]
 name = "ocg-redirector"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4181,7 +4181,7 @@ dependencies = [
 
 [[package]]
 name = "ocg-server"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "askama",
