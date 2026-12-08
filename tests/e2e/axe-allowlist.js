@@ -21,6 +21,12 @@ export const AXE_ALLOWLIST = [
     target: ".CodeMirror",
   },
   {
+    reason: CODEMIRROR_INPUT_REASON,
+    rule: "label",
+    scan: "dashboard group event add form",
+    target: ".CodeMirror",
+  },
+  {
     reason: USER_PROFILE_TRIGGER_REASON,
     rule: "label-content-name-mismatch",
     scan: "dashboard group event attendees",

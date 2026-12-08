@@ -1,13 +1,21 @@
 import { expect, test } from "../../fixtures.js";
 
 import { expectNoAxeViolations } from "../../axe.js";
+import {
+  cleanupOwnedPaymentPurchase,
+  setupOwnedExternalPendingPurchase,
+} from "../../data-graphs/payments.js";
 import { TEST_EVENT_SURVEYS } from "../../data-graphs/surveys.js";
 import {
   TEST_APPROVAL_REQUIRED_EVENT,
   TEST_EVENT_ANALYTICS,
   TEST_EVENT_IDS,
+  TEST_EVENT_NAME,
   TEST_EVENT_NAMES,
+  TEST_GROUP_IDS,
+  TEST_INBOX_CONVERSATION,
   TEST_OPEN_CHECK_IN_EVENT,
+  TEST_USER_IDS,
 } from "../../seed.js";
 import {
   expectDarkTheme,
@@ -16,6 +24,7 @@ import {
   waitForActionResponse,
   waitForHtmxSettle,
 } from "../../utils.js";
+import { openMarkPaidDialog } from "../../workflows/payments/external-helpers.js";
 import { openAttendeesTab, openInvitationRequestsTab } from "../group/events/attendees-helpers.js";
 import {
   openCfsEventSubmissionsTab,
@@ -23,6 +32,7 @@ import {
   openEventSection,
   openEventUpdateFormByName,
 } from "../group/events/helpers.js";
+import { getRefundRow, openRefundsDashboard } from "../group/refunds/helpers.js";
 
 // Desktop dashboard tabs only the dark scans cover, shaped like `DASHBOARD_TABS` rows.
 const DARK_DASHBOARD_TABS = [
@@ -231,8 +241,75 @@ const DARK_MOBILE_DASHBOARD_TABS = [
   },
 ];
 
-// Representative dashboard tabs. `open` leaves the page on the scanned view without saving;
-// `ready` is visible once the view, including the components allowlist entries match, rendered.
+// Dashboard dialogs the dark scans cover on their own. `open(page, { owned })` leaves the dialog
+// open without submitting it, `ready` is visible once its content loaded and `dialog` limits the
+// scan to it.
+const DARK_DASHBOARD_DIALOGS = [
+  {
+    dialog: "#refund-approve-modal",
+    fixture: "organizerGroupPage",
+    name: "group refund approval",
+    open: async (page) => {
+      const content = await openRefundsDashboard(page);
+      const actionsMenu = getRefundRow(content, "E2E Member One").locator("[data-actions-menu]");
+      await actionsMenu.locator("summary").click();
+      await actionsMenu.getByRole("button", { name: "Approve refund" }).click();
+    },
+    ready: (page) =>
+      page.getByRole("dialog", { name: "Approve refund request" }).getByLabel("Review note (optional)"),
+  },
+  {
+    dialog: "#attendee-external-payment-modal",
+    fixture: "organizerExternalGroupPage",
+    name: "group external mark-paid",
+    open: async (page, { owned }) => {
+      const { eventId, name } = owned.event({
+        groupId: TEST_GROUP_IDS.community1.externalPayments,
+        paymentCurrencyCode: "USD",
+        tiers: [{ amountMinor: 5000, key: "general", seats: 10, title: "External admission" }],
+      });
+      const { attendeeName } = owned.track(
+        setupOwnedExternalPendingPurchase({ eventId, userId: TEST_USER_IDS.member1 }),
+        cleanupOwnedPaymentPurchase,
+      );
+      const content = await openAttendeesTab(page, name, eventId);
+      await openMarkPaidDialog(page, content, attendeeName);
+    },
+    ready: (page) =>
+      page.getByRole("dialog", { name: "Mark payment received" }).getByLabel("Payment details"),
+  },
+  {
+    dialog: "[data-badge-award-dialog]",
+    fixture: "organizerGroupPage",
+    name: "group badge award",
+    open: async (page) => {
+      await openAttendeesTab(page, TEST_EVENT_NAMES.alpha[0], TEST_EVENT_IDS.alpha.one);
+      await page.getByRole("button", { name: "Award badge" }).click();
+      await waitForActionResponse(page, () => page.getByRole("menuitem", { name: "All attendees" }).click(), {
+        method: "GET",
+        params: { scope: "all-attendees" },
+        pathname: `/dashboard/group/events/${TEST_EVENT_IDS.alpha.one}/badges/recipients`,
+        status: 200,
+      });
+    },
+    ready: (page) =>
+      page.getByRole("dialog", { name: "Award badge" }).getByRole("radiogroup", { name: "Badge" }),
+  },
+  {
+    dialog: "#user-check-in-modal",
+    fixture: "pending2Page",
+    name: "user check-in",
+    open: async (page) => {
+      await navigateToPath(page, "/dashboard/user?tab=check-in");
+      await page.locator("[data-user-check-in-open]", { hasText: TEST_OPEN_CHECK_IN_EVENT.name }).click();
+    },
+    ready: (page) => page.locator("#user-check-in-modal #user-check-in-qr-image"),
+  },
+];
+
+// Representative dashboard tabs. `open(page, { owned })` leaves the page on the scanned view
+// without saving, creating owned rows where the seed has none to show; `ready` is visible once
+// the view, including the components allowlist entries match, rendered.
 // `viewport` (optional) is set before `open`, for views whose markup differs below xl.
 const DASHBOARD_TABS = [
   {
@@ -255,6 +332,28 @@ const DASHBOARD_TABS = [
     viewport: { width: 1024, height: 900 },
   },
   {
+    fixture: "adminCommunityPage",
+    name: "community contact",
+    open: (page) => navigateToPath(page, "/dashboard/community?tab=contact"),
+    ready: (page) => page.locator("#community-contact-summary[data-people-count]"),
+  },
+  {
+    fixture: "adminCommunityPage",
+    name: "community group categories",
+    open: (page) => navigateToPath(page, "/dashboard/community?tab=group-categories"),
+    ready: (page) => page.getByRole("button", { name: /^Edit group category: / }).first(),
+  },
+  {
+    fixture: "adminCommunityPage",
+    name: "community logs",
+    open: (page) => navigateToPath(page, "/dashboard/community?tab=logs"),
+    ready: (page) =>
+      page
+        .getByRole("table", { name: "Audit logs table" })
+        .getByRole("button", { name: "View log details" })
+        .first(),
+  },
+  {
     fixture: "organizerGroupPage",
     name: "group events",
     open: (page) => navigateToPath(page, "/dashboard/group?tab=events"),
@@ -273,6 +372,87 @@ const DASHBOARD_TABS = [
     ready: (page) => page.locator("#attendees-content [data-user-profile-modal]").first(),
   },
   {
+    fixture: "organizerGroupPage",
+    name: "group event add form",
+    open: async (page) => {
+      await navigateToPath(page, "/dashboard/group?tab=events");
+      await waitForActionResponse(
+        page,
+        () => page.locator("#dashboard-content").getByRole("button", { name: "Add Event" }).click(),
+        { method: "GET", pathname: "/dashboard/group/events/add", status: 200 },
+      );
+    },
+    ready: (page) => page.locator('[data-event-page="add"] markdown-editor#description .CodeMirror'),
+  },
+  {
+    fixture: "organizerGroupPage",
+    name: "group event survey results",
+    open: async (page) => {
+      const { event, surveys } = TEST_EVENT_SURVEYS;
+      const content = await openEventSection(page, {
+        contentSelector: "#surveys-content",
+        eventId: event.id,
+        eventName: event.name,
+        eventsTab: "past",
+        section: "surveys",
+        tableName: "Event surveys list",
+      });
+      await waitForActionResponse(
+        page,
+        () => content.getByRole("button", { name: `View results: ${surveys.openIdentified.title}` }).click(),
+        {
+          method: "GET",
+          pathname: `/dashboard/group/events/${event.id}/surveys/${surveys.openIdentified.id}/results`,
+          status: 200,
+        },
+      );
+    },
+    ready: (page) => page.locator("#surveys-content [data-survey-responses-label]"),
+  },
+  {
+    fixture: "checkInManagerGroupPage",
+    name: "group check-in",
+    open: (page) => navigateToPath(page, "/dashboard/group?tab=check-in"),
+    ready: (page) => page.locator("[data-group-check-in-open]").first(),
+  },
+  {
+    fixture: "organizerGroupPage",
+    name: "group artwork",
+    open: (page) => navigateToPath(page, "/dashboard/group?tab=artwork"),
+    ready: (page) => page.getByRole("button", { name: /^Remove artwork / }).first(),
+  },
+  {
+    fixture: "organizerGroupPage",
+    name: "group awards",
+    open: (page) => navigateToPath(page, "/dashboard/group?tab=awards"),
+    ready: (page) => page.getByRole("button", { name: /^Revoke credential: / }).first(),
+  },
+  {
+    fixture: "organizerGroupPage",
+    name: "group cohosts",
+    // The primary group co-hosts no seeded event, so it gets a pending and an approved invitation.
+    open: async (page, { owned }) => {
+      for (const status of ["pending", "approved"]) {
+        owned.cohostEvent({
+          cohosts: [{ groupId: TEST_GROUP_IDS.community1.alpha, status }],
+          ownerGroupId: TEST_GROUP_IDS.community2.delta,
+        });
+      }
+      await navigateToPath(page, "/dashboard/group?tab=cohosts");
+    },
+    ready: (page) => page.getByLabel(/^Open co-host actions for /).first(),
+  },
+  {
+    fixture: "organizerGroupPage",
+    name: "group logs",
+    open: (page) => navigateToPath(page, "/dashboard/group?tab=logs"),
+    ready: (page) =>
+      page
+        .getByRole("table", { name: "Audit logs table" })
+        .getByRole("button", { name: "View log details" })
+        .first(),
+  },
+  {
     fixture: "member1Page",
     name: "user events",
     open: (page) => navigateToPath(page, "/dashboard/user?tab=events"),
@@ -283,6 +463,19 @@ const DASHBOARD_TABS = [
     name: "user account",
     open: (page) => navigateToPath(page, "/dashboard/user?tab=account"),
     ready: (page) => page.locator("#user-details-form timezone-selector #timezone-selector-button"),
+  },
+  {
+    fixture: "pending2Page",
+    name: "user check-in",
+    open: (page) => navigateToPath(page, "/dashboard/user?tab=check-in"),
+    ready: (page) => page.locator("[data-user-check-in-open]").first(),
+  },
+  {
+    fixture: "member2Page",
+    name: "user inbox conversation",
+    open: (page) =>
+      navigateToPath(page, `/dashboard/user?tab=inbox&conversation_id=${TEST_INBOX_CONVERSATION.id}`),
+    ready: (page) => page.getByRole("region", { name: TEST_EVENT_NAME }),
   },
 ];
 
@@ -310,13 +503,13 @@ const MOBILE_DASHBOARD_TABS = [
 
 test.describe("dashboard tabs axe scan", () => {
   for (const dashboardTab of DASHBOARD_TABS) {
-    test(`${dashboardTab.name} has no critical or serious axe violations`, async ({ pageAs }) => {
-      // Open the seeded dashboard view and let HTMX finish any swaps before scanning.
+    test(`${dashboardTab.name} has no critical or serious axe violations`, async ({ owned, pageAs }) => {
+      // Open the dashboard view and let HTMX finish any swaps before scanning.
       const page = await pageAs(dashboardTab.fixture);
       if (dashboardTab.viewport) {
         await page.setViewportSize(dashboardTab.viewport);
       }
-      await dashboardTab.open(page);
+      await dashboardTab.open(page, { owned });
       await expect(page.locator("#dashboard-content")).toBeVisible();
       await expect(dashboardTab.ready(page)).toBeVisible({ timeout: 15_000 });
       await waitForHtmxSettle(page);
@@ -344,14 +537,17 @@ test.describe("dashboard tabs mobile axe scan @mobile", () => {
 
 test.describe("dashboard tabs dark axe scan", () => {
   for (const dashboardTab of [...DASHBOARD_TABS, ...DARK_DASHBOARD_TABS]) {
-    test(`${dashboardTab.name} has no critical or serious color violations in dark`, async ({ pageAs }) => {
-      // Open the seeded dashboard view in the dark theme and let HTMX finish any swaps.
+    test(`${dashboardTab.name} has no critical or serious color violations in dark`, async ({
+      owned,
+      pageAs,
+    }) => {
+      // Open the dashboard view in the dark theme and let HTMX finish any swaps.
       const page = await pageAs(dashboardTab.fixture);
       if (dashboardTab.viewport) {
         await page.setViewportSize(dashboardTab.viewport);
       }
       await useTheme(page, { stored: "dark" });
-      await dashboardTab.open(page);
+      await dashboardTab.open(page, { owned });
       await expectDarkTheme(page);
       await expect(page.locator("#dashboard-content")).toBeVisible();
       await expect(dashboardTab.ready(page)).toBeVisible({ timeout: 15_000 });
@@ -382,27 +578,27 @@ test.describe("dashboard tabs dark axe scan", () => {
 });
 
 test.describe("dashboard dialog dark axe scan", () => {
-  test("user check-in dialog has no critical or serious color violations in dark", async ({
-    pending2Page,
-  }) => {
-    // Open the attendee credential in the dark theme.
-    await useTheme(pending2Page, { stored: "dark" });
-    await navigateToPath(pending2Page, "/dashboard/user?tab=check-in");
-    await expectDarkTheme(pending2Page);
-    await pending2Page
-      .locator("[data-user-check-in-open]", { hasText: TEST_OPEN_CHECK_IN_EVENT.name })
-      .click();
-    const modal = pending2Page.locator("#user-check-in-modal");
-    await expect(modal).toBeVisible();
-    await expect(modal.locator("#user-check-in-qr-image")).toBeVisible();
+  for (const dashboardDialog of DARK_DASHBOARD_DIALOGS) {
+    test(`${dashboardDialog.name} dialog has no critical or serious color violations in dark`, async ({
+      owned,
+      pageAs,
+    }) => {
+      // Open the dialog in the dark theme without submitting it.
+      const page = await pageAs(dashboardDialog.fixture);
+      await useTheme(page, { stored: "dark" });
+      await dashboardDialog.open(page, { owned });
+      await expectDarkTheme(page);
+      await expect(dashboardDialog.ready(page)).toBeVisible({ timeout: 15_000 });
+      await waitForHtmxSettle(page);
 
-    // Verify the open credential.
-    await expectNoAxeViolations(pending2Page, {
-      colorOnly: true,
-      include: ["#user-check-in-modal"],
-      scan: "user check-in dialog dark",
+      // Verify the colors of the open dialog only.
+      await expectNoAxeViolations(page, {
+        colorOnly: true,
+        include: [dashboardDialog.dialog],
+        scan: `${dashboardDialog.name} dialog dark`,
+      });
     });
-  });
+  }
 });
 
 test.describe("dashboard tabs mobile dark axe scan @mobile", () => {

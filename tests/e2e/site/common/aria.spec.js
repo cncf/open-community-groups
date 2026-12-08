@@ -1,6 +1,7 @@
 import { expect, test, testAtBothWidths } from "../../fixtures.js";
 
 import { expectAriaSnapshot, expectPageLayout } from "../../snapshots.js";
+import { setupResetPasswordPage } from "../reset-password/helpers.js";
 import { openAccountMenuOnStats } from "./helpers.js";
 import { loadPublicPage, PUBLIC_PAGES } from "./public-pages.js";
 
@@ -10,14 +11,22 @@ const BADGE_PAGES = new Set(["badge credential", "badge verification"]);
 // These pages load no user menu, so the phone header has no menu button.
 const NO_USER_MENU_PAGES = new Set(["login", "sign-up"]);
 
+// Pages the shell checks cover: every `PUBLIC_PAGES` row, plus the reset password page built from
+// an owned token.
+const SHELL_PAGES = [
+  ...PUBLIC_PAGES.map((publicPage) => ({ name: publicPage.name, setup: () => publicPage })),
+  { name: "reset password", setup: setupResetPasswordPage },
+];
+
 test.describe("public page layout, landmarks and shell ARIA snapshots", () => {
-  for (const publicPage of PUBLIC_PAGES) {
-    testAtBothWidths(`${publicPage.name} keeps its layout and shell`, async ({ isMobile, page }) => {
+  for (const { name, setup } of SHELL_PAGES) {
+    testAtBothWidths(`${name} keeps its layout and shell`, async ({ isMobile, owned, page }) => {
+      const publicPage = setup(owned);
       const hasFooter = (publicPage.landmarks?.siteFooter ?? 1) > 0;
       const header = page.getByRole("banner");
       const footer = page.getByRole("contentinfo", { name: "Site footer" });
 
-      // Load the seeded public page.
+      // Load the public page.
       await loadPublicPage(page, publicPage);
 
       // Verify the stylesheet applies and the shell fits the viewport.

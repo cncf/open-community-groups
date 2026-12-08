@@ -2,7 +2,7 @@
 - text: Event details
 - paragraph: Please add as many details about this event as possible.
 - text: Choose an event to copy from (optional)
-- button "Select event": Select event Choose an event to copy
+- button "Choose an event to copy from (optional)": Select event Choose an event to copy
 - paragraph: Start and end dates are left blank, and sessions are not copied so you can set a new schedule. Meeting links are not carried over. When copying from events imported from the previous community platform, some fields like event's hosts and speakers won't be copied. Note that this only applies to events that have not been created from Open Community Groups.
 - text: Name *
 - textbox "Name *"

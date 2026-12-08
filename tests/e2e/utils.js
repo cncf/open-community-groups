@@ -13,9 +13,13 @@ const NAVIGATION_ASSET_TIMEOUT_MS = 5_000;
 const NAVIGATION_RETRY_ATTEMPTS = 3;
 const NAVIGATION_RETRY_DELAY_MS = 1_000;
 const HTMX_SETTLE_TIMEOUT_MS = 10_000;
+// How long `holdRequests` waits for its first matching request before `intercepted` rejects.
+const HOLD_INTERCEPT_TIMEOUT_MS = 10_000;
 const ACTION_RESPONSE_BODY_PREVIEW_CHARS = 2_000;
 // Wait message of a rate limit rejection, in the server's wording (see handlers/rate_limit.rs).
 export const RATE_LIMIT_MESSAGE = "Too many requests from your network. Please wait 2 minutes and try again.";
+// Alert shown when a page or tab script fails to load (see static/js/common/script-errors.js).
+export const SCRIPT_LOAD_ERROR_MESSAGE = "Part of this page didn't load. Please reload.";
 // Same-origin headers for direct API requests to browser-guarded routes.
 export const SAME_ORIGIN_HEADERS = {
   Origin: new URL(BASE_URL).origin,
@@ -487,6 +491,119 @@ export const navigateToEvent = async (page, communityName, groupSlug, eventSlug)
  * @returns {Promise<import("@playwright/test").Response>} Main-frame response.
  */
 export const navigateToPath = (page, path) => navigateToUrl(page, buildUrl(path));
+
+/**
+ * Returns a link of the site header navigation, which HTMX boosts on every page but the reset
+ * password page.
+ * @param {import("@playwright/test").Page} page - Playwright page.
+ * @param {string} name - Accessible name of the link, such as `Home` or `Explore`.
+ * @returns {import("@playwright/test").Locator}
+ */
+export const getHeaderNavLink = (page, name) =>
+  page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name, exact: true });
+
+/**
+ * Leaves the current page through a boosted header link, so HTMX saves its snapshot, optionally
+ * reloads the destination, and goes back with `recordHistoryRestores` watching the document that
+ * handles Back. It waits for the destination path after the click and for the left URL after
+ * Back, not for the restored content.
+ * @param {import("@playwright/test").Page} page - Playwright page.
+ * @param {string} linkName - Accessible name of the header link.
+ * @param {{ reload?: boolean }} [options] - `reload` reloads the destination before Back, so the
+ *   snapshot is restored into a document that has not loaded the modules of the left page.
+ * @returns {Promise<{ expectCacheHit: () => Promise<void> }>} Restore check for the left page.
+ */
+export const leaveThroughHeaderLinkAndGoBack = async (page, linkName, { reload = false } = {}) => {
+  const leftUrl = page.url();
+  const { pathname, search } = new URL(leftUrl);
+  const link = getHeaderNavLink(page, linkName);
+  const destination = new URL(await link.getAttribute("href"), leftUrl);
+
+  await link.click();
+  await expect(page).toHaveURL((url) => url.pathname === destination.pathname);
+  if (reload) {
+    await page.reload();
+  }
+  const restores = await recordHistoryRestores(page, `${pathname}${search}`);
+  await page.goBack();
+  await expect(page).toHaveURL(leftUrl);
+
+  return restores;
+};
+
+/**
+ * Records how HTMX restores a page on the next Back or Forward. Call it right before navigating,
+ * since the listener lives in the current document, which handles the popstate (after a reload,
+ * the reloaded one). `expectCacheHit` then requires exactly one `htmx:historyRestore` for the
+ * path, without `htmx:historyCacheMiss` or a cache-miss restore. A plain document load or a
+ * back-forward cache restore leaves no record, so it fails too.
+ * @param {import("@playwright/test").Page} page - Playwright page.
+ * @param {string} path - Path and query of the page Back restores, as HTMX looks it up.
+ * @returns {Promise<{ expectCacheHit: () => Promise<void> }>} Restore check; call it once the
+ *   restored content is shown.
+ */
+export const recordHistoryRestores = async (page, path) => {
+  await page.evaluate(() => {
+    const records = [];
+    window.__ocgHistoryRestores = records;
+    document.addEventListener("htmx:historyCacheMiss", (event) => {
+      records.push({ path: event.detail?.path, type: "htmx:historyCacheMiss" });
+    });
+    document.addEventListener("htmx:historyRestore", (event) => {
+      records.push({
+        cacheMiss: Boolean(event.detail?.cacheMiss),
+        path: event.detail?.path,
+        type: "htmx:historyRestore",
+      });
+    });
+  });
+
+  return {
+    expectCacheHit: () =>
+      expect
+        .poll(() => page.evaluate(() => window.__ocgHistoryRestores), {
+          message: `HTMX restores ${path} from its history cache`,
+        })
+        .toEqual([{ cacheMiss: false, path, type: "htmx:historyRestore" }]),
+  };
+};
+
+/**
+ * Records the requests a page sends for a static module from now on, so a test can prove the
+ * page itself loaded it. The route falls back to the routes registered before it (a hold or a
+ * failure) or to the network, so it changes nothing; like any route, it also keeps the browser
+ * cache from serving the module without a request.
+ * @param {import("@playwright/test").Page} page - Playwright page.
+ * @param {string} sourcePath - Source path of the module, such as `/static/js/common/dom.js`.
+ * @returns {Promise<{ stop: () => Promise<void>, urls: string[] }>} Requested module URLs, and
+ *   `stop` to remove the route.
+ */
+export const recordModuleRequests = async (page, sourcePath) => {
+  const pattern = hashedModulePath(sourcePath);
+  const matches = (url) => pattern.test(url.pathname);
+  const urls = [];
+  const handler = (route) => {
+    urls.push(route.request().url());
+    return route.fallback();
+  };
+
+  await page.route(matches, handler);
+  return { stop: () => page.unroute(matches, handler), urls };
+};
+
+/**
+ * Waits until the current document has evaluated a module it requested, by importing the same URL,
+ * which resolves once that module has run. Prove first that the page itself requested the module
+ * (`recordModuleRequests`, `holdRequests`): importing a module the page never loaded runs it on
+ * the page's behalf and hides the failure.
+ * @param {import("@playwright/test").Page} page - Playwright page.
+ * @param {string} moduleUrl - Served URL of the module, as the page requested it.
+ * @returns {Promise<void>} Resolves once the module has run in the current document.
+ */
+export const waitForModuleEvaluation = (page, moduleUrl) =>
+  page.evaluate(async (url) => {
+    await import(url);
+  }, moduleUrl);
 
 /**
  * Waits until HTMX has finished swapping and settling any in-flight content.
@@ -971,6 +1088,102 @@ export const routeEmptyBasemap = (page, { attribution } = {}) =>
         : { layers: [], sources: {}, version: 8 },
     }),
   );
+
+/**
+ * Matches the served path of a static module, which build.rs renames with its content hash
+ * (`name.<8 hex>.js`) in both script tags and dynamic `import()` specifiers.
+ * @param {string} sourcePath - Source path of the module, such as `/static/js/common/dom.js`.
+ * @returns {RegExp} Pattern for the hashed pathname.
+ */
+export const hashedModulePath = (sourcePath) =>
+  new RegExp(`^${sourcePath.replace(/\.js$/u, "").replaceAll(".", "\\.")}\\.[0-9a-f]{8}\\.js$`, "u");
+
+/**
+ * Holds every request whose URL matches until the test releases them, then lets them reach the
+ * server, so a race between two requests runs in a fixed order. Requests the page aborts while
+ * held are dropped, and closing the page releases the hold.
+ * @param {import("@playwright/test").Page} page - Page whose requests are held.
+ * @param {(url: URL) => boolean} matches - Predicate selecting the held requests by URL.
+ * @param {{ when?: (request: import("@playwright/test").Request) => boolean }} [options] -
+ *   `when` narrows the hold to some of the matching requests; the others pass through.
+ * @returns {Promise<{
+ *   intercepted: Promise<import("@playwright/test").Request>,
+ *   release: () => Promise<void>
+ * }>} `intercepted` resolves with the first held request, or rejects with a named error when none
+ *   was held within `HOLD_INTERCEPT_TIMEOUT_MS` of the call, by `release`, or by the page closing.
+ *   `release` lets the held requests through and stops intercepting, so later matching requests
+ *   reach the server directly.
+ */
+export const holdRequests = async (page, matches, { when = () => true } = {}) => {
+  let releaseHeld;
+  const released = new Promise((resolve) => {
+    releaseHeld = resolve;
+  });
+  let markIntercepted;
+  let failIntercepted;
+  const intercepted = new Promise((resolve, reject) => {
+    markIntercepted = resolve;
+    failIntercepted = reject;
+  });
+  // Awaiting callers still see the rejection; a hold nobody awaits does not report it.
+  intercepted.catch(() => {});
+  const stopWaiting = (reason) => {
+    clearTimeout(interceptTimer);
+    // No-op once a request was held.
+    failIntercepted(new Error(`holdRequests: ${reason} before any matching request was held`));
+  };
+  const interceptTimer = setTimeout(
+    () => stopWaiting(`${HOLD_INTERCEPT_TIMEOUT_MS} ms passed`),
+    HOLD_INTERCEPT_TIMEOUT_MS,
+  );
+
+  // A test that fails before release() leaves no handler waiting while its page closes.
+  page.once("close", () => {
+    stopWaiting("the page closed");
+    releaseHeld();
+  });
+
+  const answers = new Set();
+  let unrouting = false;
+  const answer = async (route) => {
+    await released;
+    try {
+      await route.continue();
+    } catch (error) {
+      // A request the page aborted while held, or one held when the page closed, takes no answer,
+      // and Playwright itself continues a request that reaches this handler while it is unrouted.
+      if (!page.isClosed() && !route.request().failure() && !unrouting) {
+        throw error;
+      }
+    }
+  };
+
+  const holdRoute = async (route) => {
+    if (!when(route.request())) {
+      await route.fallback();
+      return;
+    }
+
+    clearTimeout(interceptTimer);
+    markIntercepted(route.request());
+    const answered = answer(route);
+    answers.add(answered);
+    await answered;
+  };
+  await page.route(matches, holdRoute);
+
+  return {
+    intercepted,
+    release: async () => {
+      stopWaiting("release() was called");
+      releaseHeld();
+      // Unrouting continues the requests still in the handler, so let the held ones answer first.
+      await Promise.allSettled(answers);
+      unrouting = true;
+      await page.unroute(matches, holdRoute);
+    },
+  };
+};
 
 /** Adds query parameters to the next matching browser request. */
 export const routeNextRequestWithQuery = async (page, urlIncludes, query) => {

@@ -1,6 +1,7 @@
 import { expect, test } from "../../fixtures.js";
 
 import { getPageOverflow } from "../../utils.js";
+import { setupResetPasswordPage } from "../reset-password/helpers.js";
 import { loadPublicPage, PUBLIC_PAGES } from "./public-pages.js";
 
 const BREAKPOINTS = [
@@ -18,6 +19,12 @@ const PHONE_SIZES = [
   { height: 568, width: 320 },
   { height: 640, width: 360 },
   { height: 874, width: 402 },
+];
+// Public pages and the reset password page, whose path carries a token each test owns; `setup`
+// returns the `loadPublicPage` row.
+const RESPONSIVE_PAGES = [
+  ...PUBLIC_PAGES.map((publicPage) => ({ name: publicPage.name, setup: () => publicPage })),
+  { name: "reset password", setup: setupResetPasswordPage },
 ];
 
 test.describe("public responsive layouts", () => {
@@ -44,19 +51,19 @@ test.describe("public responsive layouts", () => {
     }
   };
 
-  for (const responsivePage of PUBLIC_PAGES) {
-    test(`${responsivePage.name} fits every supported breakpoint`, async ({ page }) => {
-      await expectResponsiveLayout(page, responsivePage);
+  for (const { name, setup } of RESPONSIVE_PAGES) {
+    test(`${name} fits every supported breakpoint`, async ({ owned, page }) => {
+      await expectResponsiveLayout(page, setup(owned));
     });
   }
 });
 
 test.describe("phone sizes", () => {
-  for (const publicPage of PUBLIC_PAGES) {
-    test(`${publicPage.name} fits every phone size @mobile`, async ({ page }) => {
-      // Load the seeded public page at the narrowest phone's own size.
+  for (const { name, setup } of RESPONSIVE_PAGES) {
+    test(`${name} fits every phone size @mobile`, async ({ owned, page }) => {
+      // Load the public page at the narrowest phone's own size.
       await page.setViewportSize(PHONE_SIZES[0]);
-      await loadPublicPage(page, publicPage);
+      await loadPublicPage(page, setup(owned));
 
       for (const size of PHONE_SIZES) {
         await test.step(`${size.width}x${size.height}`, async () => {
@@ -99,11 +106,11 @@ test.describe("phone page end", () => {
 });
 
 test.describe("phone sm flip", () => {
-  for (const publicPage of PUBLIC_PAGES) {
-    test(`${publicPage.name} keeps its elements across the sm flip @mobile`, async ({ page }) => {
-      // Load the seeded public page just below sm.
+  for (const { name, setup } of RESPONSIVE_PAGES) {
+    test(`${name} keeps its elements across the sm flip @mobile`, async ({ owned, page }) => {
+      // Load the public page just below sm.
       await page.setViewportSize({ height: 360, width: 639 });
-      await loadPublicPage(page, publicPage);
+      await loadPublicPage(page, setup(owned));
       const belowSm = await waitForStableElements(page);
 
       // Verify the first sm width holds its width.

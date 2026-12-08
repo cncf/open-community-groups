@@ -55,7 +55,9 @@
     </group-selector>
     {% if !selected_community_groups().is_empty() -%}
       {% let current_selection = current_selection_details() -%}
-      {% let group_public_url = "/".to_owned() + &current_selection.0.name + "/group/" + current_selection.1.public_slug() -%}
+      {% if !selected_community_active() -%}
+        {{ dashboard::inactive_warning(message = "This group's community has been deactivated. Please contact the site administrators.") -}}
+      {% endif -%}
       {% if !current_selection.1.active -%}
         {{ dashboard::inactive_warning(message = "This group has been deactivated. Please contact a community admin.") -}}
       {% endif -%}
@@ -67,18 +69,23 @@
           {{ dashboard::menu_item(name = "Inbox", icon = "email", is_active = content.is_inbox() , href = "/dashboard/group?tab=inbox", items_count = inbox_open_count, items_count_label = "open") -}}
           {# End inbox -#}
         {% endif -%}
-        <div class="rounded-md px-3 border border-transparent hover:bg-surface hover:border-stone-200 transition-colors">
-          <a href="{{ group_public_url }}"
-             target="_blank"
-             rel="noopener noreferrer"
-             class="flex items-center justify-between cursor-pointer">
-            <div class="flex items-center">
-              <div class="svg-icon size-4 icon-eye bg-primary-fg"></div>
-              <div class="text-sm/8 ms-3">Group public site</div>
-              <div class="svg-icon size-2.5 icon-external-link bg-stone-700 ms-2"></div>
-            </div>
-          </a>
-        </div>
+        {# Group public site, offered only while the group page is public -#}
+        {% if group_public_site_available() -%}
+          {% let group_public_url = "/".to_owned() + &current_selection.0.name + "/group/" + current_selection.1.public_slug() -%}
+          <div class="rounded-md px-3 border border-transparent hover:bg-surface hover:border-stone-200 transition-colors">
+            <a href="{{ group_public_url }}"
+               target="_blank"
+               rel="noopener noreferrer"
+               class="flex items-center justify-between cursor-pointer">
+              <div class="flex items-center">
+                <div class="svg-icon size-4 icon-eye bg-primary-fg"></div>
+                <div class="text-sm/8 ms-3">Group public site</div>
+                <div class="svg-icon size-2.5 icon-external-link bg-stone-700 ms-2"></div>
+              </div>
+            </a>
+          </div>
+        {% endif -%}
+        {# End group public site -#}
       </div>
     {% endif -%}
   </div>

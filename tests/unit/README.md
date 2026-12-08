@@ -75,7 +75,7 @@ need no browser. Format and lint the tests with `just frontend-fmt-and-lint`.
 | `lit.js`       | Lit component mounting and cleanup                        |
 | `maps.js`      | `mockMapLibre`                                            |
 | `media.js`     | `stubMatchMedia`                                          |
-| `network.js`   | `fetch`, `pushState`, `sendBeacon` and visibility mocks   |
+| `network.js`   | `fetch`, history, beacon, storage and visibility mocks    |
 | `print.js`     | `window.print` mock                                       |
 | `timers.js`    | Manual timers and `window` timer mocks                    |
 | `wake-lock.js` | Wake lock mock and page visibility                        |

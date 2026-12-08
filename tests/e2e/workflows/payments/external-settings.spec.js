@@ -302,14 +302,17 @@ test.describe("external payment settings", () => {
     const copyEvent = async (eventName) => {
       await organizerExternalGroupPage.locator('button[data-section="details"]').click();
       const selector = organizerExternalGroupPage.locator("event-selector");
-      await selector.getByRole("button", { name: "Select event" }).click();
+      await selector.getByRole("button", { name: /^Choose an event to copy from/u }).click();
       await selector.getByPlaceholder("Search events").fill(eventName);
       const eventOption = selector.getByRole("button", {
         name: new RegExp(eventName, "u"),
       });
       await expect(eventOption).toBeVisible();
       await eventOption.click();
-      await expect(selector.getByRole("button", { name: "Select event" })).toContainText(eventName);
+      // The label keeps naming the trigger, which announces the chosen event as its description.
+      const trigger = selector.locator("#copy-event-selector");
+      await expect(trigger).toHaveAccessibleName("Choose an event to copy from (optional)");
+      await expect(trigger).toHaveAccessibleDescription(new RegExp(`^${eventName}\\b`, "u"));
       await organizerExternalGroupPage.locator('button[data-section="payments"]').click();
       await expect(organizerExternalGroupPage.locator('[data-content="payments"]')).toBeVisible();
     };

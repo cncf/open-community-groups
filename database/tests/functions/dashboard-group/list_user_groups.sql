@@ -1,3 +1,5 @@
+-- Tests listing the groups a user can manage, grouped by community.
+
 -- ============================================================================
 -- SETUP
 -- ============================================================================
@@ -28,8 +30,9 @@ select plan(5);
 -- SEED DATA
 -- ============================================================================
 
--- Community
+-- Active community
 select fx_community(:'community1ID', jsonb_build_object(
+    'active', true,
     'banner_mobile_url', 'https://example.com/banner_mobile.png',
     'banner_url', 'https://example.com/banner.png',
     'display_name', 'Cloud Native Seattle List User Groups',
@@ -37,7 +40,10 @@ select fx_community(:'community1ID', jsonb_build_object(
     'name', 'cloud-native-seattle-list-user-groups',
     'og_image_url', 'https://example.com/community-og.png'
 ));
+
+-- Inactive community whose groups stay listed for their organizers
 select fx_community(:'community2ID', jsonb_build_object(
+    'active', false,
     'banner_mobile_url', 'https://example.com/banner_mobile2.png',
     'banner_url', 'https://example.com/banner2.png',
     'display_name', 'DevOps NYC',
@@ -145,6 +151,7 @@ select is(
                 "name": "cloud-native-seattle-list-user-groups",
                 "og_image_url": "https://example.com/community-og.png"
             },
+            "community_active": true,
             "groups": [
                 {
                     "active": true,
@@ -181,6 +188,7 @@ select is(
                 "name": "cloud-native-seattle-list-user-groups",
                 "og_image_url": "https://example.com/community-og.png"
             },
+            "community_active": true,
             "groups": [
                 {
                     "active": true,
@@ -224,6 +232,7 @@ select is(
                 "name": "cloud-native-seattle-list-user-groups",
                 "og_image_url": "https://example.com/community-og.png"
             },
+            "community_active": true,
             "groups": [
                 {
                     "active": true,
@@ -253,7 +262,7 @@ select is(
     'User with both community and group team memberships should see all groups without duplicates (Group B not duplicated)'
 );
 
--- Should see groups from multiple communities sorted by community name
+-- Should see groups from multiple communities, inactive ones flagged, sorted by community name
 select is(
     list_user_groups(:'multiCommunityUserID'::uuid)::jsonb,
     '[
@@ -267,6 +276,7 @@ select is(
                 "name": "cloud-native-seattle-list-user-groups",
                 "og_image_url": "https://example.com/community-og.png"
             },
+            "community_active": true,
             "groups": [
                 {
                     "active": true,
@@ -288,6 +298,7 @@ select is(
                 "name": "devops-nyc",
                 "og_image_url": "https://example.com/community-og2.png"
             },
+            "community_active": false,
             "groups": [
                 {
                     "active": true,
@@ -299,7 +310,7 @@ select is(
             ]
         }
     ]'::jsonb,
-    'User with group team memberships in multiple communities should see groups from both communities sorted by community name'
+    'User with group team memberships in multiple communities should see groups from both communities, inactive ones flagged, sorted by community name'
 );
 
 -- ============================================================================

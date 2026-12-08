@@ -1,4 +1,4 @@
-import { html } from "lit";
+import { html, nothing } from "lit";
 import { ocgFetch } from "/static/js/common/fetch.js";
 import { getNextLoopedIndex, isEscapeEvent } from "/static/js/common/keyboard.js";
 import { LitWrapper } from "/static/js/common/lit-wrapper.js";
@@ -505,6 +505,18 @@ class EventSelector extends LitWrapper {
   }
 
   /**
+   * Checks whether a label element names the trigger button. The label then
+   * stays its accessible name, so the selected event is exposed as its
+   * description instead.
+   * @returns {boolean}
+   */
+  _hasExternalLabel() {
+    return (
+      Boolean(this.buttonId) && document.querySelector(`label[for="${CSS.escape(this.buttonId)}"]`) !== null
+    );
+  }
+
+  /**
    * Clears the search input and resets local results.
    */
   _clearSearch() {
@@ -546,6 +558,9 @@ class EventSelector extends LitWrapper {
    */
   render() {
     const selectedEvent = this._findSelectedEvent();
+    // A labelled button keeps the label as its name and describes its value; content names others
+    const valueId = this.buttonId ? `${this.buttonId}-value` : undefined;
+    const describedBy = valueId && this._hasExternalLabel() ? valueId : nothing;
 
     return html`
       <div class="relative inline-block w-full">
@@ -553,13 +568,14 @@ class EventSelector extends LitWrapper {
           id=${this.buttonId}
           class="relative cursor-pointer select select-primary w-full
                text-left pe-9"
-          aria-label="Select event"
+          aria-describedby=${describedBy}
+          aria-expanded=${this._isOpen ? "true" : "false"}
           @click=${(event) => this._toggleDropdown(event)}
         >
           ${
             selectedEvent
-              ? renderEventSelectorPreview(selectedEvent)
-              : html`<div class="flex flex-col min-w-0">
+              ? renderEventSelectorPreview(selectedEvent, { id: valueId })
+              : html`<div id=${valueId ?? nothing} class="flex flex-col min-w-0">
                   <div class="max-w-full truncate">Select event</div>
                   <div class="text-xs text-stone-500 truncate">Choose an event to copy</div>
                 </div>`

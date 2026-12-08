@@ -143,43 +143,51 @@ export const setupGroupSponsor = ({ groupId }) => {
 
 /**
  * Creates a temporary group, active and in the primary community unless told otherwise, with
- * optional images, region, gallery photos, team member, group member and badge artwork rows.
- * Release it with `cleanupTemporaryGroup`.
+ * optional images, location, region, gallery photos, team member, group member and badge artwork
+ * rows. Release it with `cleanupTemporaryGroup`.
  * @param {{
  *   active?: boolean,
+ *   artworkFileName?: string,
  *   bannerDarkUrl?: string | null,
  *   bannerMobileDarkUrl?: string | null,
  *   bannerMobileUrl?: string | null,
  *   bannerUrl?: string | null,
  *   communityId?: string,
  *   groupCategoryId?: string,
+ *   location?: { latitude: number, longitude: number } | null,
  *   logoDarkUrl?: string | null,
  *   logoUrl?: string | null,
  *   memberUserId?: string,
  *   name?: string,
+ *   ogImageUrl?: string | null,
  *   photosUrls?: string[],
  *   regionId?: string,
  *   teamRole?: string,
  *   teamUserId?: string,
  *   withArtwork?: boolean
  * }} [options] - Status, own logo and banners with their dark mode variants (none by default, so
- *   the group shows the community ones), community with one of its group categories, gallery
- *   `photosUrls`, region, accepted team row (`teamRole` for `teamUserId`), group member, artwork
- *   and a unique `name` replacing the generated one (for long-data layout coverage).
+ *   the group shows the community ones), Open Graph image URL, community with one of its group
+ *   categories, location, gallery `photosUrls`, region, accepted team row (`teamRole` for
+ *   `teamUserId`), group member, artwork (`BADGE_ARTWORK_FILE_NAME` unless `artworkFileName` names
+ *   another stored image) and a unique `name` replacing the generated one (for long-data layout
+ *   coverage).
  * @returns {{ groupId: string, groupName: string, slug: string }}
  */
 export const setupTemporaryGroup = ({
   active = true,
+  artworkFileName = BADGE_ARTWORK_FILE_NAME,
   bannerDarkUrl = null,
   bannerMobileDarkUrl = null,
   bannerMobileUrl = null,
   bannerUrl = null,
   communityId = TEST_COMMUNITY_IDS.community1,
   groupCategoryId = TEST_GROUP_CATEGORY_IDS.one,
+  location = null,
   logoDarkUrl = null,
   logoUrl = null,
   memberUserId,
   name,
+  ogImageUrl = null,
   photosUrls = null,
   regionId = null,
   teamRole,
@@ -198,8 +206,11 @@ export const setupTemporaryGroup = ({
     : "";
   const artworkInsert = withArtwork
     ? `insert into badge_artwork (badge_artwork_id, file_name, group_id)
-       values (${sqlUuid(randomUUID())}, ${sqlString(BADGE_ARTWORK_FILE_NAME)}, ${sqlUuid(groupId)});`
+       values (${sqlUuid(randomUUID())}, ${sqlString(artworkFileName)}, ${sqlUuid(groupId)});`
     : "";
+  const locationSql = location
+    ? `st_setsrid(st_makepoint(${Number(location.longitude)}, ${Number(location.latitude)}), 4326)`
+    : "null";
 
   queryE2eDatabase(`
     insert into "group" (
@@ -214,8 +225,10 @@ export const setupTemporaryGroup = ({
       banner_dark_url,
       banner_mobile_url,
       banner_mobile_dark_url,
+      location,
       logo_url,
       logo_dark_url,
+      og_image_url,
       photos_urls,
       region_id
     ) values (
@@ -230,8 +243,10 @@ export const setupTemporaryGroup = ({
       ${sqlNullableString(bannerDarkUrl)},
       ${sqlNullableString(bannerMobileUrl)},
       ${sqlNullableString(bannerMobileDarkUrl)},
+      ${locationSql},
       ${sqlNullableString(logoUrl)},
       ${sqlNullableString(logoDarkUrl)},
+      ${sqlNullableString(ogImageUrl)},
       ${photosUrls ? sqlTextArray(photosUrls) : "null"},
       ${regionId ? sqlUuid(regionId) : "null"}
     );

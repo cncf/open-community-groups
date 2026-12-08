@@ -1,6 +1,6 @@
 import { initializeOnReadyAndHtmxLoad } from "/static/js/common/dom.js";
+import { syncHtmxHistoryPath } from "/static/js/common/htmx-navigation.js";
 
-const HTMX_HISTORY_PATH_STORAGE_KEY = "htmx-current-path-for-history";
 const PAGE_VIEW_SELECTOR = "[data-page-view]";
 const UTM_PARAM_NAMES = ["utm_campaign", "utm_medium", "utm_source"];
 
@@ -194,25 +194,6 @@ const sendPageView = (endpoint) => {
   }).catch(() => {
     // Silently ignore analytics failures
   });
-};
-
-/**
- * Points the path HTMX recorded for the current history entry to its URL.
- * HTMX saves the page snapshot under that path when navigating away and looks
- * it up by the entry URL on back navigation, so both must stay in sync after
- * the URL is cleaned. HTMX only records the path when session storage works.
- * The storage key is an HTMX internal, so unit tests check the loaded bundle
- * still uses it.
- * @param {string} path - Current history entry path and query, without the hash.
- */
-const syncHtmxHistoryPath = (path) => {
-  try {
-    if (sessionStorage.getItem(HTMX_HISTORY_PATH_STORAGE_KEY) !== null) {
-      sessionStorage.setItem(HTMX_HISTORY_PATH_STORAGE_KEY, path);
-    }
-  } catch {
-    // Without session storage HTMX keeps no history snapshots to sync
-  }
 };
 
 initializeOnReadyAndHtmxLoad(initializePageViewTracking);

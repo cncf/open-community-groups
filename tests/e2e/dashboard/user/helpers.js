@@ -1,5 +1,5 @@
 import { expect } from "../../fixtures.js";
-import { TEST_COMMUNITY_NAME, TEST_GROUP_SLUGS } from "../../seed.js";
+import { TEST_CFS_EVENT_SLUG, TEST_COMMUNITY_NAME, TEST_GROUP_SLUGS } from "../../seed.js";
 import {
   buildE2eUrl,
   navigateToEvent,
@@ -118,7 +118,7 @@ export const openPurchasesDashboard = async (page) => {
 
 /** Submits a session proposal to the open CFS event. */
 export const submitProposalToOpenCfsEvent = async (page, proposalTitle) => {
-  await navigateToEvent(page, TEST_COMMUNITY_NAME, TEST_GROUP_SLUGS.community1.alpha, "alpha-cfs-summit");
+  await navigateToEvent(page, TEST_COMMUNITY_NAME, TEST_GROUP_SLUGS.community1.alpha, TEST_CFS_EVENT_SLUG);
 
   await page.getByRole("button", { name: "Submit session proposal" }).click();
 

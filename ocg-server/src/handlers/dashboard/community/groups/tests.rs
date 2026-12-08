@@ -21,6 +21,7 @@ async fn test_list_page_success() {
     // Setup identifiers and data structures
     let ids = DashboardIds::new();
     let groups_output = CommunityGroupsOutput {
+        community_active: true,
         groups: vec![sample_group_summary(ids.group_id)],
         total: 1,
     };
@@ -55,6 +56,7 @@ async fn test_list_page_allows_empty_search_query() {
     // Setup identifiers and data structures
     let ids = DashboardIds::new();
     let groups_output = CommunityGroupsOutput {
+        community_active: true,
         groups: vec![sample_group_summary(ids.group_id)],
         total: 1,
     };
@@ -80,6 +82,38 @@ async fn test_list_page_allows_empty_search_query() {
 
     // Check response matches expectations
     assert_html_response(&parts, &bytes, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn test_list_page_disables_group_pages_of_inactive_community() {
+    // Setup identifiers and an active group of an inactive community
+    let ids = DashboardIds::new();
+    let groups_output = CommunityGroupsOutput {
+        community_active: false,
+        groups: vec![sample_group_summary(ids.group_id)],
+        total: 1,
+    };
+
+    // Setup database mock
+    let mut db = MockDB::new();
+    expect_community_access(&mut db, &ids, CommunityPermission::Read);
+    expect_community_permission_result(&mut db, &ids, CommunityPermission::GroupsWrite, true);
+    db.expect_list_community_groups()
+        .times(1)
+        .withf(move |community_id, _| *community_id == ids.community_id)
+        .returning(move |_, _| Ok(groups_output.clone()));
+
+    // Setup router and send request
+    let router = TestRouterBuilder::new(db).build().await;
+    let request = get_request("/dashboard/community/groups", ids.session_id);
+    let (parts, bytes) = send(router, request).await;
+    let html = String::from_utf8(bytes.to_vec()).unwrap();
+
+    // Check the group page control is disabled with the community reason
+    assert_html_response(&parts, &bytes, StatusCode::OK);
+    let view_group_control = element_html_with(&html, "aria-label=\"View group page: Test Group\"");
+    assert!(view_group_control.starts_with("<button disabled"));
+    assert!(view_group_control.contains("title=\"Community must be active\""));
 }
 
 #[tokio::test]

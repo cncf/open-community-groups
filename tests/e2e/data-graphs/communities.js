@@ -12,9 +12,14 @@ import {
   TEST_COMMUNITY_BANNER_MOBILE_URL,
   TEST_COMMUNITY_BANNER_URL,
   TEST_COMMUNITY_LOGO_URL,
+  TEST_USER_IDS,
 } from "../seed.js";
-import { shortId, uniqueName } from "../utils.js";
-import { cleanupTemporaryGroup } from "./groups.js";
+import { futureDate, shortId, uniqueName } from "../utils.js";
+import { insertOwnedEvent } from "./events.js";
+import { cleanupTemporaryGroup, setupTemporaryGroup } from "./groups.js";
+
+// Location of the group `setupCommunityContentGraph` creates, so the explore map search lists it.
+const GROUP_LOCATION = { latitude: 40.7128, longitude: -74.006 };
 
 // Taxonomy tables `setupCommunityTaxonomyItem` and `cleanupCommunityTaxonomyItem` use, keyed by kind.
 const TAXONOMY_TABLES = {
@@ -77,6 +82,88 @@ export const groupIdsByCommunity = (communityId) =>
   );
 
 /**
+ * Creates a temporary community, active or not, holding public content: an active located group
+ * with an accepted team member and a published free virtual event of that group, two days ahead
+ * unless `startsAt` says otherwise, which the user organizes. admin1 is the community admin. The
+ * group and event names start with `label`, so a search for one of its words finds them. Release
+ * it with `cleanupTemporaryCommunity`.
+ * @param {{ active: boolean, label: string, organizerUserId: string, startsAt?: string }} options -
+ *   Community status, label used in every name (letters, digits and spaces), the user added to the
+ *   group team as admin and to the event organizers, and the event start (`futureDate` format),
+ *   so several graphs can share one.
+ * @returns {{
+ *   communityId: string,
+ *   communityName: string,
+ *   displayName: string,
+ *   eventDate: string,
+ *   eventId: string,
+ *   eventName: string,
+ *   eventPath: string,
+ *   groupId: string,
+ *   groupName: string,
+ *   groupPath: string,
+ *   groupSlug: string
+ * }} Identifiers, names and public paths; `eventDate` is the event's UTC start date
+ *   (`YYYY-MM-DD`).
+ */
+export const setupCommunityContentGraph = ({
+  active,
+  label,
+  organizerUserId,
+  startsAt = futureDate({ days: 2 }),
+}) => {
+  const { communityId, displayName, groupCategoryId, name } = setupTemporaryCommunity({
+    active,
+    label,
+    teamRole: "admin",
+    userId: TEST_USER_IDS.admin1,
+  });
+
+  // The caller cannot register cleanup before this returns, so a failed step removes the community.
+  try {
+    const { groupId, groupName, slug } = setupTemporaryGroup({
+      communityId,
+      groupCategoryId,
+      location: GROUP_LOCATION,
+      name: `${label} group`,
+      teamRole: "admin",
+      teamUserId: organizerUserId,
+    });
+    // Events need a category of their own community.
+    const categoryId = setupCommunityTaxonomyItem({
+      communityId,
+      kind: "eventCategory",
+      name: uniqueName("content graph category"),
+    });
+    const event = insertOwnedEvent({
+      categoryId,
+      groupId,
+      name: `${label} event`,
+      organizerUserIds: [organizerUserId],
+      startsAt,
+    });
+    const groupPath = `/${name}/group/${slug}`;
+
+    return {
+      communityId,
+      communityName: name,
+      displayName,
+      eventDate: startsAt.slice(0, 10),
+      eventId: event.eventId,
+      eventName: event.name,
+      eventPath: `${groupPath}/event/${event.slug}`,
+      groupId,
+      groupName,
+      groupPath,
+      groupSlug: slug,
+    };
+  } catch (error) {
+    cleanupTemporaryCommunity(communityId);
+    throw error;
+  }
+};
+
+/**
  * Adds an event category, group category or region to a community. `cleanupTemporaryCommunity`
  * removes it with the community.
  * @param {{ communityId: string, kind: "eventCategory" | "groupCategory" | "region", name: string }}
@@ -96,21 +183,24 @@ export const setupCommunityTaxonomyItem = ({ communityId, kind, name }) => {
 };
 
 /**
- * Creates a temporary community with the seeded light logo and banners, one group category and an
- * accepted team member. Release it with `cleanupTemporaryCommunity`.
+ * Creates a temporary community, active unless told otherwise, with the seeded light logo and
+ * banners, one group category and an accepted team member. Release it with
+ * `cleanupTemporaryCommunity`.
  * @param {{
+ *   active?: boolean,
  *   bannerDarkUrl?: string | null,
  *   bannerMobileDarkUrl?: string | null,
  *   label: string,
  *   logoDarkUrl?: string | null,
  *   teamRole: string,
  *   userId: string
- * }} options - Label used in the names, the community team role granted to the user and the
- *   optional dark mode variants of the logo and banners.
+ * }} options - Status, label used in the names, the community team role granted to the user and
+ *   the optional dark mode variants of the logo and banners.
  * @returns {{ communityId: string, displayName: string, groupCategoryId: string, name: string }}
  *   Identifiers, with `name` as the community URL segment.
  */
 export const setupTemporaryCommunity = ({
+  active = true,
   bannerDarkUrl = null,
   bannerMobileDarkUrl = null,
   label,
@@ -129,6 +219,7 @@ export const setupTemporaryCommunity = ({
       name,
       display_name,
       description,
+      active,
       banner_url,
       banner_dark_url,
       banner_mobile_url,
@@ -140,6 +231,7 @@ export const setupTemporaryCommunity = ({
       ${sqlString(communityName)},
       ${sqlString(displayName)},
       'Temporary community owned by E2E coverage.',
+      ${active},
       ${sqlString(TEST_COMMUNITY_BANNER_URL)},
       ${sqlNullableString(bannerDarkUrl)},
       ${sqlString(TEST_COMMUNITY_BANNER_MOBILE_URL)},

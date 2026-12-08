@@ -46,6 +46,8 @@ crate::impl_pagination_and_raw_query!(CommunityGroupsFilters, limit, offset);
 /// Paginated community groups returned for the community dashboard.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct CommunityGroupsOutput {
+    /// Whether the community is active; its public pages are unavailable otherwise.
+    pub community_active: bool,
     /// Groups on the current page, including inactive ones.
     pub groups: Vec<GroupSummary>,
     /// Total number of groups matching the filters.

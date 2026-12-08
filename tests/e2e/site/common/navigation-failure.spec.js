@@ -10,8 +10,11 @@ import {
   dismissAlert,
   expectDialogClosed,
   fulfillRateLimited,
+  getHeaderNavLink,
+  hashedModulePath,
   navigateToSiteHome,
   RATE_LIMIT_MESSAGE,
+  SCRIPT_LOAD_ERROR_MESSAGE,
   waitForActionResponse,
   waitForResponseMatching,
 } from "../../utils.js";
@@ -22,6 +25,9 @@ const GENERIC_FAILURES = [
   { answer: (route) => route.abort(), name: "a network error", status: null },
   { answer: (route) => route.fulfill({ body: "", status: 500 }), name: "a server error", status: 500 },
 ];
+
+// Hashed served path of an Explore page script that Home never loads.
+const EXPLORE_PAGE_SCRIPT_PATH = hashedModulePath("/static/js/community/explore/collapsible-filter.js");
 
 // Alert shown when a navigation fails without the server's wait message.
 const NAVIGATION_ERROR_MESSAGE = "Something went wrong loading the page. Please try again later.";
@@ -48,10 +54,6 @@ const fulfillStandaloneRateLimitPage = (route) =>
     headers: { "cache-control": "no-store", "retry-after": "120" },
     status: 429,
   });
-
-/** Selects the Explore link of the desktop header navigation. */
-const getHeaderExploreLink = (page) =>
-  page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Explore" });
 
 /**
  * Routes a page's requests so HTMX requests get the given answer while document loads reach the
@@ -82,7 +84,7 @@ test.describe("failed boosted navigation", () => {
     });
 
     // Follow the header link and verify it reports the pending navigation.
-    const exploreLink = getHeaderExploreLink(page);
+    const exploreLink = getHeaderNavLink(page, "Explore");
     const rejection = waitForResponseMatching(page, { method: "GET", pathname: "/explore", status: 429 });
     await exploreLink.click();
     await expect(exploreLink).toHaveAttribute("aria-busy", "true");
@@ -103,7 +105,7 @@ test.describe("failed boosted navigation", () => {
       await routeHtmxRequests(page, "/explore", answer);
 
       // Follow the header link, waiting for the failed response when one arrives.
-      const exploreLink = getHeaderExploreLink(page);
+      const exploreLink = getHeaderNavLink(page, "Explore");
       if (status) {
         await waitForActionResponse(page, () => exploreLink.click(), {
           method: "GET",
@@ -120,6 +122,31 @@ test.describe("failed boosted navigation", () => {
       await expect(page).toHaveTitle(TEST_SITE_TITLE);
     });
   }
+
+  test("shows the reload alert when a script of the new page fails to load", async ({ page }) => {
+    // Load the home page and fail the hashed module of an Explore page script.
+    await navigateToSiteHome(page);
+    const failedScriptUrls = [];
+    await page.route(
+      (url) => EXPLORE_PAGE_SCRIPT_PATH.test(url.pathname),
+      (route) => {
+        failedScriptUrls.push(route.request().url());
+        return route.fulfill({ body: "Not Found", contentType: "text/plain", status: 404 });
+      },
+    );
+
+    // Follow the header link to Explore.
+    await waitForActionResponse(page, () => getHeaderNavLink(page, "Explore").click(), {
+      method: "GET",
+      pathname: "/explore",
+      status: 200,
+    });
+
+    // Verify the reload alert over the new page, raised by the failed script request.
+    await dismissAlert(page, { message: SCRIPT_LOAD_ERROR_MESSAGE });
+    expect(failedScriptUrls).toHaveLength(1);
+    await expect(page).toHaveURL(/\/explore/);
+  });
 
   test("closes the account sheet before showing the wait message @mobile", async ({ page }) => {
     // Load the home page, reject the boosted Explore request and open the account sheet.
@@ -148,7 +175,7 @@ test.describe("failed boosted navigation", () => {
   }) => {
     // Reach Explore through the boosted header link, so HTMX owns the history entry of Home.
     await navigateToSiteHome(page);
-    await waitForActionResponse(page, () => getHeaderExploreLink(page).click(), {
+    await waitForActionResponse(page, () => getHeaderNavLink(page, "Explore").click(), {
       method: "GET",
       pathname: "/explore",
       status: 200,
@@ -180,11 +207,15 @@ test.describe("failed boosted navigation", () => {
   }) => {
     // Reach Explore through the boosted header link so Home and Explore share one history document.
     await navigateToSiteHome(page);
-    const exploreResponse = await waitForActionResponse(page, () => getHeaderExploreLink(page).click(), {
-      method: "GET",
-      pathname: "/explore",
-      status: 200,
-    });
+    const exploreResponse = await waitForActionResponse(
+      page,
+      () => getHeaderNavLink(page, "Explore").click(),
+      {
+        method: "GET",
+        pathname: "/explore",
+        status: 200,
+      },
+    );
     expect(exploreResponse.request().headers()["hx-boosted"]).toBe("true");
     await expect(page).toHaveURL(/\/explore/);
 
@@ -213,6 +244,6 @@ test.describe("failed boosted navigation", () => {
     await expect(page).toHaveURL(buildE2eUrl("/"));
     await expect(page).toHaveTitle(TEST_SITE_TITLE);
     await expect(page.getByRole("heading", { name: "Please wait a moment" })).toBeHidden();
-    await expect(getHeaderExploreLink(page)).toBeVisible();
+    await expect(getHeaderNavLink(page, "Explore")).toBeVisible();
   });
 });

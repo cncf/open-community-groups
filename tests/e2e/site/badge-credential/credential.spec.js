@@ -1,10 +1,9 @@
 import { expect, test } from "../../fixtures.js";
 
+import { TEST_STORED_IMAGE_FILE_NAME } from "../../seed.js";
 import { buildE2eUrl, getPageOverflow, navigateToPath } from "../../utils.js";
 
 const ACTIVE_CREDENTIAL_ID = "dadadada-dada-dada-dada-dadadadada02";
-const ACTIVE_CREDENTIAL_IMAGE_FILE_NAME =
-  "7744970faed216a0b2d3be30ffef5aeb1bd6b65c5407ccc4f3dd824d132f1656.png";
 const ACTIVE_CREDENTIAL_SHARE_DESCRIPTION = "Platform Ops Meetup (Platform Engineering Community)";
 const PHONE_VIEWPORTS = [
   { height: 568, width: 320 },
@@ -61,7 +60,7 @@ test.describe("public badge credential page", () => {
     request,
   }) => {
     const credentialUrl = buildE2eUrl(`/badges/credentials/${ACTIVE_CREDENTIAL_ID}`);
-    const imageUrl = buildE2eUrl(`/images/badges/${ACTIVE_CREDENTIAL_IMAGE_FILE_NAME}`);
+    const imageUrl = buildE2eUrl(`/images/badges/${TEST_STORED_IMAGE_FILE_NAME}`);
 
     // Load an active public badge credential.
     await navigateToPath(page, `/badges/credentials/${ACTIVE_CREDENTIAL_ID}`);

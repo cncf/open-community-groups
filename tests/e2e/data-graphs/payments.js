@@ -929,6 +929,55 @@ export const setupOwnedExternalCompletedPurchase = ({ eventId, userId }) => {
 };
 
 /**
+ * Creates a pending external purchase whose payment window is still open, so the organizer
+ * attendees list offers to mark it paid, and gives the owned event the payment URL such holds
+ * come from. Clean it up with `cleanupOwnedPaymentPurchase` before the event.
+ * @param {{ eventId: string, userId: string }} input - Owned paid event and buyer.
+ * @returns {{ attendeeName: string, eventId: string, purchaseId: string, userId: string }}
+ */
+export const setupOwnedExternalPendingPurchase = ({ eventId, userId }) => {
+  const graph = { attendeeName: getUserName(userId), eventId, purchaseId: randomUUID(), userId };
+
+  cleanupOwnedPaymentPurchase({ eventId, userId });
+
+  queryE2eDatabase(`
+    update event
+    set external_payment_url = 'https://payments.example.com/e2e-owned-external'
+    where event_id = ${sqlUuid(eventId)};
+
+    insert into event_purchase (
+      event_purchase_id,
+      amount_minor,
+      currency_code,
+      discount_amount_minor,
+      event_id,
+      event_ticket_type_id,
+      hold_expires_at,
+      status,
+      ticket_title,
+      user_id,
+
+      charge_model
+    ) values (
+      ${sqlUuid(graph.purchaseId)},
+      5000,
+      'USD',
+      0,
+      ${sqlUuid(eventId)},
+      ${firstTicketTypeSql(eventId)},
+      current_timestamp + interval '2 days',
+      'pending',
+      'External admission',
+      ${sqlUuid(userId)},
+
+      'external'
+    );
+  `);
+
+  return graph;
+};
+
+/**
  * Creates a pending direct-charge checkout hold for one attendee.
  * @param {{
  *   eventId: string,

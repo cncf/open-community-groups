@@ -2,6 +2,7 @@ import { expect, test, testAtBothWidths } from "../../fixtures.js";
 import { setEventVenue } from "../../data-graphs/events.js";
 import {
   TEST_CANCELED_PUBLIC_EVENT,
+  TEST_CFS_EVENT_SLUG,
   TEST_COHOSTED_EVENT,
   TEST_COMMUNITY_NAME,
   TEST_COMMUNITY_NAME_2,
@@ -15,6 +16,7 @@ import {
   TEST_GROUP_SLUG,
   TEST_GROUP_SLUGS,
   TEST_MULTI_DAY_EVENT,
+  TEST_STORED_IMAGE_FILE_NAME,
 } from "../../seed.js";
 import {
   getAttendanceContainer,
@@ -32,13 +34,16 @@ import {
   expectFocusIndicator,
   getIntroSection,
   getPageOverflow,
+  leaveThroughHeaderLinkAndGoBack,
   navigateToEvent,
   navigateToPath,
+  recordModuleRequests,
   resolveCssColor,
   routeEmptyBasemap,
   swipeHorizontally,
   trackBasemapStyleRequests,
   useTheme,
+  waitForModuleEvaluation,
   waitForResponseMatching,
 } from "../../utils.js";
 import { selectLabels } from "../../dashboard/group/events/event-form-helpers.js";
@@ -68,7 +73,8 @@ const COHOSTED_EVENT_COHOSTS = [
 
 const DASHBOARD_WAITLIST_EVENT_SLUG = "alpha-dashboard-waitlist-lab";
 
-const OPEN_GRAPH_IMAGE_FILE_NAME = "7744970faed216a0b2d3be30ffef5aeb1bd6b65c5407ccc4f3dd824d132f1656.png";
+// Module that sends the page view of the event page.
+const PAGE_VIEWS_MODULE_PATH = "/static/js/common/charts/page-views.js";
 
 const PRIMARY_EVENT_DESCRIPTION = "Upcoming in-person event used for attendance and dashboard coverage.";
 
@@ -186,6 +192,40 @@ test.describe("event page", () => {
     await expect(page).toHaveURL(buildE2eUrl(`${eventPath}?ref=home#about`));
   });
 
+  test("event page does not resend its page view when Back restores it after a reload", async ({ page }) => {
+    // Record the page-view beacons of every document loaded from now on.
+    await page.addInitScript(() => {
+      const sendBeacon = navigator.sendBeacon.bind(navigator);
+      window.__ocgPageViews = [];
+      navigator.sendBeacon = (url, data) => {
+        window.__ocgPageViews.push(new URL(url, location.href).pathname);
+        return sendBeacon(url, data);
+      };
+    });
+    const eventId = await page
+      .locator('[data-page-view][data-entity-type="event"]')
+      .getAttribute("data-entity-id");
+    const viewsPath = `/events/${eventId}/views`;
+
+    // Reload the event page and verify the recorder sees its page view.
+    await page.reload();
+    await expect.poll(() => readPageViews(page)).toEqual([viewsPath]);
+
+    // Leave through the boosted Explore header link, reload Explore, and go back, recording the
+    // page-view module requests and how HTMX restores the page.
+    const moduleRequests = await recordModuleRequests(page, PAGE_VIEWS_MODULE_PATH);
+    const historyRestore = await leaveThroughHeaderLinkAndGoBack(page, "Explore", { reload: true });
+
+    // Verify the restored page loaded the page-view module itself and wait until it has run.
+    await expect.poll(() => moduleRequests.urls).toHaveLength(1);
+    await waitForModuleEvaluation(page, moduleRequests.urls[0]);
+    await moduleRequests.stop();
+
+    // Verify HTMX restored the snapshot from its history cache and the module sent no other view.
+    await historyRestore.expectCacheHit();
+    expect(await readPageViews(page)).toEqual([]);
+  });
+
   test("availability refreshes capacity and remaining spots", async ({ page }) => {
     // Let the initial availability fetch settle so the watcher only matches the reload's
     // response, whose body stays readable after navigation.
@@ -215,7 +255,7 @@ test.describe("event page", () => {
 
   test("publishes Open Graph metadata and serves its preview image", async ({ page }) => {
     // Resolve the public preview image configured by the seeded community.
-    const openGraphImageUrl = buildE2eUrl(`/images/og/${OPEN_GRAPH_IMAGE_FILE_NAME}`);
+    const openGraphImageUrl = buildE2eUrl(`/images/og/${TEST_STORED_IMAGE_FILE_NAME}`);
 
     // Verify the event metadata exposes the canonical preview contract.
     await expect(page.locator('meta[property="og:type"]')).toHaveAttribute("content", "website");
@@ -974,7 +1014,7 @@ test.describe("event page - phone layout @mobile", () => {
 
   test("the proposal form opens a sheet from a full-width button", async ({ page }) => {
     // Load an event with an open Call for Speakers.
-    await navigateToEvent(page, TEST_COMMUNITY_NAME, TEST_GROUP_SLUG, "alpha-cfs-summit");
+    await navigateToEvent(page, TEST_COMMUNITY_NAME, TEST_GROUP_SLUG, TEST_CFS_EVENT_SLUG);
     const submit = page.locator("#open-cfs-modal");
 
     // Verify the button fills its row at the tap size.
@@ -1182,6 +1222,40 @@ test.describe("event page - multi-day agenda", () => {
     await expect(dayTabs.first()).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("tabpanel").getByText("Summit Kickoff")).toBeVisible();
     await expect(page.getByText("Summit Wrap-Up")).toBeHidden();
+  });
+
+  test("labels filter resets and still filters after a reload and Back", async ({ page }) => {
+    // Filter by a first day label.
+    const labelFilter = page.locator("label-selector#agenda-label-filter");
+    const filterStatus = page.locator("[data-agenda-filter-status]");
+    const dayTabs = page.getByRole("tablist", { name: "Agenda days" }).getByRole("tab");
+    // Hidden panels leave the accessibility tree, so this is the selected day's panel.
+    const visiblePanel = page.getByRole("tabpanel");
+    const emptyMessage = visiblePanel.getByText("No sessions match the selected labels.");
+    await selectLabels(labelFilter, ["Keynotes"]);
+    await expect(filterStatus).toHaveText("Showing 1 of 2 sessions.");
+
+    // Leave through the boosted Explore header link, reload Explore, and go back, so Back restores
+    // the filtered HTMX snapshot into a fresh document.
+    const historyRestore = await leaveThroughHeaderLinkAndGoBack(page, "Explore", { reload: true });
+
+    // Verify the restored agenda drops the stale filter and shows the second day's session.
+    await expect(filterStatus).toHaveText("");
+    await expect(page.getByRole("tablist", { name: "Agenda days" })).toHaveAttribute(
+      "data-agenda-tabs-ready",
+      "true",
+    );
+    await historyRestore.expectCacheHit();
+    await expect(labelFilter.getByRole("button", { name: /^Remove / })).toHaveCount(0);
+    await dayTabs.nth(1).click();
+    await expect(visiblePanel.getByText("Summit Wrap-Up")).toBeVisible();
+    await expect(emptyMessage).toBeHidden();
+
+    // Verify the restored filter still narrows the agenda.
+    await selectLabels(labelFilter, ["Keynotes"]);
+    await expect(filterStatus).toHaveText("Showing 1 of 2 sessions.");
+    await expect(page.getByText("Summit Wrap-Up")).toBeHidden();
+    await expect(emptyMessage).toBeVisible();
   });
 
   test("day tab labels swap between long and short formats at the md breakpoint", async ({ page }) => {
@@ -1428,3 +1502,10 @@ const getPrimaryEventDateParts = async (page) => {
     timeRange: `${formatUtcTime(startDate)} - ${formatUtcTime(endDate)} UTC`,
   };
 };
+
+/**
+ * Reads the page-view beacon paths the init script recorded in the current document.
+ * @param {import("@playwright/test").Page} page - Playwright page.
+ * @returns {Promise<string[]>} Recorded beacon paths.
+ */
+const readPageViews = (page) => page.evaluate(() => window.__ocgPageViews);

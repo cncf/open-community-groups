@@ -1,16 +1,17 @@
-import { html } from "lit";
+import { html, nothing } from "lit";
 import { formatEventDate, getEventOptionState } from "/static/js/dashboard/group/event-selector/utils.js";
 
 /**
  * Renders the compact event preview label.
  * @param {object} event Event payload.
+ * @param {{ id?: string }} [options] Id of the preview, for ARIA references to it.
  * @returns {import("lit").TemplateResult}
  */
-export const renderEventSelectorPreview = (event) => {
+export const renderEventSelectorPreview = (event, { id } = {}) => {
   const formattedDate = formatEventDate(event);
 
   return html`
-    <div class="flex flex-col min-w-0 pe-6 items-start">
+    <div id=${id ?? nothing} class="flex flex-col min-w-0 pe-6 items-start">
       <div class="max-w-full truncate">${event.name ?? ""}</div>
       <div
         class="text-xs ${formattedDate.isPlaceholder ? "text-stone-400" : "text-stone-500"}

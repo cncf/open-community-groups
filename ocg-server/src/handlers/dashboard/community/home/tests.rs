@@ -132,6 +132,7 @@ async fn test_page_groups_tab_success() {
     // Setup identifiers and data structures
     let ids = DashboardIds::new();
     let groups_output = CommunityGroupsOutput {
+        community_active: true,
         groups: vec![sample_group_summary(ids.group_id)],
         total: 1,
     };

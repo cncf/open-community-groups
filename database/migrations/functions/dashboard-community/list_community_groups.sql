@@ -1,6 +1,6 @@
 -- Returns a page of the community groups for the dashboard, including inactive
--- groups and groups of inactive communities, with the total. Deleted groups
--- are excluded.
+-- groups and groups of inactive communities, with the total and whether the
+-- community is active. Deleted groups are excluded.
 create or replace function list_community_groups(p_community_id uuid, p_filters jsonb)
 returns json as $$
     with
@@ -45,8 +45,14 @@ returns json as $$
                 limit (select limit_value from filters)
             ) as m
         )
-    -- Build the response payload with the total before pagination
+    -- Build the response payload with the community state and the total before pagination
     select json_build_object(
+        'community_active', exists (
+            select 1
+            from community c
+            where c.community_id = p_community_id
+            and c.active = true
+        ),
         'groups', (
             select coalesce(json_agg(
                 get_group_summary(p_community_id, group_id)

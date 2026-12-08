@@ -40,6 +40,23 @@ pub(crate) fn count_label(count: i64) -> String {
     count.to_formatted_string(&Locale::en)
 }
 
+/// Returns why a group's public page is unavailable, or `None` when it is
+/// publicly reachable. The page needs an active community and an active group;
+/// the broadest unmet condition is reported first, since meeting a narrower one
+/// alone would not make the page reachable.
+pub(crate) fn group_page_unavailable_reason(
+    community_active: bool,
+    group_active: bool,
+) -> Option<&'static str> {
+    if !community_active {
+        Some("Community must be active")
+    } else if !group_active {
+        Some("Group must be active")
+    } else {
+        None
+    }
+}
+
 /// Returns whether a person name is present and not blank.
 pub(crate) fn has_public_name(name: Option<&str>) -> bool {
     name.is_some_and(|name| !name.trim().is_empty())
@@ -177,6 +194,34 @@ mod tests {
     fn test_count_label_uses_thousands_separators() {
         assert_eq!(count_label(999), "999");
         assert_eq!(count_label(1_234_567), "1,234,567");
+    }
+
+    #[test]
+    fn test_group_page_unavailable_reason_reports_the_broadest_unmet_condition() {
+        let cases = [
+            ("active community and group", true, true, None),
+            ("inactive group", true, false, Some("Group must be active")),
+            (
+                "inactive community",
+                false,
+                true,
+                Some("Community must be active"),
+            ),
+            (
+                "inactive community and group",
+                false,
+                false,
+                Some("Community must be active"),
+            ),
+        ];
+
+        for (case, community_active, group_active, expected) in cases {
+            assert_eq!(
+                group_page_unavailable_reason(community_active, group_active),
+                expected,
+                "{case}"
+            );
+        }
     }
 
     #[test]

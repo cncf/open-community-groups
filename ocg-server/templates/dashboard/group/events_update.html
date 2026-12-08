@@ -7,7 +7,8 @@
 {% let form = self.form_state() -%}
 {% let pending_cohosts_count = self.pending_cohosts_count() -%}
 {% let event_public_url = "/".to_owned() + &event.community.name + "/group/" + event.group.public_slug() + "/event/" + &event.slug -%}
-{% let event_public_url_enabled = event.published || event.canceled -%}
+{% let public_page_unavailable_reason = self.public_page_unavailable_reason() -%}
+{% let event_public_url_enabled = public_page_unavailable_reason.is_none() -%}
 {% let back_href -%}/dashboard/group?tab=events{% if event.is_past() %}&events_tab={{ EventsTab::Past }}{% endif %}{%- endlet %}
 {% let field_half_col = "col-span-full 2xl:col-span-3" -%}
 {% let field_spacer_col = "hidden 2xl:flex col-span-3" -%}
@@ -107,7 +108,17 @@
         </span>
         <div class="ms-auto flex flex-wrap items-center justify-end gap-3">
           {{ event_form::preview_button(can_manage_events = can_manage_events) -}}
-          {% if event_public_url_enabled -%}
+          {% if let Some(reason) = public_page_unavailable_reason -%}
+            <button id="event-public-page-link"
+                    type="button"
+                    disabled
+                    aria-label="Public page"
+                    title="{{ reason }}."
+                    class="group btn-primary-outline btn-mini h-7! inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50">
+              <div class="svg-icon size-3.5 icon-eye shrink-0"></div>
+              <span>Public page</span>
+            </button>
+          {% else -%}
             <a id="event-public-page-link"
                href="{{ event_public_url }}"
                target="_blank"
@@ -118,16 +129,6 @@
               <div class="svg-icon size-3.5 icon-eye shrink-0"></div>
               <span>Public page</span>
             </a>
-          {% else -%}
-            <button id="event-public-page-link"
-                    type="button"
-                    disabled
-                    aria-label="Public page"
-                    title="Event must be published."
-                    class="group btn-primary-outline btn-mini h-7! inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50">
-              <div class="svg-icon size-3.5 icon-eye shrink-0"></div>
-              <span>Public page</span>
-            </button>
           {% endif -%}
         </div>
       </div>

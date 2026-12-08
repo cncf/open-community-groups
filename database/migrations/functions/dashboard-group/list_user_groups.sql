@@ -1,4 +1,6 @@
 -- Returns all groups where the user is a team member, grouped by community.
+-- Inactive communities are included and flagged, so organizers keep dashboard
+-- access while their public pages are unavailable.
 -- If the user is a community team member, returns all groups in that community.
 create or replace function list_user_groups(p_user_id uuid)
 returns json as $$
@@ -28,6 +30,7 @@ returns json as $$
     groups_with_data as (
         select
             ug.community_id,
+            c.active as community_active,
             c.name as community_name,
             json_strip_nulls(json_build_object(
                 'active', g.active,
@@ -45,16 +48,18 @@ returns json as $$
     groups_by_community as (
         select
             community_id,
+            community_active,
             community_name,
             coalesce(json_agg(
                 group_json order by group_json->>'name' asc
             ), '[]') as groups
         from groups_with_data
-        group by community_id, community_name
+        group by community_id, community_active, community_name
     )
     select coalesce(json_agg(
         json_build_object(
             'community', get_community_summary(community_id),
+            'community_active', community_active,
             'groups', groups
         )
         order by community_name asc

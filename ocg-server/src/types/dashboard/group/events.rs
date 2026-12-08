@@ -784,6 +784,11 @@ pub(crate) enum EventsTab {
 /// Group events separated by status.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct GroupEvents {
+    /// Whether the group's community is active, which public event pages require.
+    pub community_active: bool,
+    /// Whether the group is active, which public event pages require; deleted
+    /// groups are never active.
+    pub group_active: bool,
     /// Events that already happened.
     pub past: PaginatedEvents,
     /// Events happening in the future.

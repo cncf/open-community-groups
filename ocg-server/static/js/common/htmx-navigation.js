@@ -1,3 +1,5 @@
+// Session storage key HTMX records the path of the current history entry under.
+const HTMX_HISTORY_PATH_STORAGE_KEY = "htmx-current-path-for-history";
 // Class HTMX keeps on an element while its request runs (the default `requestClass`).
 const REQUEST_CLASS = "htmx-request";
 
@@ -32,5 +34,25 @@ export const navigateWithHtmx = (url) => {
   // Remove the anchor when HTMX started no request for it.
   if (!anchor.classList.contains(REQUEST_CLASS)) {
     removeAnchor();
+  }
+};
+
+/**
+ * Points the path HTMX recorded for the current history entry to its URL.
+ * HTMX saves the page snapshot under that path when navigating away and looks
+ * it up by the entry URL on back navigation, so both must stay in sync after
+ * `history.replaceState` changes the entry URL. HTMX only records the path
+ * when session storage works. The storage key is an HTMX internal, so unit
+ * tests check the loaded bundle still uses it.
+ * @param {string} path Current history entry path and query, without the hash.
+ * @returns {void}
+ */
+export const syncHtmxHistoryPath = (path) => {
+  try {
+    if (sessionStorage.getItem(HTMX_HISTORY_PATH_STORAGE_KEY) !== null) {
+      sessionStorage.setItem(HTMX_HISTORY_PATH_STORAGE_KEY, path);
+    }
+  } catch {
+    // Without session storage HTMX keeps no history snapshots to sync
   }
 };

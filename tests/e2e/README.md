@@ -745,7 +745,11 @@ Take the first rule that matches:
    (`site/common/responsive.spec.js`) and the axe scans
    (`site/common/axe.spec.js`). Specs load `PUBLIC_PAGES` rows with
    `loadPublicPage`, which waits for the row's ready state, settled HTMX and
-   attendance controls, and map preview attributions.
+   attendance controls, and map preview attributions. A page whose path
+   carries a per-test token (the reset password page) cannot be a
+   `PUBLIC_PAGES` row: its folder exports a setup helper that returns a
+   `loadPublicPage` row built from an owned token, and the shell checks,
+   responsive checks and axe scans cover it through that helper.
 
 Existing specs move only when a new home is created for them or when they are
 rewritten.
@@ -765,8 +769,10 @@ rewritten.
 - `insertOwnedEvent` (`data-graphs/events.js`) is the only `insert into event`:
   one transaction writes the event, its ticket tiers (free unless a tier sets
   `amountMinor`, which also needs `paymentCurrencyCode`), organizers,
-  attendees, waitlist and speakers. Data graphs that need an event wrap it, and
-  tests create one with `owned.event(opts)`.
+  attendees, lapsed waitlist offers (`lapsedOfferUserIds`, which the
+  enrollment worker expires on its next pass), waitlist and speakers. Data
+  graphs that need an event wrap it, and tests create one with
+  `owned.event(opts)`.
 - The `owned` fixture (`fixtures.js`) registers cleanups for owned data:
   `owned.defer(fn)` and `owned.track(value, cleanup)`, plus builders such as
   `owned.event(opts)`, `owned.cohostEvent(opts)` and `owned.attendee(opts)`.
@@ -886,7 +892,31 @@ rewritten.
   `waitForResponseMatching` (arm, act in steps, then await). Match on
   `method` plus `pathname` and `params` and pin the exact `status` (a number
   or an array of the allowed ones). Assets and cross-origin requests match
-  on `urlEndsWith` or `urlIncludes` instead.
+  on `urlEndsWith` or `urlIncludes` instead. Static modules are served under
+  a content-hashed name (`name.<8 hex>.js`, in script tags and `import()`
+  specifiers alike), so match them on the `pathname` pattern
+  `hashedModulePath(sourcePath)` returns.
+- A race between two requests runs in a fixed order with
+  `holdRequests(page, matches)` from `utils.js`: it holds the matching
+  requests until the test awaits `release()`, which also stops intercepting,
+  and `intercepted` resolves once the first one is on hold (it rejects with
+  a named error when none is held within 10 s). Requests the page aborts
+  while held are dropped. Never order requests with a delay.
+- Reload and Back tests prove the restore before using the restored page:
+  `recordHistoryRestores(page, path)`, armed right before Back (or through
+  `leaveThroughHeaderLinkAndGoBack`), must see HTMX restore that path from
+  its history cache (`expectCacheHit()`), which a cache miss, a plain
+  document load and a back-forward-cache restore all fail. The restored
+  page must also have loaded its own module (`recordModuleRequests`, or the
+  module's ready marker when the snapshot does not carry it); a test that
+  imports the module itself hides a restore that never ran it.
+- A page fulfilled with `page.route` on another origin, such as
+  `http://localhost:<port>` against the `127.0.0.1` base URL, is in
+  Chromium's public address space, so its requests to the stack are refused
+  unless the test grants `local-network-access` to that origin
+  (`context.grantPermissions`). Route-fulfilled subresources skip
+  Cross-Origin-Resource-Policy checks, so only real server responses show
+  what the browser enforces.
 - Actions run without `force: true`, so Playwright checks that the element
   is visible, enabled and not covered. When a click is refused, act as a
   user would: scroll the element into view or close what covers it.
@@ -896,8 +926,8 @@ rewritten.
 - SweetAlert dialogs use `confirmAlert` (checks the message and confirms,
   inside the action when it sends a request), `dismissAlert` (checks the
   message and closes) and `dismissAlertIfPresent` only for optional prompts.
-- Worker-owned transitions (payments, badges) are awaited with `expect.poll`
-  and include the job row status in the failure message.
+- Worker-owned transitions (payments, badges, enrollment) are awaited with
+  `expect.poll` and include the job row status in the failure message.
 - Tests fit the default 30 s timeout. A `test.setTimeout` or
   `test.describe.configure({ timeout })` override needs a one-line comment
   giving the reason, such as an `expect.poll` budget beyond the default;
@@ -958,10 +988,13 @@ Details:
   Firefox and WebKit. Tag only flows that are repeat-safe and
   engine-sensitive (forms, menus, HTMX swaps, modals, navigation), and keep
   the set small. Run tagged tests with `--project=firefox-smoke
-  --project=webkit-smoke --repeat-each=2 --retries=0` before tagging.
+  --project=webkit-smoke --repeat-each=2 --retries=0` before tagging. Tests
+  that need WebGL (MapLibre maps) stay untagged: headless Firefox on Linux
+  creates no WebGL context, and the tag adds a test to both desktop smoke
+  projects. A tag on a `testAtBothWidths` test also tags its phone twin.
 - A `@smoke` tag on a `@mobile` test also runs it on `webkit-mobile-smoke`
-  (not on the desktop smoke projects). Tag at most 8 engine-sensitive phone
-  flows. Never tag tests that use real touch input (`.tap()`,
+  (not on the desktop smoke projects). Tag only engine-sensitive phone flows
+  and keep the set small. Never tag tests that use real touch input (`.tap()`,
   `page.touchscreen`, or `swipeHorizontally`, which uses CDP), tests that
   depend on `CloseWatcher` through `sendCloseRequest`, or ARIA snapshot
   tests. Run newly tagged phone tests with `--project=webkit-mobile-smoke

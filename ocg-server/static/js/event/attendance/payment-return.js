@@ -1,5 +1,6 @@
 import { showInfoAlert } from "/static/js/common/alerts.js";
 import { ocgFetch } from "/static/js/common/fetch.js";
+import { syncHtmxHistoryPath } from "/static/js/common/htmx-navigation.js";
 import { getAttendanceChecker, getAttendanceContainer } from "/static/js/event/attendance-dom.js";
 import { showSuccessAlertWithProfileCompletionCta } from "/static/js/event/attendance/feedback.js";
 
@@ -22,16 +23,24 @@ const getPaymentReturnOutcome = () => {
 };
 
 /**
- * Removes the payment outcome query parameter from the current URL.
+ * Removes the payment outcome query parameter from the current URL, keeping
+ * the history entry state. HTMX then saves the page snapshot under the cleaned
+ * URL, which Back restores. Does nothing once the URL has no payment outcome,
+ * as when the user navigated to another page while the return was reconciled.
  * @returns {void}
  */
 const clearPaymentReturnOutcome = () => {
   const nextUrl = new URL(window.location.href);
+  if (!nextUrl.searchParams.has(PAYMENT_RETURN_PARAM)) {
+    return;
+  }
+
   nextUrl.searchParams.delete(PAYMENT_RETURN_PARAM);
   const query = nextUrl.searchParams.toString();
-  const normalizedUrl = `${nextUrl.pathname}${query ? `?${query}` : ""}${nextUrl.hash}`;
+  const path = `${nextUrl.pathname}${query ? `?${query}` : ""}`;
 
-  window.history.replaceState({}, "", normalizedUrl);
+  window.history.replaceState(window.history.state, "", `${path}${nextUrl.hash}`);
+  syncHtmxHistoryPath(path);
 };
 
 /**

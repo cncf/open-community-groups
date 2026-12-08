@@ -1,5 +1,8 @@
 import { VENDOR_BUNDLES } from "/__ocg__/vendor-bundles.js";
 
+/** Session storage key HTMX records the path of the current history entry under. */
+export const HTMX_HISTORY_PATH_STORAGE_KEY = "htmx-current-path-for-history";
+
 /** Wait message of a plain-text rate limit rejection, as the server words it. */
 export const RATE_LIMIT_MESSAGE = "Too many requests from your network. Please wait 2 minutes and try again.";
 

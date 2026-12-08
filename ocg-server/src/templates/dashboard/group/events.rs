@@ -9,10 +9,13 @@ use crate::types::dashboard::group::events::{
     ApprovedSubmissionSummary, CfsSubmissionStatus, EventCohostsEditor, EventsTab, GroupEvents,
 };
 use crate::{
-    templates::{filters, helpers::DATE_FORMAT},
+    templates::{
+        filters,
+        helpers::{DATE_FORMAT, group_page_unavailable_reason},
+    },
     types::{
         community::CommunitySummary,
-        event::{EventCategory, EventFull, EventKindSummary, SessionKindSummary},
+        event::{EventCategory, EventFull, EventKindSummary, EventSummary, SessionKindSummary},
         group::GroupSponsor,
         meetings::MeetingProvider,
         pagination,
@@ -325,6 +328,21 @@ pub(crate) struct ListPage {
     pub upcoming_offset: Option<usize>,
 }
 
+impl ListPage {
+    /// Returns why the event's public page is unavailable, or `None` when the
+    /// page is publicly reachable.
+    pub(crate) fn event_page_unavailable_reason(
+        &self,
+        event: &EventSummary,
+    ) -> Option<&'static str> {
+        event_page_unavailable_reason(
+            self.events.community_active,
+            self.events.group_active,
+            event.published,
+        )
+    }
+}
+
 /// Update event page template.
 #[derive(Debug, Clone, Template)]
 #[template(path = "dashboard/group/events_update.html")]
@@ -342,6 +360,8 @@ pub(crate) struct UpdatePage {
     pub cohosts: EventCohostsEditor,
     /// Communities whose groups can be invited to co-host.
     pub communities: Vec<CommunitySummary>,
+    /// Whether the event's community is active, which its public page requires.
+    pub community_active: bool,
     /// Current authenticated user identifier.
     pub current_user_id: Uuid,
     /// Event details to update.
@@ -405,6 +425,16 @@ impl UpdatePage {
     pub(crate) fn pending_cohosts_count(&self) -> usize {
         self.cohosts.pending_count()
     }
+
+    /// Returns why the event's public page is unavailable, or `None` when the
+    /// page is publicly reachable.
+    pub(crate) fn public_page_unavailable_reason(&self) -> Option<&'static str> {
+        event_page_unavailable_reason(
+            self.community_active,
+            self.event.group.active,
+            self.event.published,
+        )
+    }
 }
 
 // Helpers.
@@ -418,6 +448,19 @@ enum EventTicketingMode {
     Stripe,
     /// Paid tickets cannot be configured.
     Unavailable,
+}
+
+/// Returns why an event's public page is unavailable, or `None` when it is
+/// publicly reachable: the page of its group must be reachable and the event
+/// published, and the group's reasons come first since publishing alone would
+/// not make the page reachable.
+fn event_page_unavailable_reason(
+    community_active: bool,
+    group_active: bool,
+    published: bool,
+) -> Option<&'static str> {
+    group_page_unavailable_reason(community_active, group_active)
+        .or_else(|| (!published).then_some("Event must be published"))
 }
 
 /// Resolves the event editor's paid-ticketing rail. Selection is independent

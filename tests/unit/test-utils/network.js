@@ -72,6 +72,27 @@ export const mockSendBeacon = (returnValue = true) => {
   };
 };
 
+/**
+ * Makes every Web Storage read and write throw, as blocked storage contexts do.
+ * @returns {{restore: () => void}} Restores the original storage methods.
+ */
+export const mockStorageUnavailable = () => {
+  const originalGetItem = Storage.prototype.getItem;
+  const originalSetItem = Storage.prototype.setItem;
+  const unavailable = () => {
+    throw new DOMException("Storage is unavailable", "SecurityError");
+  };
+  Storage.prototype.getItem = unavailable;
+  Storage.prototype.setItem = unavailable;
+
+  return {
+    restore() {
+      Storage.prototype.getItem = originalGetItem;
+      Storage.prototype.setItem = originalSetItem;
+    },
+  };
+};
+
 /** Mocks document.visibilityState with a mutable value for page lifecycle tests. */
 export const mockVisibilityState = (initialValue = "visible") => {
   const originalVisibilityState = Object.getOwnPropertyDescriptor(Document.prototype, "visibilityState");

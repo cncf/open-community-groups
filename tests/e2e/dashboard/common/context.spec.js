@@ -25,7 +25,7 @@ import {
 const DASHBOARD_CONTEXT_REFRESH_MESSAGE = "Your dashboard selection changed, so this page was refreshed.";
 
 test.describe("stale dashboard context guard", () => {
-  test("a group action from a tab rendered for another group reloads without running", async ({
+  test("a group action from a tab rendered for another group reloads without running @smoke", async ({
     organizerGroupPage,
     owned,
   }) => {

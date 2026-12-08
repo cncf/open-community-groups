@@ -1947,7 +1947,9 @@ async fn db_contracts_list_group_events_deserializes() -> Result<()> {
     // Load both dashboard event collections
     let events = db.list_group_events(group_id(), &filters).await?;
 
-    // Check collection totals
+    // Check the group and community states and collection totals
+    assert!(events.community_active);
+    assert!(events.group_active);
     assert_eq!(events.past.total, 1);
     assert_eq!(events.upcoming.total, 4);
 
@@ -2198,9 +2200,10 @@ async fn db_contracts_list_user_groups_deserializes() -> Result<()> {
     // Load the user's organized groups through the Rust contract
     let output = db.list_user_groups(&organizer_id()).await?;
 
-    // Check the community and all seeded groups
+    // Check the community, its state and all seeded groups
     assert_eq!(output.len(), 1);
     assert_eq!(output[0].community.community_id, community_id());
+    assert!(output[0].community_active);
     assert_eq!(output[0].groups.len(), 3);
     assert!(
         output[0]

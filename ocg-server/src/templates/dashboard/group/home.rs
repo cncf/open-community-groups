@@ -18,7 +18,7 @@ use crate::{
             inbox,
         },
         filters,
-        helpers::user_initials,
+        helpers::{group_page_unavailable_reason, user_initials},
     },
     types::{
         community::CommunitySummary, dashboard::group::home::UserGroupsByCommunity,
@@ -76,11 +76,7 @@ impl Page {
 
     /// Returns the selected community and group details.
     fn current_selection_details(&self) -> (&CommunitySummary, &GroupMinimal) {
-        let selected_community = self
-            .groups_by_community
-            .iter()
-            .find(|c| c.community.community_id == self.selected_community_id)
-            .expect("selected community exists");
+        let selected_community = self.selected_community().expect("selected community exists");
         let selected_group = selected_community
             .groups
             .iter()
@@ -90,12 +86,29 @@ impl Page {
         (&selected_community.community, selected_group)
     }
 
-    /// Returns groups for the currently selected community.
-    fn selected_community_groups(&self) -> &[GroupMinimal] {
+    /// Returns whether the selected group's public page is reachable, so the
+    /// menu can link to it. Only called once a group is selected.
+    fn group_public_site_available(&self) -> bool {
+        let (_, selected_group) = self.current_selection_details();
+        group_page_unavailable_reason(self.selected_community_active(), selected_group.active)
+            .is_none()
+    }
+
+    /// Returns the selected community with its groups, when the user can access it.
+    fn selected_community(&self) -> Option<&UserGroupsByCommunity> {
         self.groups_by_community
             .iter()
             .find(|c| c.community.community_id == self.selected_community_id)
-            .map_or(&[], |c| c.groups.as_slice())
+    }
+
+    /// Returns whether the selected community is active, which public pages require.
+    fn selected_community_active(&self) -> bool {
+        self.selected_community().is_some_and(|c| c.community_active)
+    }
+
+    /// Returns groups for the currently selected community.
+    fn selected_community_groups(&self) -> &[GroupMinimal] {
+        self.selected_community().map_or(&[], |c| c.groups.as_slice())
     }
 }
 

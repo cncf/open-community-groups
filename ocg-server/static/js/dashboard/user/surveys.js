@@ -7,6 +7,7 @@ import {
   isElementHidden,
   markDatasetReady,
 } from "/static/js/common/dom.js";
+import { syncHtmxHistoryPath } from "/static/js/common/htmx-navigation.js";
 import { isEscapeEvent } from "/static/js/common/keyboard.js";
 import { toggleModalVisibility, trapModalFocus } from "/static/js/common/modals/modal-lifecycle.js";
 import { collectQuestionAnswers, setQuestionAnswersInputValue } from "/static/js/common/question-answers.js";
@@ -56,7 +57,8 @@ export const initializeUserSurveyModal = (root = document) => {
 
 /**
  * Removes the survey requested by an opening email link from the address bar,
- * so reloading the page does not open the survey again.
+ * so reloading the page does not open the survey again. HTMX then saves the
+ * page snapshot under the cleaned URL, which Back restores.
  * @returns {void}
  */
 const clearRequestedSurvey = () => {
@@ -66,7 +68,9 @@ const clearRequestedSurvey = () => {
   }
 
   url.searchParams.delete(REQUESTED_SURVEY_PARAM);
-  window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  const path = `${url.pathname}${url.search}`;
+  window.history.replaceState(window.history.state, "", `${path}${url.hash}`);
+  syncHtmxHistoryPath(path);
 };
 
 /**

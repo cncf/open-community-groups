@@ -247,7 +247,8 @@ async fn db_contracts_list_community_groups_deserializes() -> Result<()> {
     // Load the groups of the inactive contact community through the Rust contract
     let output = db.list_community_groups(contact_community_id(), &filters).await?;
 
-    // Check active and inactive groups are listed by name
+    // Check the community state and active and inactive groups listed by name
+    assert!(!output.community_active);
     assert_eq!(output.total, 3);
     assert_eq!(output.groups.len(), 3);
     assert!(output.groups[0].active);
