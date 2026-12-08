@@ -7,9 +7,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-08
+
+### Added
+
+- Ticketed and paid events with Stripe Connect, platform fees, automatic refunds
+  on cancellation, invoices and taxes, and external payments support (#405,
+  #591, #603, #633, #642, #643, #644, #645, #673, #698)
+- Event waitlist support with invite offers and remaining capacity display
+  (#389, #564, #699, #706)
+- Invite-only events, attendee invitations, and invitation request reviews (#420,
+  #511, #660, #661, #667)
+- Attendee registration questions and configurable registration date windows
+  (#529, #562)
+- Recurring events creation and management (#418)
+- Event co-hosting and event organizers management (#542, #712, #750)
+- Post-event surveys (#746)
+- Event analytics and page view tracking with UTM parameters (#376, #736, #739)
+- Event reminder notifications and attendee list CSV export (#346, #469, #708)
+- Event preview in group dashboard, test events, Luma event links, and agenda
+  label filters (#495, #496, #505, #729)
+- Experimental Open Badges support (#617)
+- Parent-child group relationships and pretty group slugs (#513, #586)
+- Community regions and categories management (#359)
+- Multiple roles in community and group teams with management restrictions and
+  final-member protection (#357, #367, #481)
+- Community, group, and user audit logs (#398)
+- Group inbox, community contact tab with group filtering, and targeted attendee
+  emails (#566, #716, #726, #752)
+- Ad banners for groups and events (#535, #538, #714) and featured group
+  sponsors (#410)
+- Dark mode support (#770)
+- Password reset and email verification resend flows (#807)
+- User notification preferences (#717)
+- "My events" and groups sections in user dashboard (#371, #618)
+- Image cropping in uploads (#637)
+- Dedicated 404 page (#451) and automatic refresh when a new version is
+  available (#501)
+- Bluesky social links and GitHub profile URL (#345, #494)
+- Zoom host pool for concurrent meetings, automatic meeting ending, join
+  instructions, recording URL overrides, and option to disable recordings (#353,
+  #355, #411, #433, #470)
+- Standalone `ocg-redirector` service with multi-community and legacy fallback
+  support (#377, #378, #408, #434)
+- Prometheus metrics listener, `/livez` liveness endpoint, and background queue
+  health reporting (#822)
+- Opt-in public and per-user rate limiting (#774, #808)
+- Global security headers, build-time script-hash CSP, and fail-closed CSRF
+  protection (#803, #804)
+- Configurable database SSL verification (#628) and SMTP CA trust support
+- Product and operator documentation, including Zoom and payments setup guides
+  (#366, #419, #647, #649, #764)
+- End-to-end Playwright test suite (including boundary tests) and frontend
+  JavaScript unit tests (#397, #404, #641, #686, #835)
+
 ### Changed
 
-- **Breaking (Helm chart `0.2.0`)**:
+- **Breaking (Helm chart `0.8.0`)**:
   - `server.cookie.secure` now defaults to `true` (set `false` only for
     plain-HTTP local/dev deployments).
   - `server.service.type` and `redirector.service.type` now default to
@@ -17,9 +71,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     expose node ports, pin `service.ports[].nodePort`, or use an Ingress
     controller requiring NodePort backends). Supported Service types are now
     validated to `ClusterIP`, `NodePort`, and `LoadBalancer`.
-  - Synced chart `appVersion` to `0.7.0`; set `imageTag` to a post-`v0.7.0`
-    image (or override the server `/livez` probes; `redirector` also requires a
-    post-`v0.7.0` image) when deploying this chart.
+  - Updated chart `appVersion` to `0.8.0` (the default server `/livez` probes
+    and `redirector` image require `v0.8.0` or later).
   - Replaced the Bitnami `postgresql` subchart with a minimal built-in
     PostgreSQL 17 + PostGIS deployment (`docker.io/postgis/postgis:17-3.6`,
     UID/GID `999`) intended only as a quick try/install mechanism (use an
@@ -53,6 +106,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       2. Keep `server` (and `redirector`) scaled down, recreate the empty
          database (or run `pg_restore --clean --create -d postgres`), restore
          the dump, and run `helm upgrade` to reconcile migrations.
+- Hardened Helm chart and container images to run as non-root UID `10001` with
+  read-only root filesystems, probes, PDBs, optional HPA, NetworkPolicies, and
+  Prometheus ServiceMonitor support (#788, #825)
+- Updated `dbmigrator` image to Tern v2 (#691)
+- Hardened authentication, backend, redirector, and database layers (#652, #655,
+  #675, #676, #801, #805, #806, #823)
+- Added database unit-of-work transactions, pool and TCP timeouts, bounded
+  caches, graceful shutdown draining, and bounded restarts for panicked workers
+  (#556, #557, #558, #563, #725, #783, #790, #796, #824)
+- Offloaded image and badge CPU work, added S3 outbound timeouts, and improved
+  email rate limiting, SMTP retries, and Zoom token refresh/retry handling
+  (#480, #532, #553, #590, #792, #794, #795, #797, #798, #819)
+- Replaced Leaflet with MapLibre and OpenFreeMap (#671)
+- Redesigned event check-in and improved dashboards, mobile responsiveness,
+  calendar/map search, attendees/waitlist/requests tables, and sign-in/sign-up
+  flows (#402, #567, #573, #575, #579, #621, #650, #700, #701, #730, #756, #765,
+  #767)
+- Slimmed global head, lazy-loaded group tab modules, minified Tailwind output,
+  and eliminated static asset bloat (#810, #813, #814)
+- Some UI and accessibility improvements (#354, #375, #380, #391, #395, #430,
+  #445, #467, #487, #507, #517, #724, #769)
+- Database query performance improvements and `plpgsql_check` validation (#425,
+  #718, #754, #780, #787)
+- Hardened CI/CD pipelines, added Helm/Dockerfile/oxlint/DB contract checks, and
+  parallelized E2E test runs (#341, #677, #751, #791, #802, #811, #828, #832)
+- Upgraded dependencies and base images (#372, #401, #442, #568, #572, #580,
+  #636, #742, #749, #768)
+
+### Fixed
+
+- Fix XSS in error alerts (#666)
+- Fix transaction leak on cancelled unit of work begin (#782)
+- Fix Stripe Connect no-ops, checkout email, fee refund currency/retry matching,
+  and onboarding checks (#595, #663, #680, #682, #695, #696, #793)
+- Fix SMTP TLS mode selection and notification email rendering across clients
+  (#460, #479)
+- Fix meeting sync state for started events and drop meeting confirmation on
+  event date changes (#489, #722)
+- Fix capacity issue updating events and disable accepting sold-out ticket
+  requests (#531, #704)
+- Handle missing group and event pages with 404s, exclude deleted entities from
+  redirects, and fix event search `date_to` and virtual upcoming events filters
+  (#421, #446, #447, #458)
+- Prevent event data loss on stale deploy and fix stuck deployment refresh
+  overlay and docs reload loop (#520, #665, #713, #732)
+- Fix HTMX history restore DOM readiness guards, 429 history navigation reload,
+  dashboard navigation, and reset page auth actions (#816, #817, #818, #821)
+- Fix image crop output type/size limit, group short description saving, and
+  header logo layout/blink issues (#688, #710, #771, #772)
+- Fix various UI, dashboard, and E2E-exposed issues (#347, #360, #382, #385,
+  #436, #437, #471, #549, #659, #679, #681, #834)
 
 ## [0.7.0] - 2026-02-12
 

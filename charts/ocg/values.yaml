@@ -1,8 +1,7 @@
 # Open Community Groups chart default configuration values
 
 imagePullSecrets: []
-# Defaults to v<appVersion>. The default server /livez probes and redirector image require a
-# post-v0.7.0 image (set imageTag to a newer tag, or override server.deploy.{livenessProbe,startupProbe})
+# Defaults to v<appVersion>. Server /livez probes and the redirector image require v0.8.0 or later
 imageTag: ""
 nameOverride: ""
 pullPolicy: IfNotPresent
@@ -435,8 +434,8 @@ server:
     image:
       # Server image repository (without the tag)
       repository: ocg/server
-    # The /livez probes require a server image that serves /livez (the first release after
-    # v0.7.0). For older images, switch both probes to tcpSocket (setting httpGet to null)
+    # The /livez probes require a server image that serves /livez (v0.8.0 or later).
+    # For older images, switch both probes to tcpSocket (setting httpGet to null)
     livenessProbe:
       httpGet:
         path: /livez
