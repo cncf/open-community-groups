@@ -1,5 +1,5 @@
 # Build server
-FROM rust:1.99.1-alpine3.24 AS builder
+FROM rust:1.100.1-alpine3.24 AS builder
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 ARG OCG_COMMIT_SHA
 ENV OCG_COMMIT_SHA=$OCG_COMMIT_SHA

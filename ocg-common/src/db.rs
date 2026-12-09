@@ -429,7 +429,8 @@ mod tests {
         cfg.dbname = Some("ocg".to_string());
         cfg.options = Some("-c statement_timeout=5000".to_string());
         cfg.keepalives_idle = Some(Duration::from_secs(45));
-        cfg.url = Some("keepalives_interval=7 keepalives_retries=9 tcp_user_timeout=5".to_string());
+        cfg.url =
+            Some("keepalives_interval=7 keepalives_retries=9 tcp_user_timeout=5000".to_string());
 
         let pg_cfg = pg_config_with_defaults(&cfg).expect("connection config should be valid");
 
