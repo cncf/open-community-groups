@@ -170,6 +170,6 @@ const openScopedPublishDialog = async (page, eventId) => {
   await expect(publishButton).toBeEnabled();
   await publishButton.click();
   await expect(page.locator(".swal2-popup")).toContainText(
-    "This event is part of a recurring series. What would you like to publish?",
+    "This event is part of a recurring series and has no tickets configured, so registration will remain closed until you add at least one ticket type. What would you like to publish?",
   );
 };

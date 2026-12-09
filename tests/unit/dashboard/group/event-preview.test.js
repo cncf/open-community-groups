@@ -446,4 +446,19 @@ describe("event preview", () => {
     // Verify shows the test badge in the preview modal.
     modalRoot.querySelector("[data-event-preview-close]").click();
   });
+
+  it("includes has_ticket_types from the ticket types editor in preview context", () => {
+    const pageRoot = mountPreviewPage();
+    const editor = document.createElement("ticket-types-editor");
+    editor.id = "ticket-types-ui";
+    editor.hasConfiguredTicketTypes = () => false;
+    pageRoot.querySelector("#payments-form").append(editor);
+
+    const emptyContext = JSON.parse(buildEventPreviewPayload(pageRoot).get("preview_context"));
+    expect(emptyContext.has_ticket_types).to.equal(false);
+
+    editor.hasConfiguredTicketTypes = () => true;
+    const populatedContext = JSON.parse(buildEventPreviewPayload(pageRoot).get("preview_context"));
+    expect(populatedContext.has_ticket_types).to.equal(true);
+  });
 });

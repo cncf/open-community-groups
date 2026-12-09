@@ -6,13 +6,16 @@
 -- ============================================================================
 
 begin;
-select plan(37);
+select plan(42);
 
 -- ============================================================================
 -- VARIABLES
 -- ============================================================================
 
 \set category1ID '3a3c0000-0000-0000-0000-000000000001'
+\set clearTicketsEventID '3a3c0000-0000-0000-0000-00000000007c'
+\set clearTicketsPriceWindowID '3a3c0000-0000-0000-0000-00000000007e'
+\set clearTicketsTicketTypeID '3a3c0000-0000-0000-0000-00000000007d'
 \set community1ID '3a3c0000-0000-0000-0000-000000000002'
 \set datedDiscountCodeID '3a3c0000-0000-0000-0000-00000000006b'
 \set datedEventID '3a3c0000-0000-0000-0000-00000000006c'
@@ -49,6 +52,9 @@ select plan(37);
 \set eventTicketQueueID '3a3c0000-0000-0000-0000-000000000064'
 \set group1ID '3a3c0000-0000-0000-0000-000000000018'
 \set groupCategoryID '3a3c0000-0000-0000-0000-000000000030'
+\set meetingUpgradeEventID '3a3c0000-0000-0000-0000-00000000007f'
+\set meetingUpgradePriceWindowID '3a3c0000-0000-0000-0000-000000000081'
+\set meetingUpgradeTicketTypeID '3a3c0000-0000-0000-0000-000000000080'
 \set otherDiscountCodeID '3a3c0000-0000-0000-0000-000000000043'
 \set otherEventID '3a3c0000-0000-0000-0000-000000000032'
 \set otherPriceWindowID '3a3c0000-0000-0000-0000-00000000007b'
@@ -142,6 +148,24 @@ select fx_event(:'eventQuestionsHoldID', :'questionsGroupID', :'questionsEventCa
         'required', true
     )),
     'starts_at', '2030-01-01 10:00:00+00'
+));
+
+-- Event seeded for clearing every ticket type
+select fx_event(:'clearTicketsEventID', :'group1ID', :'category1ID', jsonb_build_object(
+    'description', 'Event seeded for clearing every ticket type',
+    'event_kind_id', 'virtual',
+    'name', 'Clear Tickets Event',
+    'timezone', 'UTC'
+));
+
+-- Ticketless virtual event used to verify adding tickets alongside automatic meetings
+select fx_event(:'meetingUpgradeEventID', :'group1ID', :'category1ID', jsonb_build_object(
+    'description', 'Ticketless event upgraded with automatic meeting and first tier',
+    'ends_at', '2030-06-01 12:00:00+00',
+    'event_kind_id', 'virtual',
+    'name', 'Meeting Upgrade Event',
+    'starts_at', '2030-06-01 10:00:00+00',
+    'timezone', 'UTC'
 ));
 
 -- Event used for admission-tier payload validation checks
@@ -400,6 +424,7 @@ insert into event_purchase (
 select fx_event_ticket_type(:'event23TicketTypeID', :'event23ID', jsonb_build_object('seats_total', 1));
 
 -- Free tiers for events whose ticket inventory is not under test
+select fx_event_ticket_type(:'clearTicketsTicketTypeID', :'clearTicketsEventID', jsonb_build_object('seats_total', 10));
 select fx_event_ticket_type(:'event22TicketTypeID', :'event22ID');
 select fx_event_ticket_type(:'event24TicketTypeID', :'event24ID');
 select fx_event_ticket_type(:'eventQuestionsAnsweredTicketTypeID', :'eventQuestionsAnsweredID');
@@ -407,6 +432,7 @@ select fx_event_ticket_type(:'eventQuestionsPublishedTicketTypeID', :'eventQuest
 select fx_event_ticket_type(:'eventQuestionsTicketTypeID', :'eventQuestionsID');
 
 -- Current free prices for the free tiers and the other event's tier
+select fx_event_ticket_price_window(:'clearTicketsPriceWindowID', :'clearTicketsTicketTypeID', jsonb_build_object('amount_minor', 0));
 select fx_event_ticket_price_window(:'event22PriceWindowID', :'event22TicketTypeID', jsonb_build_object('amount_minor', 0));
 select fx_event_ticket_price_window(:'event23PriceWindowID', :'event23TicketTypeID', jsonb_build_object('amount_minor', 0));
 select fx_event_ticket_price_window(:'event24PriceWindowID', :'event24TicketTypeID', jsonb_build_object('amount_minor', 0));
@@ -988,25 +1014,139 @@ select throws_ok(
     'Should reject a shifted dated price window without a validation snapshot'
 );
 
--- Should reject removing every ticket type
+-- Should allow removing every ticket type
+select lives_ok(
+    format(
+        $$select update_event_with_payments(null::uuid, %L::uuid, %L::uuid, %L::jsonb)$$,
+        :'group1ID',
+        :'clearTicketsEventID',
+        jsonb_build_object(
+            'category_id', :'category1ID',
+            'description', 'Event seeded for clearing every ticket type',
+            'kind_id', 'virtual',
+            'name', 'Clear Tickets Event',
+            'ticket_types', '[]'::jsonb,
+            'timezone', 'UTC'
+        )
+    ),
+    'Should allow removing every ticket type'
+);
+
+-- Should clear ticket types and capacity after removing every ticket type
+select is(
+    (
+        select jsonb_build_object(
+            'capacity', e.capacity,
+            'ticket_type_count', (
+                select count(*)
+                from event_ticket_type ett
+                where ett.event_id = e.event_id
+            )
+        )
+        from event e
+        where e.event_id = :'clearTicketsEventID'::uuid
+    ),
+    '{
+        "capacity": null,
+        "ticket_type_count": 0
+    }'::jsonb,
+    'Should clear ticket types and capacity after removing every ticket type'
+);
+
+-- Should reject enabling waitlist when ticket types are cleared
 select throws_ok(
     format(
         $$select update_event_with_payments(null::uuid, %L::uuid, %L::uuid, %L::jsonb)$$,
         :'group1ID',
-        :'event19ID',
+        :'clearTicketsEventID',
+        jsonb_build_object(
+            'capacity', 50,
+            'category_id', :'category1ID',
+            'description', 'Event seeded for clearing every ticket type',
+            'kind_id', 'virtual',
+            'name', 'Clear Tickets Event',
+            'ticket_types', '[]'::jsonb,
+            'timezone', 'UTC',
+            'waitlist_enabled', true
+        )
+    ),
+    'OCG01',
+    'waitlist enabled events must define a capacity',
+    'Should reject enabling waitlist when ticket types are cleared'
+);
+
+-- Should reject enabling automatic meetings when ticket types are cleared
+select throws_ok(
+    format(
+        $$select update_event_with_payments(null::uuid, %L::uuid, %L::uuid, %L::jsonb)$$,
+        :'group1ID',
+        :'meetingUpgradeEventID',
         jsonb_build_object(
             'category_id', :'category1ID',
-            'description', 'Event seeded for ticketing preservation tests',
+            'description', 'Ticketless event upgraded with automatic meeting and first tier',
+            'ends_at', '2030-06-01T12:00:00',
             'kind_id', 'virtual',
-            'name', 'Paid Event Updated',
-            'payment_currency_code', 'null'::jsonb,
-            'ticket_types', 'null'::jsonb,
+            'meeting_provider_id', 'zoom',
+            'meeting_requested', true,
+            'name', 'Meeting Upgrade Event',
+            'starts_at', '2030-06-01T10:00:00',
+            'ticket_types', '[]'::jsonb,
             'timezone', 'UTC'
         )
     ),
     'OCG01',
-    'events require at least one ticket type',
-    'Should reject removing every ticket type'
+    'automatic meetings require event capacity greater than 0',
+    'Should reject enabling automatic meetings when ticket types are cleared'
+);
+
+-- Should allow adding the first ticket type and enabling automatic meetings in one update
+select lives_ok(
+    format(
+        $$select update_event_with_payments(null::uuid, %L::uuid, %L::uuid, %L::jsonb)$$,
+        :'group1ID',
+        :'meetingUpgradeEventID',
+        jsonb_build_object(
+            'category_id', :'category1ID',
+            'description', 'Ticketless event upgraded with automatic meeting and first tier',
+            'ends_at', '2030-06-01T12:00:00',
+            'kind_id', 'virtual',
+            'meeting_provider_id', 'zoom',
+            'meeting_requested', true,
+            'name', 'Meeting Upgrade Event',
+            'starts_at', '2030-06-01T10:00:00',
+            'ticket_types', jsonb_build_array(
+                jsonb_build_object(
+                    'active', true,
+                    'event_ticket_type_id', :'meetingUpgradeTicketTypeID',
+                    'order', 1,
+                    'price_windows', jsonb_build_array(
+                        jsonb_build_object(
+                            'amount_minor', 0,
+                            'event_ticket_price_window_id', :'meetingUpgradePriceWindowID'
+                        )
+                    ),
+                    'seats_total', 40,
+                    'title', 'General'
+                )
+            ),
+            'timezone', 'UTC'
+        )
+    ),
+    'Should allow adding the first ticket type and enabling automatic meetings in one update'
+);
+
+-- Should persist capacity and meeting_requested after upgrading a ticketless event
+select is(
+    (
+        select jsonb_build_object(
+            'capacity', e.capacity,
+            'meeting_requested', e.meeting_requested
+        )
+        from event e
+        where e.event_id = :'meetingUpgradeEventID'::uuid
+    ),
+    '{"capacity": 40, "meeting_requested": true}'::jsonb,
+    'Should persist capacity and meeting_requested after upgrading a ticketless event'
 );
 
 -- Should throw error when a ticket type identifier belongs to another event

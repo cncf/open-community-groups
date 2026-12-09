@@ -35,6 +35,9 @@
     {% if let Some(registration_window_message) = event.registration_window_message() -%}
       Registration: {{ registration_window_message }}
       <br />
+    {% else if !event.has_ticket_types() -%}
+      Registration: Not open yet.
+      <br />
     {% endif -%}
   </p>
 
@@ -46,7 +49,11 @@
     Please find attached an .ics file containing the event details
     <br />
     <br />
-    You can view the event details and register if you're interested.
+    {% if event.has_ticket_types() -%}
+      You can view the event details and register if you're interested.
+    {% else -%}
+      You can view the event details for more information. Registration is not open yet.
+    {% endif -%}
   </p>
 {% endblock content -%}
 

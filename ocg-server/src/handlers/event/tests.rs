@@ -124,6 +124,7 @@ async fn test_availability_success() {
     assert_eq!(payload["attendee_count"], json!(4));
     assert_eq!(payload["capacity"], json!(100));
     assert_eq!(payload["has_sellable_ticket_types"], json!(true));
+    assert_eq!(payload["has_ticket_types"], json!(true));
     assert_eq!(payload["is_live"], json!(true));
     assert_eq!(payload["remaining_capacity"], json!(7));
     let ticket = &payload["ticket_types"][0];

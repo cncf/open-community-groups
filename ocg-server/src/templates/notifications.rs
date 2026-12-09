@@ -908,6 +908,18 @@ pub(crate) struct EventSeriesPublished {
     pub cohost_group_name: Option<String>,
 }
 
+impl EventSeriesPublished {
+    /// Returns whether every event in the series has ticket types configured.
+    pub(crate) fn all_have_ticket_types(&self) -> bool {
+        !self.events.is_empty() && self.events.iter().all(|item| item.event.has_ticket_types())
+    }
+
+    /// Returns whether at least one event in the series has ticket types configured.
+    pub(crate) fn has_any_ticket_types(&self) -> bool {
+        self.events.iter().any(|item| item.event.has_ticket_types())
+    }
+}
+
 impl NotificationTemplate for EventSeriesPublished {
     /// [`NotificationTemplate::subject`].
     fn subject(&self) -> String {

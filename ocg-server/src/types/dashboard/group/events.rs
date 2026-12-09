@@ -569,7 +569,7 @@ impl EventInput {
             &mut payload,
             "ticket_types",
             self.ticket_types_present.is_some(),
-            ticket_types,
+            Some(ticket_types.unwrap_or_default()),
         )?;
 
         // Include organizers only when submitted, so omitted sections never

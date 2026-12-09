@@ -55,15 +55,15 @@ async fn db_contracts_unit_of_work_commit_failure_persists_nothing() -> Result<(
     let uow = contract_unit_of_work().await?;
     let event_id = Uuid::new_v4();
 
-    // Insert an event without the ticket type its deferred constraint requires
+    // Insert an event with a payment currency and no positive ticket pricing so its deferred constraint fails
     uow.execute(
         "
         insert into event (
             capacity, description, ends_at, event_category_id, event_id, event_kind_id,
-            group_id, name, published, slug, starts_at, test_event, timezone
+            group_id, name, payment_currency_code, published, slug, starts_at, test_event, timezone
         ) values (
             10, 'Lifecycle contract event', '2099-09-01 11:00:00+00', $1::uuid, $2::uuid,
-            'virtual', $3::uuid, 'Lifecycle Contract Event', false, $4::text,
+            'virtual', $3::uuid, 'Lifecycle Contract Event', 'USD', false, $4::text,
             '2099-09-01 10:00:00+00', true, 'UTC'
         )
         ",
@@ -85,7 +85,10 @@ async fn db_contracts_unit_of_work_commit_failure_persists_nothing() -> Result<(
         .downcast_ref::<tokio_postgres::Error>()
         .and_then(|err| err.as_db_error())
         .map(DbError::message);
-    assert_eq!(message, Some("events require at least one ticket type"));
+    assert_eq!(
+        message,
+        Some("payment_currency_code requires positive ticket pricing")
+    );
 
     // Check the failed commit persisted nothing
     let event_exists: bool = db

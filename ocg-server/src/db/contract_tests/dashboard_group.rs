@@ -59,7 +59,7 @@ use crate::{
         },
         group::GroupRole,
         images::ThemedImage,
-        payments::{EventPurchaseChargeModel, PaymentProvider},
+        payments::{EventPurchaseChargeModel, EventTicketTypeAvailability, PaymentProvider},
         questionnaire::{QuestionnaireAnswerValue, QuestionnaireQuestionKind},
         utm::GroupUtmSettings,
     },
@@ -95,6 +95,108 @@ async fn db_contracts_accept_event_invitation_request_deserializes() -> Result<(
         allocation.outcome,
         EventAdmissionAllocationOutcome::OfferCreated
     );
+
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires the contract test database"]
+async fn db_contracts_add_and_update_event_without_ticket_types() -> Result<()> {
+    // Setup a unit of work for adding and updating a ticketless event
+    let uow = contract_unit_of_work().await?;
+    let mut event = EventInput {
+        category_id: event_category_id(),
+        description: "Event published before ticket pricing is ready".to_string(),
+        kind_id: "virtual".to_string(),
+        name: "Ticketless Contract Event".to_string(),
+        timezone: "UTC".to_string(),
+
+        ticket_types: None,
+        ticket_types_present: Some(true),
+        ..EventInput::default()
+    };
+
+    // Add the event with an empty ticket list
+    let new_event_id = uow
+        .add_event(
+            organizer_id(),
+            group_id(),
+            &event.to_db_payload()?,
+            &HashMap::new(),
+            None,
+        )
+        .await?;
+
+    // Check full and summary projections report no tickets and null capacity
+    let full = uow.get_event_full(community_id(), group_id(), new_event_id).await?;
+    assert!(!full.has_ticket_types());
+    assert_eq!(full.capacity, None);
+    assert!(full.ticket_types.is_none());
+
+    let summary = uow
+        .find_event_summary_dashboard(community_id(), group_id(), new_event_id)
+        .await?
+        .expect("new ticketless event should have a dashboard summary");
+    assert!(!summary.has_ticket_types());
+    assert_eq!(summary.capacity, None);
+
+    // Add a free ticket type through update_event
+    event.ticket_types = Some(vec![TicketTypeInput {
+        active: true,
+        availability: EventTicketTypeAvailability::Public,
+        order: 1,
+        price_windows: vec![TicketPriceWindowInput {
+            amount_minor: 0,
+            ends_at: None,
+            event_ticket_price_window_id: Some(Uuid::new_v4()),
+            starts_at: None,
+        }],
+        title: "General Admission".to_string(),
+
+        description: None,
+        event_ticket_type_id: Some(Uuid::new_v4()),
+        seats_total: Some(25),
+    }]);
+    uow.update_event(
+        organizer_id(),
+        group_id(),
+        new_event_id,
+        &event.to_db_payload()?,
+        &HashMap::new(),
+        None,
+    )
+    .await?;
+
+    let updated_full = uow.get_event_full(community_id(), group_id(), new_event_id).await?;
+    assert!(updated_full.has_ticket_types());
+    assert_eq!(updated_full.capacity, Some(25));
+
+    // Clear all ticket types back to empty through update_event
+    event.ticket_types = None;
+    uow.update_event(
+        organizer_id(),
+        group_id(),
+        new_event_id,
+        &event.to_db_payload()?,
+        &HashMap::new(),
+        None,
+    )
+    .await?;
+
+    let cleared_full = uow.get_event_full(community_id(), group_id(), new_event_id).await?;
+    assert!(!cleared_full.has_ticket_types());
+    assert_eq!(cleared_full.capacity, None);
+    assert!(cleared_full.ticket_types.is_none());
+
+    let cleared_summary = uow
+        .find_event_summary_dashboard(community_id(), group_id(), new_event_id)
+        .await?
+        .expect("cleared ticketless event should have a dashboard summary");
+    assert!(!cleared_summary.has_ticket_types());
+    assert_eq!(cleared_summary.capacity, None);
+
+    // Roll back the fixture changes
+    Box::new(uow).rollback().await?;
 
     Ok(())
 }

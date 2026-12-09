@@ -5,7 +5,7 @@
 -- ============================================================================
 
 begin;
-select plan(22);
+select plan(27);
 
 -- ============================================================================
 -- VARIABLES
@@ -13,10 +13,13 @@ select plan(22);
 
 \set communityID '3a350000-0000-0000-0000-000000000001'
 \set eventCategoryID '3a350000-0000-0000-0000-000000000002'
+\set eventEmptyAllowedID '3a350000-0000-0000-0000-000000000036'
 \set eventExpiredOffersID '3a350000-0000-0000-0000-000000000022'
+\set eventGenericRequestID '3a350000-0000-0000-0000-000000000038'
 \set eventID '3a350000-0000-0000-0000-000000000003'
 \set eventGuardedID '3a350000-0000-0000-0000-000000000018'
 \set eventLapsedOfferID '3a350000-0000-0000-0000-000000000030'
+\set eventMeetingReplaceID '3a350000-0000-0000-0000-00000000003b'
 \set eventProtectedID '3a350000-0000-0000-0000-000000000004'
 \set eventPurchaseKeptID '3a350000-0000-0000-0000-00000000002c'
 \set eventRequestedID '3a350000-0000-0000-0000-00000000001d'
@@ -26,10 +29,14 @@ select plan(22);
 \set ticketType1ID '3a350000-0000-0000-0000-000000000007'
 \set ticketType2ID '3a350000-0000-0000-0000-000000000008'
 \set ticketType3ID '3a350000-0000-0000-0000-000000000009'
+\set ticketTypeEmptyAllowedID '3a350000-0000-0000-0000-000000000037'
 \set ticketTypeExpiredOffersID '3a350000-0000-0000-0000-000000000023'
+\set ticketTypeGenericRequestID '3a350000-0000-0000-0000-000000000039'
 \set ticketTypeGuardedID '3a350000-0000-0000-0000-000000000019'
 \set ticketTypeGuardedRetainedID '3a350000-0000-0000-0000-000000000028'
 \set ticketTypeLapsedOfferID '3a350000-0000-0000-0000-000000000031'
+\set ticketTypeMeetingNewID '3a350000-0000-0000-0000-00000000003d'
+\set ticketTypeMeetingOldID '3a350000-0000-0000-0000-00000000003c'
 \set ticketTypeProtectedID '3a350000-0000-0000-0000-000000000010'
 \set ticketTypeProtectedRetainedID '3a350000-0000-0000-0000-000000000029'
 \set ticketTypePurchaseKeptID '3a350000-0000-0000-0000-00000000002d'
@@ -48,6 +55,7 @@ select plan(22);
 \set userCompletedID '3a350000-0000-0000-0000-000000000011'
 \set userExpiredCheckoutID '3a350000-0000-0000-0000-000000000026'
 \set userExpiredPendingID '3a350000-0000-0000-0000-000000000027'
+\set userGenericRequestID '3a350000-0000-0000-0000-00000000003a'
 \set userLapsedOfferID '3a350000-0000-0000-0000-000000000033'
 \set userLapsedPurchase1ID '3a350000-0000-0000-0000-000000000034'
 \set userLapsedPurchase2ID '3a350000-0000-0000-0000-000000000035'
@@ -57,6 +65,7 @@ select plan(22);
 \set window1CurrentID '3a350000-0000-0000-0000-000000000014'
 \set window1OldID '3a350000-0000-0000-0000-000000000015'
 \set window3ID '3a350000-0000-0000-0000-000000000016'
+\set windowMeetingNewID '3a350000-0000-0000-0000-00000000003e'
 \set windowProtectedID '3a350000-0000-0000-0000-000000000017'
 
 -- ============================================================================
@@ -75,6 +84,7 @@ select fx_user(:'userQueueGuardedID');
 select fx_user(:'userRequestGuardedID');
 select fx_user(:'userExpiredCheckoutID');
 select fx_user(:'userExpiredPendingID');
+select fx_user(:'userGenericRequestID');
 select fx_user(:'userPurchaseKeptID');
 select fx_user(:'userLapsedOfferID');
 select fx_user(:'userLapsedPurchase1ID');
@@ -96,6 +106,25 @@ select fx_event(:'eventLapsedOfferID', :'groupID', :'eventCategoryID', jsonb_bui
 
 -- Approval event used for pending ticket request guards
 select fx_event(:'eventRequestedID', :'groupID', :'eventCategoryID', jsonb_build_object(
+    'attendee_approval_required', true,
+    'event_kind_id', 'virtual'
+));
+
+-- Event whose unreferenced ticket type can be pruned down to zero
+select fx_event(:'eventEmptyAllowedID', :'groupID', :'eventCategoryID', jsonb_build_object('event_kind_id', 'virtual'));
+
+-- Virtual event with automatic meeting whose sole ticket type is replaced in one sync
+select fx_event(:'eventMeetingReplaceID', :'groupID', :'eventCategoryID', jsonb_build_object(
+    'capacity', 15,
+    'ends_at', '2030-07-01 12:00:00+00',
+    'event_kind_id', 'virtual',
+    'meeting_provider_id', 'zoom',
+    'meeting_requested', true,
+    'starts_at', '2030-07-01 10:00:00+00'
+));
+
+-- Approval event with a pending generic invitation request
+select fx_event(:'eventGenericRequestID', :'groupID', :'eventCategoryID', jsonb_build_object(
     'attendee_approval_required', true,
     'event_kind_id', 'virtual'
 ));
@@ -173,6 +202,24 @@ select fx_event_ticket_type(:'ticketType3ID', :'eventID', jsonb_build_object(
     'order', 3,
     'seats_total', 8,
     'title', 'Workshop pass'
+));
+
+-- Unreferenced ticket type pruned down to zero
+select fx_event_ticket_type(:'ticketTypeEmptyAllowedID', :'eventEmptyAllowedID', jsonb_build_object(
+    'seats_total', 5,
+    'title', 'Disposable pass'
+));
+
+-- Sole ticket type replaced on an event with an automatic meeting
+select fx_event_ticket_type(:'ticketTypeMeetingOldID', :'eventMeetingReplaceID', jsonb_build_object(
+    'seats_total', 15,
+    'title', 'Original pass'
+));
+
+-- Ticket type on event with a pending generic invitation request
+select fx_event_ticket_type(:'ticketTypeGenericRequestID', :'eventGenericRequestID', jsonb_build_object(
+    'seats_total', 5,
+    'title', 'Generic request pass'
 ));
 
 -- Event ticket price windows
@@ -273,6 +320,10 @@ insert into event_invitation_request (
     'pending',
     :'userRequestGuardedID'
 );
+
+-- Pending generic invitation request without an assigned ticket type
+insert into event_invitation_request (event_id, user_id)
+values (:'eventGenericRequestID', :'userGenericRequestID');
 
 -- Purchases allocating protected ticket inventory
 insert into event_purchase (
@@ -731,6 +782,58 @@ select throws_ok(
     'OCG01',
     'ticket types with queued or pending requests must remain active and public',
     'Should reject hiding a tier with a pending request'
+);
+
+-- Should allow pruning every unreferenced ticket type
+select lives_ok(
+    format(
+        $$select sync_event_ticket_types('%s'::uuid, '[]'::jsonb)$$,
+        :'eventEmptyAllowedID'
+    ),
+    'Should allow pruning every unreferenced ticket type'
+);
+
+-- Should remove all ticket types after pruning to an empty list
+select is(
+    (
+        select count(*)
+        from event_ticket_type
+        where event_id = :'eventEmptyAllowedID'::uuid
+    ),
+    0::bigint,
+    'Should remove all ticket types after pruning to an empty list'
+);
+
+-- Should reject pruning every ticket type while a pending generic invitation request exists
+select throws_ok(
+    format(
+        $$select sync_event_ticket_types('%s'::uuid, '[]'::jsonb)$$,
+        :'eventGenericRequestID'
+    ),
+    'OCG01',
+    'events with pending invitation requests must keep at least one ticket type',
+    'Should reject pruning every ticket type while a pending generic invitation request exists'
+);
+
+-- Should replace the sole ticket type on an automatic-meeting event without clearing capacity
+select lives_ok(
+    format(
+        $$select sync_event_ticket_types(
+            '%s'::uuid,
+            '[{"active": true, "availability": "public", "event_ticket_type_id": "%s", "order": 1, "price_windows": [{"amount_minor": 0, "event_ticket_price_window_id": "%s"}], "seats_total": 30, "title": "Replacement pass"}]'::jsonb
+        )$$,
+        :'eventMeetingReplaceID',
+        :'ticketTypeMeetingNewID',
+        :'windowMeetingNewID'
+    ),
+    'Should replace the sole ticket type on an automatic-meeting event without clearing capacity'
+);
+
+-- Should update capacity to the replacement tier seats
+select is(
+    (select capacity from event where event_id = :'eventMeetingReplaceID'::uuid),
+    30,
+    'Should update capacity to the replacement tier seats'
 );
 
 -- ============================================================================

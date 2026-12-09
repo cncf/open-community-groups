@@ -71,7 +71,7 @@ export const cleanupEventsByIds = (eventIds) => {
       where event_ticket_type_id in (
         select event_ticket_type_id from event_ticket_type where event_id = any(v_event_ids)
       );
-      delete from event_ticket_type where event_id = any(v_event_ids);
+      -- Delete events directly so event_ticket_type cascades without firing capacity sync against event_meeting_capacity_required_chk.
       delete from event where event_id = any(v_event_ids);
       delete from event_series where event_series_id = any(v_event_series_ids);
     end $$;
@@ -215,7 +215,7 @@ export const insertOwnedEvent = ({
   const ticketTypeIds = Object.fromEntries(ownedTiers.map((tier) => [tier.key, tier.ticketTypeId]));
 
   if (ownedTiers.length === 0) {
-    throw new Error("insertOwnedEvent: events require at least one ticket tier");
+    throw new Error("insertOwnedEvent: requires at least one tier to seed ticket rows");
   }
   if (Object.keys(ticketTypeIds).length !== ownedTiers.length) {
     throw new Error("insertOwnedEvent: tier keys must be unique");

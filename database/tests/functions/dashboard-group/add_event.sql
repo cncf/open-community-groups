@@ -5,7 +5,7 @@
 -- ============================================================================
 
 begin;
-select plan(43);
+select plan(44);
 
 -- ============================================================================
 -- VARIABLES
@@ -211,12 +211,12 @@ select ok(
         "attendee_count": 0,
         "canceled": false,
         "category_name": "Conference",
-        "capacity": 500,
         "description": "Learn the basics of Kubernetes deployment and management",
         "event_reminder_enabled": true,
         "has_registration_questions": false,
         "has_related_events": false,
         "has_ticket_purchases": false,
+        "has_ticket_types": false,
         "hosts": [],
         "speakers": [],
         "kind": "in-person",
@@ -224,7 +224,6 @@ select ok(
         "logo_url": "https://example.com/logo.png",
         "name": "Kubernetes Fundamentals Workshop",
         "published": false,
-        "remaining_capacity": 500,
         "seller_display_name": "Add Event Fiscal Sponsor",
         "sponsors": [],
         "sessions": {},
@@ -244,31 +243,25 @@ select ok(
     'Should create event with minimal required fields and return expected structure'
 );
 
--- Should create the default General Admission ticket type
+-- Should leave new events without ticket types or capacity by default
 select is(
     (
         select jsonb_build_object(
-            'active', ett.active,
-            'amount_minor', etpw.amount_minor,
-            'availability', ett.availability,
-            'order', ett."order",
-            'seats_total', ett.seats_total,
-            'title', ett.title
+            'capacity', e.capacity,
+            'ticket_type_count', (
+                select count(*)
+                from event_ticket_type ett
+                where ett.event_id = e.event_id
+            )
         )
         from event e
-        join event_ticket_type ett using (event_id)
-        join event_ticket_price_window etpw using (event_ticket_type_id)
-        where e.name = 'Kubernetes Fundamentals Workshop'
+        where e.event_id = :'minimalEventID'::uuid
     ),
     '{
-        "active": true,
-        "amount_minor": 0,
-        "availability": "public",
-        "order": 1,
-        "seats_total": 500,
-        "title": "General Admission"
+        "capacity": null,
+        "ticket_type_count": 0
     }'::jsonb,
-    'Should create the default General Admission ticket type'
+    'Should leave new events without ticket types or capacity by default'
 );
 
 -- Should create the expected audit row
@@ -529,14 +522,13 @@ select ok(
         "banner_dark_url": "https://example.com/banner-dark.jpg",
         "banner_mobile_dark_url": "https://example.com/banner-mobile-dark.jpg",
         "banner_url": "https://example.com/banner.jpg",
-        "capacity": 500,
-        "remaining_capacity": 500,
         "seller_display_name": "Add Event Fiscal Sponsor",
         "description_short": "Short description",
         "event_reminder_enabled": true,
         "has_registration_questions": false,
         "has_related_events": false,
         "has_ticket_purchases": false,
+        "has_ticket_types": false,
         "starts_at": 1893520800,
         "ends_at": 1893528000,
         "custom_logo_dark_url": "https://example.com/logo-dark.png",
@@ -823,12 +815,26 @@ with request_event as (
                 "timezone": "UTC",
                 "category_id": "%s",
                 "kind_id": "virtual",
-                "capacity": 100,
                 "starts_at": "2030-03-01T10:00:00",
                 "ends_at": "2030-03-01T11:30:00",
                 "meeting_hosts": ["event-alt-host@example.com"],
                 "meeting_provider_id": "zoom",
                 "meeting_requested": true,
+                "ticket_types": [
+                    {
+                        "active": true,
+                        "event_ticket_type_id": "3a020000-0000-0000-0000-000000000707",
+                        "order": 1,
+                        "price_windows": [
+                            {
+                                "amount_minor": 0,
+                                "event_ticket_price_window_id": "3a020000-0000-0000-0000-000000000708"
+                            }
+                        ],
+                        "seats_total": 100,
+                        "title": "General"
+                    }
+                ],
                 "sessions": [
                     {
                         "name": "Requested Session",
@@ -900,13 +906,27 @@ select add_event(
             "timezone": "UTC",
             "category_id": "%s",
             "kind_id": "virtual",
-            "capacity": 100,
             "starts_at": "2030-03-02T10:00:00",
             "ends_at": "2030-03-02T11:30:00",
             "meeting_provider_id": "zoom",
             "meeting_recording_published": false,
             "meeting_recording_requested": false,
-            "meeting_requested": true
+            "meeting_requested": true,
+            "ticket_types": [
+                {
+                    "active": true,
+                    "event_ticket_type_id": "3a020000-0000-0000-0000-000000000709",
+                    "order": 1,
+                    "price_windows": [
+                        {
+                            "amount_minor": 0,
+                            "event_ticket_price_window_id": "3a020000-0000-0000-0000-00000000070a"
+                        }
+                    ],
+                    "seats_total": 100,
+                    "title": "General"
+                }
+            ]
         }',
         :'eventCategoryID'
     )::jsonb
@@ -954,7 +974,7 @@ select is(
     'Should persist registration window dates when creating an event'
 );
 
--- Should reject the default tier above max participants
+-- Should reject automatic meetings when no ticket types are configured
 select throws_ok(
     format(
         $$select add_event(null::uuid, %L::uuid, %L::jsonb, %L::jsonb)$$,
@@ -973,8 +993,28 @@ select throws_ok(
         '{"zoom": {"max_duration_minutes": 720, "max_participants": 100, "min_duration_minutes": 5}}'
     ),
     'OCG01',
-    'event capacity (500) exceeds maximum participants allowed (100)',
-    'Should reject the default tier above max participants'
+    'automatic meetings require event capacity greater than 0',
+    'Should reject automatic meetings when no ticket types are configured'
+);
+
+-- Should reject enabling waitlist when no ticket types are configured
+select throws_ok(
+    format(
+        $$select add_event(null::uuid, %L::uuid, %L::jsonb)$$,
+        :'groupID',
+        jsonb_build_object(
+            'capacity', 50,
+            'category_id', :'eventCategoryID',
+            'description', 'Test',
+            'kind_id', 'virtual',
+            'name', 'Waitlist Without Tickets Event',
+            'timezone', 'UTC',
+            'waitlist_enabled', true
+        )
+    ),
+    'OCG01',
+    'waitlist enabled events must define a capacity',
+    'Should reject enabling waitlist when no ticket types are configured'
 );
 
 -- Should reject ticket-derived capacity above the meeting provider limit
@@ -1035,6 +1075,21 @@ select throws_ok(
             'meeting_requested', true,
             'name', 'Long Meeting Event',
             'starts_at', '2030-03-01T10:00:00',
+            'ticket_types', jsonb_build_array(
+                jsonb_build_object(
+                    'active', true,
+                    'event_ticket_type_id', '3a020000-0000-0000-0000-00000000070b',
+                    'order', 1,
+                    'price_windows', jsonb_build_array(
+                        jsonb_build_object(
+                            'amount_minor', 0,
+                            'event_ticket_price_window_id', '3a020000-0000-0000-0000-00000000070c'
+                        )
+                    ),
+                    'seats_total', 100,
+                    'title', 'General'
+                )
+            ),
             'timezone', 'UTC'
         ),
         '{"zoom": {"max_duration_minutes": 720, "max_participants": 500, "min_duration_minutes": 5}}'

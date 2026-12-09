@@ -39,6 +39,16 @@
 {% endmacro label_chip -%}
 {# End label chip -#}
 
+{# No tickets badge -#}
+{# Used by upcoming event listings when no ticket types are configured yet. -#}
+{% macro no_tickets_badge(extra_styles = None) -%}
+  {% let extra_styles_ = extra_styles.unwrap_or("") -%}
+
+  <span class="custom-badge badge-warning {{ extra_styles_ }}"
+        title="No tickets configured. Registration will remain closed until you add at least one ticket type.">No tickets</span>
+{% endmacro no_tickets_badge -%}
+{# End no tickets badge -#}
+
 {# Payment status badge -#}
 {# Used by purchase, enrollment, and refund states. -#}
 {% macro payment_status_badge(label, tone, extra_styles = None) -%}

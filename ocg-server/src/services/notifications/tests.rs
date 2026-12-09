@@ -1033,6 +1033,70 @@ fn test_delivery_worker_prepare_content_event_published() {
     assert!(body.contains("You received this email notification because you're a member of"));
     assert!(body.contains("Notification Group"));
     assert!(body.contains("Test Community community"));
+    assert!(body.contains("register if you're interested"));
+    assert!(!body.contains("Registration is not open yet."));
+}
+
+#[test]
+fn test_delivery_worker_prepare_content_event_published_without_ticket_types() {
+    // Setup a ticketless published event inside an open registration window
+    let mut template_data = sample_event_reminder_template_data();
+    template_data["event"]["has_ticket_types"] = json!(false);
+    template_data["event"]["registration_starts_at"] = json!(946_684_800);
+    template_data["event"]["registration_ends_at"] = json!(4_070_908_800i64);
+
+    // Prepare content
+    let (subject, body) = render(NotificationKind::EventPublished, template_data);
+
+    // Check open-window copy is suppressed and closed-registration copy renders
+    assert_eq!(subject, "[Notification Group] New event published");
+    assert!(body.contains("Registration: Not open yet."));
+    assert!(body.contains("Registration is not open yet."));
+    assert!(!body.contains("Registration is open until"));
+    assert!(!body.contains("register if you're interested"));
+}
+
+#[test]
+fn test_delivery_worker_prepare_content_event_series_published_ticketing_states() {
+    let ticketed_event = sample_event_reminder_template_data()["event"].clone();
+    let mut ticketless_event = ticketed_event.clone();
+    ticketless_event["has_ticket_types"] = json!(false);
+    let theme = sample_event_reminder_template_data()["theme"].clone();
+
+    // Series with no ticketed events
+    let (_, none_body) = render(
+        NotificationKind::EventSeriesPublished,
+        json!({
+            "community_display_name": "Test Community",
+            "event_count": 1,
+            "events": [{ "event": ticketless_event, "link": "https://example.test/e1" }],
+            "group_name": "Notification Group",
+            "theme": theme,
+        }),
+    );
+    assert!(none_body.contains("Registration: Not open yet."));
+    assert!(none_body.contains(
+        "You can open any event above to view the event details. Registration is not open yet."
+    ));
+    assert!(!none_body.contains("register if you're interested"));
+
+    // Mixed series with one ticketed and one ticketless event
+    let (_, mixed_body) = render(
+        NotificationKind::EventSeriesPublished,
+        json!({
+            "community_display_name": "Test Community",
+            "event_count": 2,
+            "events": [
+                { "event": ticketed_event, "link": "https://example.test/e1" },
+                { "event": ticketless_event, "link": "https://example.test/e2" }
+            ],
+            "group_name": "Notification Group",
+            "theme": theme,
+        }),
+    );
+    assert!(mixed_body.contains("Registration: Not open yet."));
+    assert!(mixed_body.contains("register where registration is open."));
+    assert!(!mixed_body.contains("register if you're interested"));
 }
 
 #[test]

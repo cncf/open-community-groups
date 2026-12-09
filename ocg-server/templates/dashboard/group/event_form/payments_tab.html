@@ -290,6 +290,7 @@
         <div class="text-xl lg:text-2xl font-medium text-stone-900">Ticket Types</div>
         <p class="mt-1 text-sm/6 text-stone-500">
           Use one ticket type per tier and add price windows for scheduled pricing.
+          Leave this empty to keep registration closed until tickets are ready.
           Paid ticket prices require an in-person or hybrid event with a venue name,
           address, city, postal code, and country.
           {% if form.ticketing_free_only() -%}
@@ -320,7 +321,7 @@
           {% if let Some(event) = form.existing_event -%}
             <ticket-types-editor id="ticket-types-ui" class="mt-5 block space-y-4" data-disabled="{{ form.ticketing_read_only() }}" {% if form.ticketing_free_only() %}free-only{% endif %} ticket-types="{% if let Some(ticket_types) = &event.ticket_types -%}{{ ticket_types|json }}{%- else -%}[]{%- endif -%}"></ticket-types-editor>
           {% else -%}
-            <ticket-types-editor id="ticket-types-ui" class="mt-5 block space-y-4" data-disabled="false" {% if form.ticketing_free_only() %}free-only{% endif %} ticket-types='[{"active":true,"availability":"public","order":1,"price_windows":[{"amount_minor":0}],"seats_total":500,"title":"General Admission"}]'></ticket-types-editor>
+            <ticket-types-editor id="ticket-types-ui" class="mt-5 block space-y-4" data-disabled="false" {% if form.ticketing_free_only() %}free-only{% endif %} ticket-types="[]"></ticket-types-editor>
           {% endif -%}
           {# djlint:on #}
         </div>

@@ -33,6 +33,15 @@ begin
         raise exception 'event registration is not open' using errcode = 'OCG01';
     end if;
 
+    -- Require at least one configured ticket type for self-service enrollment
+    if not exists (
+        select 1
+        from event_ticket_type ett
+        where ett.event_id = p_event_id
+    ) then
+        raise exception 'event registration is not open' using errcode = 'OCG01';
+    end if;
+
     -- Reject attendees that are already enrolled
     if exists (
         select 1

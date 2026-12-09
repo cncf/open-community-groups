@@ -55,12 +55,21 @@
       {% if let Some(registration_window_message) = item.event.registration_window_message() -%}
         Registration: {{ registration_window_message }}
         <br />
+      {% else if !item.event.has_ticket_types() -%}
+        Registration: Not open yet.
+        <br />
       {% endif -%}
     </p>
   {% endfor -%}
 
   <p class="default mt-30 mb-15">
-    You can open any event above to view details and register if you're interested.
+    {% if self.all_have_ticket_types() -%}
+      You can open any event above to view details and register if you're interested.
+    {% else if self.has_any_ticket_types() -%}
+      You can open any event above to view details and register where registration is open.
+    {% else -%}
+      You can open any event above to view the event details. Registration is not open yet.
+    {% endif -%}
   </p>
 {% endblock content -%}
 

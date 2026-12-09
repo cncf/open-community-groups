@@ -40,7 +40,7 @@ describe("event page validation", () => {
     expect(sections).to.include("sessions");
     expect(swal.calls).to.have.length(1);
     expect(swal.calls[0].text).to.include(
-      "Event capacity (150) exceeds the configured meeting participant limit (100)",
+      "Total ticket seats (150) exceed the configured meeting participant limit (100)",
     );
   });
 

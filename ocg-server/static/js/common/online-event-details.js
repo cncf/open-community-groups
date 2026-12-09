@@ -695,16 +695,12 @@ export class OnlineEventDetails extends LitWrapper {
     if (!this.meetingInSync) {
       const capacityValue = this._getCapacityValue();
       if (!Number.isFinite(capacityValue) || capacityValue <= 0) {
-        reasons.push(
-          this._isSession() ? "Set event capacity." : "Add seats to at least one ticket type in Tickets.",
-        );
+        reasons.push("Add seats to at least one ticket type in Tickets.");
       } else {
         const capacityLimit = this._getCapacityLimit();
         if (Number.isFinite(capacityLimit) && capacityValue > capacityLimit) {
           reasons.push(
-            this._isSession()
-              ? `Capacity exceeds meeting limit (${capacityLimit}).`
-              : `Total ticket seats (${capacityValue}) exceed the meeting limit (${capacityLimit}). Reduce ticket seats in Tickets.`,
+            `Total ticket seats (${capacityValue}) exceed the meeting limit (${capacityLimit}). Reduce ticket seats in Tickets.`,
           );
         }
       }
@@ -733,7 +729,7 @@ export class OnlineEventDetails extends LitWrapper {
       endsAtValue: this.endsAt,
       capacityValue: this._getCapacityValue(),
       capacityLimit: this._getCapacityLimit(),
-      capacityFromTicketTypes: !this._isSession(),
+      capacityFromTicketTypes: true,
       showError: showErrorAlert,
       displaySection,
       startsAtInput,

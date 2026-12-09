@@ -46,6 +46,24 @@
 {% endmacro loading_placeholder -%}
 {# End event form lazy tab loading placeholder -#}
 
+{# Event form no tickets warning -#}
+{# Used by event add and update pages when no ticket types are configured. -#}
+{% macro no_tickets_warning(message, hidden = false, show_action = true) -%}
+  <div data-no-tickets-warning
+       role="note"
+       class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm/6 text-amber-900
+              {% if hidden %}hidden{% endif %}">
+    <p class="min-w-0 flex-1 break-words">{{ message }}</p>
+    {% if show_action -%}
+      <button type="button"
+              data-section-jump="payments"
+              data-section-jump-focus="#add-ticket-type-button"
+              class="btn-primary-outline btn-mini h-7! shrink-0 whitespace-nowrap">Set up tickets</button>
+    {% endif -%}
+  </div>
+{% endmacro no_tickets_warning -%}
+{# End event form no tickets warning -#}
+
 {# Event form pending changes alert -#}
 {# Used by event add and update pages; the caller body renders the save button. -#}
 {% macro pending_changes_alert(message) -%}

@@ -95,6 +95,9 @@ pub struct EventSummary {
     /// Whether this event has active related events in the same series.
     #[serde(default)]
     pub has_related_events: bool,
+    /// Whether this event has at least one configured ticket type.
+    #[serde(default = "default_has_ticket_types")]
+    pub has_ticket_types: bool,
     /// Type of event (in-person or virtual).
     pub kind: EventKind,
     /// URL to the event or group's logo image.
@@ -240,6 +243,15 @@ impl EventSummary {
         self.starts_at.is_some_and(|starts_at| starts_at <= Utc::now())
     }
 
+    /// Returns true when the event has at least one configured ticket type.
+    pub fn has_ticket_types(&self) -> bool {
+        self.has_ticket_types
+            || self
+                .ticket_types
+                .as_deref()
+                .is_some_and(|ticket_types| !ticket_types.is_empty())
+    }
+
     /// Returns true when the given group is credited as a co-host of the event.
     pub fn is_cohosted_by(&self, group_id: Uuid) -> bool {
         self.cohosts.iter().any(|cohost| cohost.group_id == group_id)
@@ -295,7 +307,13 @@ impl EventSummary {
     }
 
     /// Returns user-facing registration window copy.
+    ///
+    /// Suppresses open-window copy when no ticket types exist so visitors are not
+    /// told registration is open while ticketing is still unconfigured.
     pub fn registration_window_message(&self) -> Option<String> {
+        if !self.has_ticket_types() && self.registration_window_is_open() {
+            return None;
+        }
         registration_window_message(
             self.registration_starts_at,
             self.registration_ends_at,
@@ -366,6 +384,9 @@ pub struct EventFull {
     pub has_related_events: bool,
     /// Whether any ticket purchases already exist for this event.
     pub has_ticket_purchases: bool,
+    /// Whether this event has at least one configured ticket type.
+    #[serde(default = "default_has_ticket_types")]
+    pub has_ticket_types: bool,
     /// Event hosts.
     pub hosts: Vec<User>,
     /// Type of event (in-person, online, hybrid).
@@ -702,6 +723,15 @@ impl EventFull {
         self.starts_at.is_some_and(|starts_at| starts_at <= now)
     }
 
+    /// Returns true when the event has at least one configured ticket type.
+    pub fn has_ticket_types(&self) -> bool {
+        self.has_ticket_types
+            || self
+                .ticket_types
+                .as_deref()
+                .is_some_and(|ticket_types| !ticket_types.is_empty())
+    }
+
     /// Returns true when the event page has at least one public ticket type.
     pub fn has_visible_ticket_types(&self) -> bool {
         !self.visible_ticket_types().is_empty()
@@ -763,7 +793,13 @@ impl EventFull {
     }
 
     /// Returns user-facing registration window copy.
+    ///
+    /// Suppresses open-window copy when no ticket types exist so visitors are not
+    /// told registration is open while ticketing is still unconfigured.
     pub fn registration_window_message(&self) -> Option<String> {
+        if !self.has_ticket_types() && self.registration_window_is_open() {
+            return None;
+        }
         registration_window_message(
             self.registration_starts_at,
             self.registration_ends_at,
@@ -869,6 +905,7 @@ impl From<&EventFull> for EventSummary {
             has_registration_questions: event.has_registration_questions
                 || !event.registration_questions.is_empty(),
             has_related_events: event.has_related_events,
+            has_ticket_types: event.has_ticket_types(),
             kind: event.kind.clone(),
             logo_url: event.logo_url.clone(),
             name: event.name.clone(),
@@ -1380,6 +1417,13 @@ pub(crate) fn cohost_names(cohosts: &[EventCohostGroup]) -> String {
         .map(|cohost| cohost.name.as_str())
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// Default value for `EventSummary::has_ticket_types` and
+/// `EventFull::has_ticket_types` when deserializing older payloads that predate
+/// ticketless events.
+fn default_has_ticket_types() -> bool {
+    true
 }
 
 /// Returns a local datetime label for registration window copy.

@@ -16,6 +16,8 @@ import {
   GET_TICKET_LABEL,
   JOIN_WAITLIST_LABEL,
   LEAVE_WAITLIST_LABEL,
+  REGISTRATION_NOT_OPEN_LABEL,
+  REGISTRATION_NOT_OPEN_TITLE,
   REQUEST_INVITATION_LABEL,
   REQUEST_PENDING_LABEL,
   REQUEST_TICKET_LABEL,
@@ -556,6 +558,24 @@ const getAttendState = (meta) => {
       icon: meta.attendeeApprovalRequired ? REQUEST_INVITATION_ICON : ATTEND_EVENT_ICON,
       label: getDefaultAttendLabel(meta),
     });
+  }
+
+  if (!meta.hasTicketTypes) {
+    if (meta.isPastEvent) {
+      return withEventActionState(meta, {
+        icon: "icon-ticket",
+        label: getDefaultAttendLabel(meta),
+      });
+    }
+
+    return {
+      disabled: true,
+      icon: "icon-ticket",
+      label: REGISTRATION_NOT_OPEN_LABEL,
+      title: !meta.registrationWindowOpen
+        ? meta.registrationWindowUnavailableTitle
+        : REGISTRATION_NOT_OPEN_TITLE,
+    };
   }
 
   if (!meta.registrationWindowOpen) {

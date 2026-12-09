@@ -561,11 +561,25 @@ select throws_ok(
                     "timezone": "UTC",
                     "category_id": "%s",
                     "kind_id": "virtual",
-                    "capacity": 50,
                     "meeting_provider_id": "zoom",
                     "meeting_requested": true,
                     "starts_at": "2030-10-05T09:00:00",
-                    "ends_at": "2030-10-05T22:00:00"
+                    "ends_at": "2030-10-05T22:00:00",
+                    "ticket_types": [
+                        {
+                            "active": true,
+                            "event_ticket_type_id": "3a030000-0000-0000-0000-00000000000a",
+                            "order": 1,
+                            "price_windows": [
+                                {
+                                    "amount_minor": 0,
+                                    "event_ticket_price_window_id": "3a030000-0000-0000-0000-00000000000b"
+                                }
+                            ],
+                            "seats_total": 50,
+                            "title": "General"
+                        }
+                    ]
                 },
                 {
                     "name": "Long Meeting Study Group",
@@ -573,11 +587,25 @@ select throws_ok(
                     "timezone": "UTC",
                     "category_id": "%s",
                     "kind_id": "virtual",
-                    "capacity": 50,
                     "meeting_provider_id": "zoom",
                     "meeting_requested": true,
                     "starts_at": "2030-10-12T09:00:00",
-                    "ends_at": "2030-10-12T22:00:00"
+                    "ends_at": "2030-10-12T22:00:00",
+                    "ticket_types": [
+                        {
+                            "active": true,
+                            "event_ticket_type_id": "3a030000-0000-0000-0000-00000000000c",
+                            "order": 1,
+                            "price_windows": [
+                                {
+                                    "amount_minor": 0,
+                                    "event_ticket_price_window_id": "3a030000-0000-0000-0000-00000000000d"
+                                }
+                            ],
+                            "seats_total": 50,
+                            "title": "General"
+                        }
+                    ]
                 }
             ]'::jsonb,
             '{"additional_occurrences": 1, "pattern": "weekly"}'::jsonb,

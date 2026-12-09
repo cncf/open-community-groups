@@ -209,9 +209,12 @@ fn test_add_page_seeds_editors_with_defaults_and_limits() {
         .render()
         .unwrap();
 
-    // Check the ticket types editor starts with a General Admission tier
+    // Check the ticket types editor starts empty and the organizer warning is visible
     let ticket_types = opening_tag_with(&html, r#"id="ticket-types-ui""#);
-    assert!(ticket_types.contains(r#""seats_total":500,"title":"General Admission""#));
+    assert!(ticket_types.contains(r#"ticket-types="[]""#));
+    let no_tickets_warning = opening_tag_with(&html, "data-no-tickets-warning");
+    assert!(!no_tickets_warning.contains("hidden"));
+    assert!(html.contains("Set up tickets"));
 
     // Check the questions editor uses the validation limits
     let questions = opening_tag_with(&html, "<questions-editor");
@@ -1053,6 +1056,77 @@ fn test_update_page_wires_editor_forms_and_limits() {
     assert!(!html.contains(r#"button-id="copy-event-selector""#));
     assert!(!html.contains(r#"id="recurrence_pattern""#));
     assert!(!html.contains(r#"id="recurrence_additional_occurrences""#));
+}
+
+#[test]
+fn test_list_page_shows_no_tickets_badge_and_publish_warning_when_missing() {
+    let badge_title = "No tickets configured. Registration will remain closed until you add at least one ticket type.";
+
+    // Render an upcoming unpublished event without ticket types
+    let mut without_tickets = sample_event_summary(Uuid::new_v4());
+    without_tickets.has_ticket_types = false;
+    without_tickets.published = false;
+    let html_without = sample_list_page(without_tickets).render().unwrap();
+
+    assert_eq!(html_without.matches(badge_title).count(), 2);
+    assert!(html_without.contains("No tickets are configured for this event"));
+
+    // Render an upcoming unpublished event with ticket types
+    let mut with_tickets = sample_event_summary(Uuid::new_v4());
+    with_tickets.has_ticket_types = true;
+    with_tickets.published = false;
+    let html_with = sample_list_page(with_tickets).render().unwrap();
+
+    assert!(!html_with.contains(badge_title));
+    assert!(!html_with.contains("No tickets are configured for this event"));
+
+    // Render a canceled upcoming event without ticket types
+    let mut canceled = sample_event_summary(Uuid::new_v4());
+    canceled.canceled = true;
+    canceled.has_ticket_types = false;
+    let html_canceled = sample_list_page(canceled).render().unwrap();
+
+    assert!(!html_canceled.contains(badge_title));
+
+    // Render a past event without ticket types
+    let mut past_event = sample_event_summary(Uuid::new_v4());
+    past_event.has_ticket_types = false;
+    past_event.attendee_count = Some(3);
+    let mut past_page = sample_list_page(sample_event_summary(Uuid::new_v4()));
+    past_page.events.upcoming.events.clear();
+    past_page.events.upcoming.total = 0;
+    past_page.events.past.events = vec![past_event];
+    past_page.events.past.total = 1;
+    past_page.events_tab = EventsTab::Past;
+    let html_past = past_page.render().unwrap();
+
+    assert!(!html_past.contains(badge_title));
+}
+
+#[test]
+fn test_update_page_shows_no_tickets_warning_and_publish_copy_only_when_missing() {
+    // Render an upcoming draft event without ticket types
+    let mut without_tickets = sample_update_page(GroupExternalPaymentsContext::default(), true);
+    without_tickets.event.has_ticket_types = false;
+    without_tickets.event.ticket_types = None;
+    without_tickets.event.published = false;
+    let html_without = without_tickets.render().unwrap();
+
+    // Check the warning banner is visible and the publish confirmation warns organizers
+    let warning_without = opening_tag_with(&html_without, "data-no-tickets-warning");
+    assert!(!warning_without.contains("hidden"));
+    assert!(html_without.contains("No tickets are configured for this event"));
+
+    // Render an upcoming draft event with a configured ticket type
+    let mut with_tickets = sample_update_page(GroupExternalPaymentsContext::default(), true);
+    with_tickets.event.has_ticket_types = true;
+    with_tickets.event.published = false;
+    let html_with = with_tickets.render().unwrap();
+
+    // Check the warning banner starts hidden and the publish confirmation uses normal copy
+    let warning_with = opening_tag_with(&html_with, "data-no-tickets-warning");
+    assert!(warning_with.contains("hidden"));
+    assert!(!html_with.contains("No tickets are configured for this event"));
 }
 
 // Helpers.

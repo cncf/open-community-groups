@@ -1,6 +1,6 @@
 - /children: deep-equal
 - text: Ticket Types
-- paragraph: Use one ticket type per tier and add price windows for scheduled pricing. Paid ticket prices require an in-person or hybrid event with a venue name, address, city, postal code, and country. Ticket prices are fixed at 0 until payments are configured.
+- paragraph: Use one ticket type per tier and add price windows for scheduled pricing. Leave this empty to keep registration closed until tickets are ready. Paid ticket prices require an in-person or hybrid event with a venue name, address, city, postal code, and country. Ticket prices are fixed at 0 until payments are configured.
 - button "Add ticket type"
 - table:
   - rowgroup:
@@ -18,4 +18,4 @@
       - cell "Active"
       - cell:
         - button "Edit"
-        - button "Every event needs at least one ticket type" [disabled]
+        - button "Delete"

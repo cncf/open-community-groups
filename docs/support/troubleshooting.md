@@ -88,40 +88,40 @@ Check event editor completeness:
 4. Meeting constraints are satisfied when automatic meeting is requested.
 5. CFS rules are valid if CFS is enabled.
 
-For every event also verify:
+For every event with configured ticket types also verify:
 
-1. The event has at least one ticket type configured. The last tier cannot be
-   removed.
-2. Every ticket type has a `Public` or `Invitation only` availability value.
-3. Each ticket type has at least one complete price window.
-4. Free-only ticketing has no event currency or discount codes.
-5. Paid-capable ticketing has an event currency, server payment provider, and
+1. Every ticket type has a `Public` or `Invitation only` availability value.
+2. Each ticket type has at least one complete price window.
+3. Free-only ticketing has no event currency or discount codes.
+4. Paid-capable ticketing has an event currency, server payment provider, and
    fiscal-sponsor connected account.
-6. Any configured discount codes are complete. Discount codes are optional.
+5. Any configured discount codes are complete. Discount codes are optional.
 
 ## Ticket Claim Is Unavailable or Fails
 
 If getting, requesting, or claiming a ticket is unavailable or does not
 complete, check:
 
-1. The selected ticket type is active, currently priced, and public for direct
+1. The event has at least one ticket type configured. Events without ticket
+   types display `Registration not open` until organizers add a tier.
+2. The selected ticket type is active, currently priced, and public for direct
    enrollment.
-2. Direct checkout needs a price window that is currently in effect. A pending
+3. Direct checkout needs a price window that is currently in effect. A pending
    approval or organizer invitation can still be claimed at its stored price
    after that window ends.
-3. The event registration window is currently open for starting checkout, if one is configured.
+4. The event registration window is currently open for starting checkout, if one is configured.
    Existing active ticket holds can still complete until the hold expires. Organizers can accept
    pending invitation requests and reissue expired approval offers outside the window while the
    event is still active.
-4. The discount code is active, still has remaining uses, and has not reached any total-use
+5. The discount code is active, still has remaining uses, and has not reached any total-use
    limit. Remaining uses are reserved by active holds and active purchases, then released again if
    the hold expires or the ticket is refunded.
-5. The event has not been canceled.
-6. A positive final price has current server payment configuration and a group
+6. The event has not been canceled.
+7. A positive final price has current server payment configuration and a group
    fiscal-sponsor connected account, eligible in-person or hybrid event with a
    complete physical venue, and valid tax setup. A paid hybrid ticket includes
    physical admission and is not virtual-only.
-7. An offer claim uses the exact tier assigned to that offer and occurs before
+8. An offer claim uses the exact tier assigned to that offer and occurs before
    its deadline.
 
 For invitation-only events, use the assigned offer in

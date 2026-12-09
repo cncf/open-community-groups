@@ -493,6 +493,7 @@ mod tests {
             has_external_payment: false,
             has_registration_questions: false,
             has_related_events: false,
+            has_ticket_types: true,
             kind: EventKind::InPerson,
             logo_url: "https://example.test/logo.png".to_string(),
             name: "Test Event".to_string(),

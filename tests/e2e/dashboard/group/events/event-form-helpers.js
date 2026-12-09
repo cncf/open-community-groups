@@ -268,8 +268,9 @@ export const selectLabels = async (labelSelector, labelNames) => {
 /** Keeps automatic meeting coverage within the configured provider capacity. */
 export const setAutomaticMeetingCapacity = async (page) => {
   await openPaymentsSection(page);
-  await editTicketType(page, "General Admission", {
+  await addTicketType(page, {
     description: "Default free admission tier.",
+    priceWindows: [{ amount: "0" }],
     seatsTotal: "50",
     title: "General Admission",
   });

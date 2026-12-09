@@ -171,7 +171,7 @@
                   </span>
                 </div>
                 <div data-availability-caption="attendees"
-                     class="{% if event.capacity.is_some() %}
+                     class="{% if event.capacity.is_some() || !event.has_ticket_types() %}
                               hidden
                             {% else %}
                               flex

@@ -1,4 +1,4 @@
-import { getElementById } from "/static/js/common/dom.js";
+import { getElementById, setElementHidden } from "/static/js/common/dom.js";
 
 const PAID_EVENT_KINDS = new Set(["hybrid", "in-person"]);
 const PAID_VENUE_FIELDS = [
@@ -147,6 +147,7 @@ export function initializeEventEnrollmentState(root = document) {
       typeof ticketTypesEditor?.hasConfiguredTicketTypes === "function"
         ? ticketTypesEditor.hasConfiguredTicketTypes()
         : false;
+    setElementHidden(root.querySelector("[data-no-tickets-warning]"), hasTicketTypes);
     syncPaymentCurrencyValidity(hasTicketTypes);
     syncPaidEventRequirements();
 

@@ -5,7 +5,7 @@
 -- ============================================================================
 
 begin;
-select plan(10);
+select plan(12);
 
 -- ============================================================================
 -- VARIABLES
@@ -99,6 +99,19 @@ select is(
     (select capacity from event where event_id = :'shrinkEventID'),
     10,
     'Should persist the summed capacity after deleting a tier'
+);
+
+-- Should clear event capacity after deleting the last tier
+select lives_ok(
+    format($$delete from event_ticket_type where event_ticket_type_id = %L::uuid$$, :'shrinkKeptTicketTypeID'),
+    'Should clear event capacity after deleting the last tier'
+);
+
+-- Should persist null capacity after deleting the last tier
+select is(
+    (select capacity from event where event_id = :'shrinkEventID'),
+    null,
+    'Should persist null capacity after deleting the last tier'
 );
 
 -- Should recompute capacity after resizing a tier

@@ -1,6 +1,8 @@
 -- Enforces the settled ticketing shape of every event affected by a ticketing
--- write: at least one ticket type, positive pricing requires a currency, and
--- discount codes and a currency require positive pricing.
+-- write or event insert: positive pricing requires a currency, discount codes
+-- and a currency require positive pricing, and waitlists require at least one
+-- ticket type (updates to event.waitlist_enabled are validated by
+-- validate_event_capacity in add_event and update_event).
 create or replace function check_event_ticketing_consistency()
 returns trigger as $$
 declare
@@ -10,6 +12,7 @@ declare
     v_has_positive_pricing boolean;
     v_has_ticket_types boolean;
     v_payment_currency_code text;
+    v_waitlist_enabled boolean;
 begin
     -- Resolve affected events from tables that carry the event identifier
     if tg_table_name in ('event', 'event_discount_code', 'event_ticket_type') then
@@ -63,7 +66,7 @@ begin
             continue;
         end if;
 
-        -- Load the event's discount, pricing, ticket type, and currency state
+        -- Load the event's discount, pricing, ticket, currency, and waitlist state
         select
             exists(
                 select 1
@@ -82,12 +85,14 @@ begin
                 from event_ticket_type ett
                 where ett.event_id = e.event_id
             ),
-            e.payment_currency_code
+            e.payment_currency_code,
+            e.waitlist_enabled
         into
             v_has_discount_codes,
             v_has_positive_pricing,
             v_has_ticket_types,
-            v_payment_currency_code
+            v_payment_currency_code,
+            v_waitlist_enabled
         from event e
         where e.event_id = v_event_id;
 
@@ -96,9 +101,9 @@ begin
             continue;
         end if;
 
-        -- Reject events left without any ticket type
-        if not v_has_ticket_types then
-            raise exception 'events require at least one ticket type' using errcode = 'OCG01';
+        -- Reject waitlists when the event has no configured ticket types
+        if v_waitlist_enabled and not v_has_ticket_types then
+            raise exception 'waitlist enabled events must define a capacity' using errcode = 'OCG01';
         end if;
 
         -- Reject paid pricing without a currency

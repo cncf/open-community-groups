@@ -72,7 +72,7 @@ begin
     -- Validate add-specific event and session date rules
     perform validate_add_event_dates(p_event);
 
-    -- Validate capacity rules
+    -- Validate capacity rules against the capacity derived from ticket types
     perform validate_event_capacity(
         p_event,
         p_cfg_meeting_limits,

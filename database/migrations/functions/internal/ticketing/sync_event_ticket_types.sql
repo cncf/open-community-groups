@@ -21,11 +21,6 @@ declare
         '{}'::uuid[]
     );
 begin
-    -- Require at least one tier before pruning the current inventory
-    if jsonb_array_length(coalesce(p_ticket_types, '[]'::jsonb)) = 0 then
-        raise exception 'events require at least one ticket type' using errcode = 'OCG01';
-    end if;
-
     -- Reject ticket type identifiers that belong to a different event
     if exists (
         select 1
@@ -97,12 +92,19 @@ begin
         raise exception 'ticket types with waitlist entries cannot be removed; deactivate them instead' using errcode = 'OCG01';
     end if;
 
-    -- Prune omitted ticket types after integrity checks
-    delete from event_ticket_type
-    where event_id = p_event_id
-    and not (event_ticket_type_id = any(v_ticket_type_ids));
+    -- Prevent removing the last ticket type while pending invitation requests exist
+    if cardinality(v_ticket_type_ids) = 0
+       and exists (
+            select 1
+            from event_invitation_request eir
+            where eir.event_id = p_event_id
+            and eir.status = 'pending'
+       ) then
+        raise exception 'events with pending invitation requests must keep at least one ticket type' using errcode = 'OCG01';
+    end if;
 
-    -- Upsert provided ticket types and their price windows
+    -- Upsert provided ticket types and their price windows before pruning
+    -- omitted tiers so replacing every tier never transiently clears capacity
     for v_ticket_type in
         select jsonb_array_elements(coalesce(p_ticket_types, '[]'::jsonb))
     loop
@@ -192,7 +194,9 @@ begin
         set
             active = excluded.active,
             availability = case
+                -- Apply explicit availability changes from the payload
                 when v_ticket_type ? 'availability' then excluded.availability
+                -- Preserve the stored availability when omitted
                 else event_ticket_type.availability
             end,
             description = excluded.description,
@@ -230,6 +234,7 @@ begin
         for v_price_window in
             select jsonb_array_elements(coalesce(v_ticket_type->'price_windows', '[]'::jsonb))
         loop
+            -- Persist each price window for the ticket type
             insert into event_ticket_price_window (
                 event_ticket_price_window_id,
                 amount_minor,
@@ -251,5 +256,10 @@ begin
                 updated_at = current_timestamp;
         end loop;
     end loop;
+
+    -- Prune omitted ticket types after upserting replacements
+    delete from event_ticket_type
+    where event_id = p_event_id
+    and not (event_ticket_type_id = any(v_ticket_type_ids));
 end;
 $$ language plpgsql;

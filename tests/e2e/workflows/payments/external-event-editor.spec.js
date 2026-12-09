@@ -79,7 +79,7 @@ test.describe("external payment event editor", () => {
       .locator("#external_payment_instructions")
       .fill(externalPaymentInstructions);
 
-    // Replace the default free tier with two paid tiers, the first with two price windows.
+    // Add two paid tiers, the first with two price windows.
     await addTicketType(organizerExternalGroupPage, {
       description: "Early bird, then regular pricing.",
       priceWindows: [
@@ -95,11 +95,6 @@ test.describe("external payment event editor", () => {
       seatsTotal: "10",
       title: "VIP pass",
     });
-    const defaultTierRow = organizerExternalGroupPage
-      .locator('#ticket-types-ui [data-ticketing-role="table-body"] tr')
-      .filter({ hasText: "General Admission" });
-    await defaultTierRow.getByTitle("Delete").click();
-    await expect(defaultTierRow).toHaveCount(0);
 
     // Add a fixed and a percentage discount code.
     await addDiscountCode(organizerExternalGroupPage, {

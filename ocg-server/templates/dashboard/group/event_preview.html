@@ -133,11 +133,16 @@
                   <div class="flex max-w-full flex-row flex-wrap gap-2 sm:flex-nowrap sm:gap-3 md:col-start-3 md:row-start-2 md:self-end md:justify-end md:gap-4">
                     <button type="button"
                             disabled
-                            title="Attend event is disabled in preview."
+                            title="{% if event.has_ticket_types %}Attend event is disabled in preview.{% else %}Registration is not open until you add at least one ticket type.{% endif %}"
                             aria-disabled="true"
                             class="group btn-primary-outline inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap px-3 text-xs disabled:cursor-not-allowed sm:px-5 sm:text-sm md:h-[30px]">
-                      <div class="svg-icon size-3 icon-user-plus"></div>
-                      <span>Attend event</span>
+                      {% if event.has_ticket_types -%}
+                        <div class="svg-icon size-3 icon-user-plus"></div>
+                        <span>Attend event</span>
+                      {% else -%}
+                        <div class="svg-icon size-3 icon-ticket"></div>
+                        <span>Registration not open</span>
+                      {% endif -%}
                     </button>
                     <button type="button"
                             aria-label="More event actions"

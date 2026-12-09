@@ -21,6 +21,11 @@ begin
                 'description', e.description,
                 'event_id', e.event_id,
                 'has_registration_questions', jsonb_array_length(coalesce(e.registration_questions, '[]'::jsonb)) > 0,
+                'has_ticket_types', exists (
+                    select 1
+                    from event_ticket_type ett
+                    where ett.event_id = e.event_id
+                ),
                 'kind', e.event_kind_id,
                 'manual_tax_rate_ids', e.manual_tax_rate_ids,
                 'name', e.name,

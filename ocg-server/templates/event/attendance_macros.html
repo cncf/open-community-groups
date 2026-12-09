@@ -84,7 +84,11 @@
       </span>
     {% endif -%}
   {% endif -%}
-  {% if event.has_single_free_public_ticket_type() -%}
+  {% if !event.has_ticket_types() && !event.canceled && !event.is_past() -%}
+    <div class="svg-icon size-3 icon-ticket phone:max-[360px]:hidden"
+         data-attendance-icon></div>
+    <span data-attendance-label>Registration not open</span>
+  {% else if event.has_single_free_public_ticket_type() -%}
     <div class="svg-icon size-3 icon-user-plus phone:max-[360px]:hidden"
          data-attendance-icon></div>
     <span data-attendance-label>Attend event</span>

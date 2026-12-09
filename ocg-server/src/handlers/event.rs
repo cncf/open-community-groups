@@ -537,6 +537,8 @@ struct EventAvailability {
     has_sellable_ticket_types: bool,
     /// Whether the event page has at least one sold-out public ticket type.
     has_sold_out_ticket_types: bool,
+    /// Whether the event has at least one configured ticket type.
+    has_ticket_types: bool,
     /// Whether the event page has at least one public ticket type.
     has_visible_ticket_types: bool,
     /// Whether the event is live for attendee-facing access.
@@ -576,6 +578,7 @@ impl EventAvailability {
             has_only_free_ticket_types: event.has_only_free_visible_ticket_types(),
             has_sellable_ticket_types: event.has_sellable_ticket_types(),
             has_sold_out_ticket_types: event.has_sold_out_visible_ticket_types(),
+            has_ticket_types: event.has_ticket_types(),
             has_visible_ticket_types: event.has_visible_ticket_types(),
             is_live: event.is_live(),
             is_past: event.is_past(),

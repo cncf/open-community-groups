@@ -797,6 +797,7 @@ fn test_event_full_registration_window_message_describes_window_state() {
 
     for (case, registration_starts_at, registration_ends_at, starts_at, expected) in cases {
         let event = EventFull {
+            has_ticket_types: true,
             registration_ends_at,
             registration_starts_at,
             starts_at,
@@ -810,6 +811,56 @@ fn test_event_full_registration_window_message_describes_window_state() {
             "{case}"
         );
     }
+}
+
+#[test]
+fn test_event_full_registration_window_message_suppresses_open_copy_without_tickets() {
+    let past = Some(Utc.with_ymd_and_hms(2000, 1, 1, 10, 0, 0).unwrap());
+    let later_past = Some(Utc.with_ymd_and_hms(2000, 2, 1, 10, 0, 0).unwrap());
+    let future = Some(Utc.with_ymd_and_hms(2099, 1, 1, 10, 0, 0).unwrap());
+    let later_future = Some(Utc.with_ymd_and_hms(2099, 2, 1, 10, 0, 0).unwrap());
+
+    // Open window is suppressed while no ticket types are configured
+    let open = EventFull {
+        has_ticket_types: false,
+        registration_ends_at: future,
+        registration_starts_at: past,
+        starts_at: later_future,
+        timezone: chrono_tz::UTC,
+        ..Default::default()
+    };
+    assert_eq!(open.registration_window_message(), None);
+
+    // Future and closed windows remain visible so visitors know the schedule
+    let upcoming = EventFull {
+        has_ticket_types: false,
+        registration_ends_at: later_future,
+        registration_starts_at: future,
+        starts_at: None,
+        timezone: chrono_tz::UTC,
+        ..Default::default()
+    };
+    assert!(
+        upcoming
+            .registration_window_message()
+            .as_deref()
+            .is_some_and(|message| message.starts_with("Registration opens "))
+    );
+
+    let closed = EventFull {
+        has_ticket_types: false,
+        registration_ends_at: later_past,
+        registration_starts_at: past,
+        starts_at: future,
+        timezone: chrono_tz::UTC,
+        ..Default::default()
+    };
+    assert!(
+        closed
+            .registration_window_message()
+            .as_deref()
+            .is_some_and(|message| message.starts_with("Registration closed "))
+    );
 }
 
 #[test]
@@ -1015,6 +1066,32 @@ fn test_event_summary_ticket_type_is_sold_out_matches_the_requested_tier() {
     assert!(event.ticket_type_is_sold_out(&sold_out_id));
     assert!(!event.ticket_type_is_sold_out(&Uuid::from_u128(3)));
     assert!(!event_without_ticket_types.ticket_type_is_sold_out(&sold_out_id));
+}
+
+#[test]
+fn test_event_has_ticket_types_defaults_true_for_legacy_json() {
+    let summary = crate::types::tests::sample_event_summary(Uuid::nil());
+    let mut summary_payload = serde_json::to_value(&summary).unwrap();
+    summary_payload.as_object_mut().unwrap().remove("has_ticket_types");
+
+    let legacy_summary: EventSummary = serde_json::from_value(summary_payload.clone()).unwrap();
+    assert!(legacy_summary.has_ticket_types());
+
+    summary_payload["has_ticket_types"] = serde_json::json!(false);
+    let ticketless_summary: EventSummary = serde_json::from_value(summary_payload).unwrap();
+    assert!(!ticketless_summary.has_ticket_types());
+
+    let full = crate::types::tests::sample_event_full(Uuid::nil(), Uuid::nil(), Uuid::nil());
+    let mut full_payload = serde_json::to_value(&full).unwrap();
+    full_payload.as_object_mut().unwrap().remove("has_ticket_types");
+    full_payload.as_object_mut().unwrap().remove("ticket_types");
+
+    let legacy_full: EventFull = serde_json::from_value(full_payload.clone()).unwrap();
+    assert!(legacy_full.has_ticket_types());
+
+    full_payload["has_ticket_types"] = serde_json::json!(false);
+    let ticketless_full: EventFull = serde_json::from_value(full_payload).unwrap();
+    assert!(!ticketless_full.has_ticket_types());
 }
 
 // Helpers.

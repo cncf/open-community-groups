@@ -5,7 +5,7 @@
 -- ============================================================================
 
 begin;
-select plan(24);
+select plan(25);
 
 -- ============================================================================
 -- VARIABLES
@@ -587,6 +587,7 @@ select is(
         "group_slug": "abc1234",
         "has_registration_questions": false,
         "has_related_events": false,
+        "has_ticket_types": true,
         "kind": "in-person",
         "name": "KubeCon Seattle 2024",
         "published": true,
@@ -936,6 +937,19 @@ select ok(
         :'eventID'::uuid
     ) is null,
     'Should return null when community does not match event'
+);
+
+-- Should report has_ticket_types as false for an event without ticket types
+select is(
+    (
+        get_event_summary(
+            :'communityID'::uuid,
+            :'groupID'::uuid,
+            :'eventGroupLogoFallbackID'::uuid
+        )::jsonb->>'has_ticket_types'
+    )::boolean,
+    false,
+    'Should report has_ticket_types as false for an event without ticket types'
 );
 
 -- ============================================================================
