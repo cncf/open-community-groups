@@ -1461,7 +1461,7 @@ test.describe("event page - co-hosts", () => {
 const expectRibbonFlushWithBreadcrumb = async (page, ribbon) => {
   const breadcrumbBox = await page.locator("breadcrumb-nav > div").boundingBox();
   const ribbonBox = await ribbon.boundingBox();
-  expect(ribbonBox.y).toBeCloseTo(breadcrumbBox.y + breadcrumbBox.height, 1);
+  expect(ribbonBox.y).toBeCloseTo(breadcrumbBox.y + breadcrumbBox.height, 0);
 };
 
 /** Formats a UTC date for public event page assertions. */

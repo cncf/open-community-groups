@@ -59,7 +59,8 @@ export const restoreNavigationState = () => {
  */
 export const initializeNavigationState = ({ reloadPage = () => window.location.reload() } = {}) => {
   // Tracks a synchronous non-navigation or keeps-alerts swap so the immediate
-  // beforeHistorySave for its HX-Push-Url / HX-Replace-Url does not close a live alert.
+  // beforeHistorySave for its HX-Push-Url / HX-Replace-Url does not close a live alert
+  // (relies on HTMX v2.0.10 firing beforeSwap and beforeHistorySave in the same task).
   let keepAlertsOnNextHistorySave = false;
 
   document.addEventListener("htmx:beforeSwap", (event) => {
