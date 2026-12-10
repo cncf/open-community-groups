@@ -202,7 +202,7 @@
               {# Attendees -#}
               <td class="hidden 2xl:table-cell px-3 xl:px-5 py-4 whitespace-nowrap">
                 {% if !event.has_ticket_types() && !event.canceled -%}
-                  {{ badges::no_tickets_badge() -}}
+                  <div class="flex flex-wrap items-center gap-1.5">{{ badges::no_tickets_badge() -}}</div>
                 {% else if let Some(attendee_count) = event.attendee_count -%}
                   {% if let Some(capacity) = event.capacity -%}
                     {{ attendee_count }} / {{ capacity }}
@@ -479,13 +479,15 @@
 
               {# Status -#}
               <td class="px-3 xl:px-5 py-4 whitespace-nowrap min-w-[100px] max-w-[150px]">
-                {% if event.canceled -%}
-                  {{ badges::status_badge(label = "Canceled", canceled = true, published = false) -}}
-                {% else if event.published -%}
-                  {{ badges::status_badge(label = "Published", canceled = false, published = true) -}}
-                {% else -%}
-                  {{ badges::status_badge(label = "Draft", canceled = false, published = false) -}}
-                {% endif -%}
+                <div class="flex flex-wrap items-center gap-1.5">
+                  {% if event.canceled -%}
+                    {{ badges::status_badge(label = "Canceled", canceled = true, published = false) -}}
+                  {% else if event.published -%}
+                    {{ badges::status_badge(label = "Published", canceled = false, published = true) -}}
+                  {% else -%}
+                    {{ badges::status_badge(label = "Draft", canceled = false, published = false) -}}
+                  {% endif -%}
+                </div>
               </td>
               {# End status -#}
 

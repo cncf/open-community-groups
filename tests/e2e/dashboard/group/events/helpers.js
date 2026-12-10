@@ -3,17 +3,13 @@ import { expect } from "../../../fixtures.js";
 import { queryE2eDatabaseRows } from "../../../database.js";
 import {
   buildE2eUrl,
-  futureDate,
   navigateToPath,
   routeNextRequestWithQuery,
-  SAME_ORIGIN_HEADERS,
-  selectTimezone,
   setToggleChecked,
   waitForActionResponse,
   waitForActionResponses,
 } from "../../../utils.js";
-import { fillMarkdownEditor } from "../../form-helpers.js";
-import { TEST_EVENT_CATEGORY_IDS, TEST_EVENT_IDS } from "../../../seed.js";
+import { TEST_EVENT_IDS } from "../../../seed.js";
 
 /** Opens the event editor payments section and waits until its tab is active. */
 export const openPaymentsSection = async (page) => {
@@ -327,65 +323,6 @@ export const addDiscountCode = async (page, values) => {
 
   await modal.locator('[data-ticketing-action="save-discount"]').click();
   await expect(modal).toBeHidden();
-};
-
-/**
- * Creates a published event that requires organizer approval for attendees through the editor
- * and reopens it from the events list. Specs that do not cover event creation should use
- * `setupApprovalRequiredEvent` from `data-graphs/events.js` instead.
- * @param {import("@playwright/test").Page} page - Organizer page with the owning group selected.
- * @param {string} eventName - Name of the new event.
- * @returns {Promise<{ eventId: string }>} Created event identifier.
- */
-export const createApprovalRequiredEvent = async (page, eventName) => {
-  await navigateToPath(page, "/dashboard/group?tab=events");
-
-  const dashboardContent = page.locator("#dashboard-content");
-  await expect(dashboardContent.getByText("Events", { exact: true })).toBeVisible();
-  await dashboardContent.getByRole("button", { name: "Add Event" }).click();
-  await expect(page.locator("#name")).toBeVisible();
-
-  await page.locator("#name").fill(eventName);
-  await page.locator("#kind_id").selectOption("virtual");
-  await page.locator("#category_id").selectOption(TEST_EVENT_CATEGORY_IDS.general);
-  await page.locator("#description_short").fill("A temporary approval-required event from the e2e suite.");
-  await fillMarkdownEditor(
-    page,
-    "description",
-    "A temporary approval-required event for invitation request coverage.",
-  );
-  await setToggleChecked(page.locator("#toggle_attendee_approval_required"), true);
-
-  await page.locator('button[data-section="date-venue"]').click();
-  await expect(page.locator('button[data-section="date-venue"]')).toHaveAttribute("data-active", "true");
-  await selectTimezone(page, "UTC");
-  await page.locator("#starts_at").fill(futureDate({ days: 220, hour: 10 }));
-  await page.locator("#ends_at").fill(futureDate({ days: 220, hour: 12 }));
-  await page.locator("#meeting_join_url").fill("https://meet.example.com/e2e-invitation-requests");
-
-  const visibleAddEventButton = page.locator("#pending-changes-alert:not(.hidden) #add-event-button");
-  await expect(visibleAddEventButton).toBeVisible();
-
-  await waitForActionResponse(page, () => visibleAddEventButton.click(), {
-    method: "POST",
-    urlIncludes: "/dashboard/group/events/add",
-    status: 201,
-  });
-  const eventId = await waitForEventEditorAfterSave(page);
-
-  const publishResponse = await page.request.put(buildE2eUrl(`/dashboard/group/events/${eventId}/publish`), {
-    headers: SAME_ORIGIN_HEADERS,
-  });
-  expect(publishResponse.ok()).toBeTruthy();
-
-  const eventRow = await openGroupEventsTabWithEvent(page, eventName);
-
-  await waitForActionResponse(page, () => eventRow.locator('td button[aria-label^="Edit event:"]').click(), {
-    method: "GET",
-    urlIncludes: `/dashboard/group/events/${eventId}/update`,
-  });
-
-  return { eventId: eventId ?? "" };
 };
 
 /**

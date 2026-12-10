@@ -2,14 +2,17 @@ import { expect } from "../../../fixtures.js";
 
 import { TEST_EVENT_CATEGORY_IDS } from "../../../seed.js";
 import {
+  buildE2eUrl,
   confirmAlert,
   futureDate,
   navigateToPath,
+  SAME_ORIGIN_HEADERS,
   selectTimezone,
   setToggleChecked,
+  waitForActionResponse,
 } from "../../../utils.js";
 import { fillMarkdownEditor } from "../../form-helpers.js";
-import { openPaymentsSection, waitForEventEditorAfterSave } from "./helpers.js";
+import { openGroupEventsTabWithEvent, openPaymentsSection, waitForEventEditorAfterSave } from "./helpers.js";
 
 /**
  * Adds a session through the session modal and assigns the given event labels.
@@ -74,6 +77,74 @@ export const addTicketType = async (page, values) => {
 
   await modal.locator('[data-ticketing-action="save-ticket"]').click();
   await expect(modal).toBeHidden();
+};
+
+/**
+ * Creates a published event with one free ticket type that requires organizer approval for
+ * attendees through the editor and reopens it from the events list. Specs that do not cover
+ * event creation should use `setupApprovalRequiredEvent` from `data-graphs/events.js` instead.
+ * @param {import("@playwright/test").Page} page - Organizer page with the owning group selected.
+ * @param {string} eventName - Name of the new event.
+ * @returns {Promise<{ eventId: string }>} Created event identifier.
+ */
+export const createApprovalRequiredEvent = async (page, eventName) => {
+  await navigateToPath(page, "/dashboard/group?tab=events");
+
+  const dashboardContent = page.locator("#dashboard-content");
+  await expect(dashboardContent.getByText("Events", { exact: true })).toBeVisible();
+  await dashboardContent.getByRole("button", { name: "Add Event" }).click();
+  await expect(page.locator("#name")).toBeVisible();
+
+  await page.locator("#name").fill(eventName);
+  await page.locator("#kind_id").selectOption("virtual");
+  await page.locator("#category_id").selectOption(TEST_EVENT_CATEGORY_IDS.general);
+  await page.locator("#description_short").fill("A temporary approval-required event from the e2e suite.");
+  await fillMarkdownEditor(
+    page,
+    "description",
+    "A temporary approval-required event for invitation request coverage.",
+  );
+  await setToggleChecked(page.locator("#toggle_attendee_approval_required"), true);
+
+  await page.locator('button[data-section="date-venue"]').click();
+  await expect(page.locator('button[data-section="date-venue"]')).toHaveAttribute("data-active", "true");
+  await selectTimezone(page, "UTC");
+  await page.locator("#starts_at").fill(futureDate({ days: 220, hour: 10 }));
+  await page.locator("#ends_at").fill(futureDate({ days: 220, hour: 12 }));
+  await page.locator("#meeting_join_url").fill("https://meet.example.com/e2e-invitation-requests");
+
+  // New events start without ticket types, and attendees can only request a spot once one exists.
+  await openPaymentsSection(page);
+  await addTicketType(page, {
+    description: "Free admission tier.",
+    priceWindows: [{ amount: "0" }],
+    seatsTotal: "50",
+    title: "General Admission",
+  });
+
+  const visibleAddEventButton = page.locator("#pending-changes-alert:not(.hidden) #add-event-button");
+  await expect(visibleAddEventButton).toBeVisible();
+
+  await waitForActionResponse(page, () => visibleAddEventButton.click(), {
+    method: "POST",
+    urlIncludes: "/dashboard/group/events/add",
+    status: 201,
+  });
+  const eventId = await waitForEventEditorAfterSave(page);
+
+  const publishResponse = await page.request.put(buildE2eUrl(`/dashboard/group/events/${eventId}/publish`), {
+    headers: SAME_ORIGIN_HEADERS,
+  });
+  expect(publishResponse.ok()).toBeTruthy();
+
+  const eventRow = await openGroupEventsTabWithEvent(page, eventName);
+
+  await waitForActionResponse(page, () => eventRow.locator('td button[aria-label^="Edit event:"]').click(), {
+    method: "GET",
+    urlIncludes: `/dashboard/group/events/${eventId}/update`,
+  });
+
+  return { eventId: eventId ?? "" };
 };
 
 /** Edits an existing ticket type through the ticketing modal and saves it. */

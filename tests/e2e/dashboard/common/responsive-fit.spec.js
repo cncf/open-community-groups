@@ -52,6 +52,7 @@ import {
   waitForActionResponse,
 } from "../../utils.js";
 import { openDashboardView } from "../aria-helpers.js";
+import { addTicketType } from "../group/events/event-form-helpers.js";
 import {
   addDiscountCode,
   expectSessionLabelsFit,
@@ -1828,8 +1829,15 @@ const FIT_CASES = [
       await page.locator("#dashboard-content").getByRole("button", { name: "Add Event" }).click();
       await expect(page.locator("#name")).toBeVisible();
       await openPaymentsSection(page);
+      // New events start without ticket types, so add one to measure a filled ticket row.
+      await addTicketType(page, {
+        description: "Free admission tier.",
+        priceWindows: [{ amount: "0" }],
+        seatsTotal: "50",
+        title: "General Admission",
+      });
       const ticketTypesWrapper = page.locator('#ticket-types-ui [data-ticketing-role="table-wrapper"]');
-      // The first tbody is the hidden empty state; the default ticket type renders in the next one.
+      // The first tbody is the hidden empty state; the added ticket type renders in the next one.
       await expect(
         ticketTypesWrapper.locator('tbody:not([data-ticketing-role="empty-state"]) tr').first(),
       ).toBeVisible();

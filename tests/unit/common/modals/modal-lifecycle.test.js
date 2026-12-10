@@ -106,44 +106,60 @@ describe("modal lifecycle", () => {
     expect(clickCount).to.equal(2);
   });
 
-  it("keeps skipping targets under a hidden class off phones", () => {
-    // Build an open modal inside a panel that keeps the hidden class.
+  it("skips unreachable targets inside a responsive panel that keeps the hidden class", () => {
+    // Build an open modal inside a panel shown with md:block or phone:block.
     const panel = document.createElement("main");
     panel.className = "hidden";
     panel.style.display = "block";
     const modal = document.createElement("div");
     modal.setAttribute("role", "dialog");
     modal.className = "hidden";
-    const button = document.createElement("button");
-    modal.append(button);
+    const undisplayed = document.createElement("button");
+    undisplayed.style.display = "none";
+    const invisible = document.createElement("button");
+    invisible.style.visibility = "hidden";
+    const collapsed = document.createElement("button");
+    collapsed.style.visibility = "collapse";
+    const inertWrapper = document.createElement("div");
+    inertWrapper.setAttribute("inert", "");
+    inertWrapper.append(document.createElement("button"));
+    const visibleButton = document.createElement("button");
+    modal.append(undisplayed, invisible, collapsed, inertWrapper, visibleButton);
     panel.append(modal);
     document.body.append(panel);
 
-    // The dialog itself takes focus, as it always has.
-    media = stubMatchMedia();
     toggleModalVisibility(modal);
-    expect(document.activeElement).to.equal(modal);
+    expect(document.activeElement).to.equal(visibleButton);
   });
 
-  it("reaches targets a phone shows under a hidden class", () => {
-    // Build an open modal inside a panel shown with phone:block.
+  it("lets Tab advance between rendered targets inside a responsive panel", () => {
+    // Build an open modal inside a panel that keeps the hidden class while displayed.
     const panel = document.createElement("main");
     panel.className = "hidden";
     panel.style.display = "block";
     const modal = document.createElement("div");
     modal.setAttribute("role", "dialog");
     modal.className = "hidden";
-    const button = document.createElement("button");
-    const offscreen = document.createElement("button");
-    offscreen.style.display = "none";
-    modal.append(offscreen, button);
+    const firstInput = document.createElement("input");
+    const secondInput = document.createElement("input");
+    modal.append(firstInput, secondInput);
     panel.append(modal);
     document.body.append(panel);
 
-    // The first rendered button takes focus, and the undisplayed one is skipped.
-    media = stubMatchMedia({ [PHONE_MEDIA_QUERY]: true });
     toggleModalVisibility(modal);
-    expect(document.activeElement).to.equal(button);
+    expect(document.activeElement).to.equal(firstInput);
+
+    // Tab from the first input is not intercepted so focus moves naturally to the next input.
+    const middleTab = new KeyboardEvent("keydown", { cancelable: true, key: "Tab" });
+    expect(trapModalFocus(middleTab, modal)).to.equal(false);
+    expect(middleTab.defaultPrevented).to.equal(false);
+
+    // Tab from the final rendered input wraps back to the first rendered input.
+    secondInput.focus();
+    const wrapTab = new KeyboardEvent("keydown", { cancelable: true, key: "Tab" });
+    expect(trapModalFocus(wrapTab, modal)).to.equal(true);
+    expect(wrapTab.defaultPrevented).to.equal(true);
+    expect(document.activeElement).to.equal(firstInput);
   });
 
   it("wraps forward and reverse keyboard focus within an open modal", () => {

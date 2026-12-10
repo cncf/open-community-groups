@@ -1567,6 +1567,17 @@ button:disabled {
     min-height: calc((100vw - 1.625rem) * 192 / 1220 + 3.625rem);
   }
 
+  /* Full-bleed phone breadcrumbs drop the outer gutter and top border: reserve 100vw banner + 44px
+     trigger + two 1px borders before Lit renders, then release min-height so banners of any ratio
+     keep the event card and corner ribbon flush against the breadcrumb border. */
+  breadcrumb-nav[full-bleed] {
+    min-height: 0;
+  }
+
+  breadcrumb-nav[full-bleed]:not(:has(*)) {
+    min-height: calc(100vw * 192 / 1220 + 2.875rem);
+  }
+
   div:has(> [data-availability-sold-out-ribbon]:not(.hidden)) .event-title-col {
     @apply pe-9;
   }
