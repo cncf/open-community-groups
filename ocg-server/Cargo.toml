@@ -54,7 +54,6 @@ reqwest = { workspace = true }
 rkyv = { workspace = true }
 rust-embed = { workspace = true }
 rustls = { workspace = true }
-rustls-webpki = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_qs = { workspace = true }
@@ -80,8 +79,6 @@ tower-sessions = { workspace = true }
 tracing = { workspace = true }
 unicode-segmentation = { workspace = true }
 uuid = { workspace = true }
-webpki-root-certs = { workspace = true }
-webpki-roots = { workspace = true }
 
 [dev-dependencies]
 mockall = { workspace = true }
@@ -93,3 +90,10 @@ base64 = { workspace = true }
 hex = { workspace = true }
 sha2 = { workspace = true }
 which = { workspace = true }
+
+# Version pins for transitive dependencies (see the workspace manifest). They
+# are never built from here; this table only constrains dependency resolution.
+[target."cfg(false)".dependencies]
+rustls-webpki = { workspace = true }
+webpki-root-certs = { workspace = true }
+webpki-roots = { workspace = true }

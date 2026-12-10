@@ -48,7 +48,7 @@ icalendar = "0.17.17"
 image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "tiff", "webp"] }
 ipnet = "2.12.3"
 iref = "3.2.2"
-lettre = { version = "0.11.25", default-features = false, features = ["builder", "hostname", "pool", "smtp-transport", "tokio1-rustls-tls"] }
+lettre = { version = "0.11.26", default-features = false, features = ["builder", "hostname", "pool", "smtp-transport", "tokio1-rustls-tls"] }
 markdown = "1.0.0"
 metrics = "0.25.1"
 metrics-exporter-prometheus = { version = "0.19.0", default-features = false }
@@ -76,7 +76,7 @@ rustls = { version = "0.23.48", default-features = false }
 # Pin a patched rustls-webpki. rustls otherwise resolves to 0.103.15
 # (RUSTSEC-2026-0382, distrusted intermediates accepted).
 rustls-webpki = { version = "0.103.17", default-features = false }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 serde_qs = { version = "1.1.3", features = ["axum"] }
 serde_urlencoded = "0.7.1"
