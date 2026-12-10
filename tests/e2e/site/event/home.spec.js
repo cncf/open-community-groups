@@ -742,8 +742,10 @@ test.describe("event page - phone layout @mobile", () => {
     // Load a canceled event.
     await navigateToEvent(page, TEST_COMMUNITY_NAME, TEST_GROUP_SLUG, TEST_CANCELED_PUBLIC_EVENT.slug);
 
-    // Verify the ribbon shows, the title clears it and the calendar is gone.
-    await expect(page.getByText("Canceled", { exact: true })).toBeVisible();
+    // Verify the ribbon sits flush against the breadcrumb border, the title clears it and the calendar is gone.
+    const canceledLabel = page.getByText("Canceled", { exact: true });
+    await expect(canceledLabel).toBeVisible();
+    await expectRibbonFlushWithBreadcrumb(page, canceledLabel.locator(".."));
     await expect(page.locator(".event-title-col")).toHaveCSS("padding-right", "36px");
     await expect(getIntroSection(page).getByRole("link", { name: "Add to calendar" })).toHaveCount(0);
   });
@@ -752,8 +754,10 @@ test.describe("event page - phone layout @mobile", () => {
     // Load the full event.
     await navigateToEvent(page, TEST_COMMUNITY_NAME, TEST_GROUP_SLUG, "alpha-waitlist-lab");
 
-    // Verify the title makes room once availability shows the ribbon.
-    await expect(page.locator("[data-availability-sold-out-ribbon]")).toBeVisible();
+    // Verify the ribbon sits flush against the breadcrumb border and the title makes room.
+    const soldOutRibbon = page.locator("[data-availability-sold-out-ribbon]");
+    await expect(soldOutRibbon).toBeVisible();
+    await expectRibbonFlushWithBreadcrumb(page, soldOutRibbon);
     await expect(page.locator(".event-title-col")).toHaveCSS("padding-right", "36px");
   });
 
@@ -1452,6 +1456,13 @@ test.describe("event page - co-hosts", () => {
     await expect(page.getByRole("list", { name: "Co-hosts" })).toHaveCount(0);
   });
 });
+
+/** Asserts that a phone corner ribbon sits flush against the breadcrumb bottom border. */
+const expectRibbonFlushWithBreadcrumb = async (page, ribbon) => {
+  const breadcrumbBox = await page.locator("breadcrumb-nav > div").boundingBox();
+  const ribbonBox = await ribbon.boundingBox();
+  expect(ribbonBox.y).toBeCloseTo(breadcrumbBox.y + breadcrumbBox.height, 0);
+};
 
 /** Formats a UTC date for public event page assertions. */
 const formatUtcDate = (date) =>

@@ -148,50 +148,40 @@ select is(
     'Should apply defaults and normalize a new event payload'
 );
 
--- Should give a new event without ticket types a single free public tier
+-- Should leave ticket types and capacity null for a new event without ticket types
 select is(
     (
         select jsonb_build_object(
             'capacity', (r.resolved).capacity,
             'discount_codes', r.discount_codes,
             'external_mode', r.external_mode,
-            'ticket_types', (
-                select jsonb_agg(
-                    (tt - 'event_ticket_type_id')
-                    || jsonb_build_object('price_windows', (
-                        select jsonb_agg(pw - 'event_ticket_price_window_id')
-                        from jsonb_array_elements(tt->'price_windows') pw
-                    ))
-                )
-                from jsonb_array_elements(r.ticket_types) tt
-            )
+            'ticket_types', r.ticket_types
         )
         from resolve_event_payload('{"name": "Free Event", "timezone": "UTC"}'::jsonb, null::event, true, true) r
     ),
     '{
-        "capacity": 500,
+        "capacity": null,
         "discount_codes": null,
         "external_mode": false,
-        "ticket_types": [{
-            "active": true,
-            "availability": "public",
-            "order": 1,
-            "price_windows": [{"amount_minor": 0}],
-            "seats_total": 500,
-            "title": "General Admission"
-        }]
+        "ticket_types": null
     }'::jsonb,
-    'Should give a new event without ticket types a single free public tier'
+    'Should leave ticket types and capacity null for a new event without ticket types'
 );
 
--- Should give a new event with null ticket types the default tier
+-- Should leave ticket types and capacity null for a new event with null ticket types
 select is(
     (
-        select r.ticket_types->0->>'title'
+        select jsonb_build_object(
+            'capacity', (r.resolved).capacity,
+            'ticket_types', r.ticket_types
+        )
         from resolve_event_payload('{"ticket_types": null, "timezone": "UTC"}'::jsonb, null::event, false, false) r
     ),
-    'General Admission',
-    'Should give a new event with null ticket types the default tier'
+    '{
+        "capacity": null,
+        "ticket_types": null
+    }'::jsonb,
+    'Should leave ticket types and capacity null for a new event with null ticket types'
 );
 
 -- Should keep the submitted ticket types and discount codes of a new event

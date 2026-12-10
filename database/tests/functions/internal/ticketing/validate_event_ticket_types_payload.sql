@@ -5,18 +5,30 @@
 -- ============================================================================
 
 begin;
-select plan(14);
+select plan(16);
 
 -- ============================================================================
 -- TESTS
 -- ============================================================================
 
--- Should reject an omitted ticket types payload
-select throws_ok(
+-- Should accept an omitted ticket types payload
+select lives_ok(
     $$select validate_event_ticket_types_payload(null)$$,
+    'Should accept an omitted ticket types payload'
+);
+
+-- Should accept an empty ticket types payload
+select lives_ok(
+    $$select validate_event_ticket_types_payload('[]'::jsonb)$$,
+    'Should accept an empty ticket types payload'
+);
+
+-- Should reject a non-array ticket types payload
+select throws_ok(
+    $$select validate_event_ticket_types_payload('{}'::jsonb)$$,
     'OCG01',
-    'events require at least one ticket type',
-    'Should reject an omitted ticket types payload'
+    'ticket_types must be an array',
+    'Should reject a non-array ticket types payload'
 );
 
 -- Should accept valid ticket types

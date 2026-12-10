@@ -61,8 +61,8 @@
                 hx-disabled-elt="#publish-event-button, #update-event-button"
                 data-action-url="/dashboard/group/events/{{ event.event_id }}/publish"
                 data-has-related-events="{{ event.has_related_events }}"
-                data-series-message="This event is part of a recurring series. What would you like to publish?"
-                data-single-message="Are you sure you wish to publish this event?"
+                data-series-message="{% if event.has_ticket_types() %}This event is part of a recurring series. What would you like to publish?{% else %}This event is part of a recurring series and has no tickets configured, so registration will remain closed until you add at least one ticket type. What would you like to publish?{% endif %}"
+                data-single-message="{% if event.has_ticket_types() %}Are you sure you wish to publish this event?{% else %}No tickets are configured for this event, so registration will remain closed until you add at least one ticket type. Are you sure you wish to publish this event?{% endif %}"
                 data-success-message="You have successfully published the event."
                 data-series-success-message="You have successfully published the events."
                 data-series-error-message="An error occurred publishing these events. Please try again later."
@@ -140,6 +140,11 @@
     {% endif -%}
     {% if event.canceled -%}
       {{ dashboard::permission_warning(message = "This event is canceled. Event details are read-only, but attendee and refund review tools remain available.", extra_classes = "col-span-full") -}}
+    {% endif -%}
+    {% if !event.canceled && !event.is_past() -%}
+      {{ event_form::no_tickets_warning(message = "No tickets are set up for this event. Registration will remain closed until you add at least one ticket type.",
+        hidden = event.has_ticket_types(),
+        show_action = !form.ticketing_read_only()) -}}
     {% endif -%}
   </div>
 

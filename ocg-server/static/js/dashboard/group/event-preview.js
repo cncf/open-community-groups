@@ -144,6 +144,11 @@ const collectEventPreviewContext = (pageRoot) => {
   const kindSelect = pageRoot.querySelector?.("#kind_id");
   const categorySelect = pageRoot.querySelector?.("#category_id");
   const sessionsSection = pageRoot.querySelector?.("sessions-section");
+  const ticketTypesEditor = getElementById(pageRoot, "ticket-types-ui");
+  const hasTicketTypes =
+    typeof ticketTypesEditor?.hasConfiguredTicketTypes === "function"
+      ? ticketTypesEditor.hasConfiguredTicketTypes()
+      : undefined;
   const cohosts = collectCohosts(
     pageRoot.querySelector?.("#cohosts-form cohosts-selector")?.getPreviewCohosts?.(),
   );
@@ -186,6 +191,7 @@ const collectEventPreviewContext = (pageRoot) => {
         name: firstValue(pageRoot.dataset?.groupName, dashboardContent?.dataset?.groupName),
         slug: firstValue(pageRoot.dataset?.groupSlug, dashboardContent?.dataset?.groupSlug),
       }),
+      has_ticket_types: hasTicketTypes,
       hosts: collectPeople(
         pageRoot.querySelector?.('user-search-selector[field-name="hosts"]')?.selectedUsers,
       ),

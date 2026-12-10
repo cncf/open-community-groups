@@ -1,4 +1,5 @@
 import { expect, test } from "../../../fixtures.js";
+import { cleanupEventsByIds } from "../../../data-graphs/events.js";
 import {
   TEST_EVENT_CATEGORY_IDS,
   TEST_PAYMENT_EVENT_IDS,
@@ -7,6 +8,7 @@ import {
 } from "../../../seed.js";
 import { queryE2eDatabase, restoreRow, snapshotRow } from "../../../database.js";
 import {
+  confirmAlert,
   futureDate,
   navigateToPath,
   selectTimezone,
@@ -19,6 +21,7 @@ import { fillEventVenue, fillMarkdownEditor } from "../../form-helpers.js";
 import {
   addDiscountCode,
   openEventUpdateFormByName,
+  openGroupEventsTabWithEvent,
   openPaymentsSection,
   waitForEventEditorAfterSave,
 } from "./helpers.js";
@@ -26,6 +29,8 @@ import {
   addTicketType,
   editTicketType,
   enableAutomaticMeetingCreation,
+  fillVirtualEventDraft,
+  openAddEventForm,
   openDetailsSection,
   setAutomaticMeetingCapacity,
 } from "./event-form-helpers.js";
@@ -329,10 +334,10 @@ test.describe("group dashboard event Tickets tab", () => {
     expect(submittedForm.get("tax_calculation_mode")).toBe("manual");
   });
 
-  test("ticket removal blocks the last tier and marks editable tiers for deletion", async ({
+  test("ticket removal allows removing the last tier and marks editable tiers for deletion", async ({
     organizerGroupPage,
   }) => {
-    // A one-tier event keeps its final ticket type in place.
+    // A one-tier event can remove its last ticket type and reveals the no-tickets warning.
     await navigateToPath(organizerGroupPage, "/dashboard/group?tab=events");
     await openEventUpdateFormByName(
       organizerGroupPage,
@@ -340,12 +345,14 @@ test.describe("group dashboard event Tickets tab", () => {
       TEST_TICKETING_EVENTS.migratedCapacity.id,
     );
     await openPaymentsSection(organizerGroupPage);
-    const lastTierDeleteButton = organizerGroupPage
+    const lastTierRow = organizerGroupPage
       .locator('#ticket-types-ui [data-ticketing-role="table-body"] tr')
-      .filter({ hasText: "General Admission" })
-      .locator('[data-ticketing-action="delete-ticket"]');
-    await expect(lastTierDeleteButton).toBeDisabled();
-    await expect(lastTierDeleteButton).toHaveAttribute("title", "Every event needs at least one ticket type");
+      .filter({ hasText: "General Admission" });
+    const lastTierDeleteButton = lastTierRow.locator('[data-ticketing-action="delete-ticket"]');
+    await expect(lastTierDeleteButton).toBeEnabled();
+    await lastTierDeleteButton.click();
+    await expect(lastTierRow).toHaveCount(0);
+    await expect(organizerGroupPage.locator("[data-no-tickets-warning]")).toBeVisible();
 
     // An editable tier can be marked for deletion without contacting the provider.
     await navigateToPath(organizerGroupPage, "/dashboard/group?tab=events");
@@ -387,10 +394,10 @@ test.describe("group dashboard event Tickets tab", () => {
       "Paid dashboard event used to cover admission tiers and discount codes.",
     );
     await setToggleChecked(organizerGroupPage.locator("#toggle_test_event"), true);
-    await setToggleChecked(organizerGroupPage.locator("#toggle_waitlist_enabled"), true);
 
-    // Configure a meeting-safe capacity before automatic meeting selection.
+    // Configure a meeting-safe capacity before enabling waitlist or automatic meetings.
     await setAutomaticMeetingCapacity(organizerGroupPage);
+    await setToggleChecked(organizerGroupPage.locator("#toggle_waitlist_enabled"), true);
 
     // Fill schedule and online meeting details.
     await organizerGroupPage.locator('button[data-section="date-venue"]').click();
@@ -571,6 +578,104 @@ test.describe("group dashboard event Tickets tab", () => {
     // Client-side validation never sent an event request or contacted the provider.
     organizerGroupPage.off("request", countEventAddRequests);
     expect(eventAddRequests).toBe(0);
+  });
+
+  test("organizer can publish an event without tickets and open registration later", async ({
+    organizerGroupPage,
+    owned,
+  }) => {
+    const eventName = uniqueName("Ticketless Event");
+
+    // Open Add Event and verify the no-tickets warning banner jumps to Tickets.
+    await openAddEventForm(organizerGroupPage);
+    const addWarning = organizerGroupPage.locator("[data-no-tickets-warning]");
+    await expect(addWarning).toBeVisible();
+    await addWarning.getByRole("button", { name: "Set up tickets" }).click();
+    await expect(organizerGroupPage.locator('button[data-section="payments"]')).toHaveAttribute(
+      "data-active",
+      "true",
+    );
+    await expect(organizerGroupPage.locator("#add-ticket-type-button")).toBeFocused();
+    await expect(organizerGroupPage.locator("#ticket-types-ui")).toContainText(
+      "No ticket types configured yet.",
+    );
+
+    // Fill a virtual draft without adding any ticket types and save.
+    await openDetailsSection(organizerGroupPage);
+    await fillVirtualEventDraft(organizerGroupPage, eventName, { days: 295 });
+    await waitForActionResponse(
+      organizerGroupPage,
+      () => organizerGroupPage.locator("#pending-changes-alert:not(.hidden) #add-event-button").click(),
+      { method: "POST", status: 201, urlIncludes: "/dashboard/group/events/add" },
+    );
+    const eventId = owned.track(await waitForEventEditorAfterSave(organizerGroupPage), (id) =>
+      cleanupEventsByIds([id]),
+    );
+
+    // Update Event keeps the no-tickets warning visible until a ticket tier is added.
+    await expect(organizerGroupPage.locator("[data-no-tickets-warning]")).toBeVisible();
+
+    // Events list displays a visible "No tickets" warning badge for this upcoming event.
+    const eventRow = await openGroupEventsTabWithEvent(organizerGroupPage, eventName);
+    await expect(eventRow.locator(".badge-warning:visible", { hasText: "No tickets" })).toHaveCount(1);
+
+    // Reopen the draft and publish it, confirming the explicit no-tickets warning dialog.
+    await openEventUpdateFormByName(organizerGroupPage, eventName, eventId);
+    await organizerGroupPage.locator("#publish-event-button").click();
+    await waitForEventEditorAfterSave(
+      organizerGroupPage,
+      () =>
+        confirmAlert(organizerGroupPage, {
+          message:
+            "No tickets are configured for this event, so registration will remain closed until you add at least one ticket type.",
+        }),
+      {
+        eventId,
+        method: "PUT",
+        pathname: `/dashboard/group/events/${eventId}/publish`,
+      },
+    );
+
+    // Visit the public event page and confirm registration is shown as not open yet.
+    const publicHref = await organizerGroupPage
+      .locator("a", { hasText: "Public page" })
+      .first()
+      .getAttribute("href");
+    expect(publicHref).toBeTruthy();
+    await navigateToPath(organizerGroupPage, publicHref);
+    const attendBtn = organizerGroupPage
+      .locator('[data-attendance-container] [data-attendance-role="attend-btn"]')
+      .first();
+    await expect(attendBtn).toBeVisible();
+    await expect(attendBtn).toBeDisabled();
+    await expect(attendBtn).toContainText("Registration not open");
+    await expect(attendBtn).toHaveAttribute("title", "Registration is not open yet.");
+
+    // Return to the editor, add a free ticket type, and verify registration opens.
+    await navigateToPath(organizerGroupPage, "/dashboard/group?tab=events");
+    await openEventUpdateFormByName(organizerGroupPage, eventName, eventId);
+    await openPaymentsSection(organizerGroupPage);
+    await addTicketType(organizerGroupPage, {
+      description: "Free community ticket.",
+      priceWindows: [{ amount: "0" }],
+      seatsTotal: "25",
+      title: "General Admission",
+    });
+    await expect(organizerGroupPage.locator("[data-no-tickets-warning]")).toBeHidden();
+    await waitForEventEditorAfterSave(
+      organizerGroupPage,
+      () => organizerGroupPage.locator("#update-event-button").click(),
+      {
+        eventId,
+        method: "PUT",
+        urlIncludes: `/dashboard/group/events/${eventId}/update`,
+      },
+    );
+
+    await navigateToPath(organizerGroupPage, publicHref);
+    await expect(attendBtn).toBeVisible();
+    await expect(attendBtn).toBeEnabled();
+    await expect(attendBtn).not.toContainText("Registration not open");
   });
 });
 

@@ -933,6 +933,24 @@ fn test_page_renders_session_speakers_featured_first() {
     assert!(!html.contains("&#34;blank-speaker&#34;"));
 }
 
+#[test]
+fn test_page_renders_registration_not_open_when_no_ticket_types() {
+    let mut page = sample_upcoming_page(Los_Angeles);
+    page.event.has_ticket_types = false;
+    page.event.ticket_types = None;
+    page.event.registration_starts_at = Some(Utc.with_ymd_and_hms(2000, 1, 1, 0, 0, 0).unwrap());
+    page.event.registration_ends_at = Some(Utc.with_ymd_and_hms(2099, 5, 1, 0, 0, 0).unwrap());
+
+    let html = page.render().unwrap();
+    let container = opening_tag_with(&html, "data-attendance-container");
+    let attendees_caption = opening_tag_with(&html, r#"data-availability-caption="attendees""#);
+
+    assert!(container.contains(r#"data-has-ticket-types="false""#));
+    assert!(attendees_caption.contains("hidden"));
+    assert!(html.contains("Registration not open"));
+    assert!(!html.contains("Registration is open until"));
+}
+
 // Helpers.
 
 /// Returns the value of the named attribute in a rendered opening tag.

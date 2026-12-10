@@ -100,6 +100,23 @@ export const initializeSharedEventPageControls = ({
     });
   }
 
+  // Allow section-jump buttons in page notices to activate their target tab
+  pageRoot.querySelectorAll("[data-section-jump]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const targetSection = button.dataset.sectionJump;
+      if (targetSection) {
+        displayActiveSection(targetSection);
+        const focusSelector = button.dataset.sectionJumpFocus;
+        if (focusSelector) {
+          const focusTarget = pageRoot.querySelector(focusSelector);
+          if (focusTarget instanceof HTMLElement && !focusTarget.hasAttribute("disabled")) {
+            focusTarget.focus();
+          }
+        }
+      }
+    });
+  });
+
   bindSharedEventDateFieldListeners({
     pageRoot,
     syncSessionsDateRange,

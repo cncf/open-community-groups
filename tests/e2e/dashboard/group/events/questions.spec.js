@@ -7,8 +7,13 @@ import {
   waitForAttendanceState,
 } from "../../../site/event/helpers.js";
 import { navigateToPath, setToggleChecked, uniqueName, waitForActionResponse } from "../../../utils.js";
-import { fillVirtualEventDraft, openAddEventForm, publishCurrentEvent } from "./event-form-helpers.js";
-import { waitForEventEditorAfterSave } from "./helpers.js";
+import {
+  addTicketType,
+  fillVirtualEventDraft,
+  openAddEventForm,
+  publishCurrentEvent,
+} from "./event-form-helpers.js";
+import { openPaymentsSection, waitForEventEditorAfterSave } from "./helpers.js";
 
 test.describe("group dashboard event registration questions", () => {
   test("organizer can configure questions that members must answer before RSVP", async ({
@@ -19,11 +24,18 @@ test.describe("group dashboard event registration questions", () => {
     const eventName = uniqueName("Registration Questions");
     let publicEventPath = "";
 
-    // Create a draft event and open the registration questions editor.
+    // Create a draft event with one free ticket tier and open the registration questions editor.
     await openAddEventForm(organizerGroupPage);
     await fillVirtualEventDraft(organizerGroupPage, eventName, {
       days: 370,
       meetingUrl: "https://meet.example.com/e2e-question-editor",
+    });
+    await openPaymentsSection(organizerGroupPage);
+    await addTicketType(organizerGroupPage, {
+      description: "Free registration tier.",
+      priceWindows: [{ amount: "0" }],
+      seatsTotal: "50",
+      title: "General Admission",
     });
     await organizerGroupPage.locator('button[data-section="questions"]').click();
     const editor = organizerGroupPage.locator("questions-editor");

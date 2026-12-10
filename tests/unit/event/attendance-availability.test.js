@@ -597,4 +597,46 @@ describe("attendance availability", () => {
       expect(document.querySelector("[data-availability-summary]").textContent).to.equal("4 spots left");
     });
   });
+
+  it("writes has_ticket_types onto the attendance container dataset", () => {
+    document.body.innerHTML = `<div data-attendance-container data-has-ticket-types="true"></div>`;
+    const container = document.querySelector("[data-attendance-container]");
+
+    renderAttendanceAvailability(container, {
+      capacity: null,
+      canceled: false,
+      has_sellable_ticket_types: false,
+      has_ticket_types: false,
+      remaining_capacity: null,
+      ticket_types: [],
+    });
+
+    expect(container.dataset.hasTicketTypes).to.equal("false");
+
+    renderAttendanceAvailability(container, {
+      capacity: 10,
+      canceled: false,
+      has_sellable_ticket_types: true,
+      has_ticket_types: true,
+      remaining_capacity: 10,
+      ticket_types: [],
+    });
+
+    expect(container.dataset.hasTicketTypes).to.equal("true");
+  });
+
+  it("preserves data-has-ticket-types when availability omits has_ticket_types", () => {
+    document.body.innerHTML = `<div data-attendance-container data-has-ticket-types="false"></div>`;
+    const container = document.querySelector("[data-attendance-container]");
+
+    renderAttendanceAvailability(container, {
+      capacity: null,
+      canceled: false,
+      has_sellable_ticket_types: false,
+      remaining_capacity: null,
+      ticket_types: [],
+    });
+
+    expect(container.dataset.hasTicketTypes).to.equal("false");
+  });
 });

@@ -1,13 +1,31 @@
 import { expect } from "@open-wc/testing";
 
+import { confirmAction, showSuccessAlert } from "/static/js/common/alerts.js";
 import { markDatasetReady } from "/static/js/common/dom.js";
 import {
   clearRestoredLoadingState,
   initializeNavigationState,
   isNavigationSwap,
 } from "/static/js/common/navigation-state.js";
+import { VENDOR_BUNDLES } from "/__ocg__/vendor-bundles.js";
 import { waitForMicrotask } from "/tests/unit/test-utils/async.js";
 import { resetDom, trackAddedEventListeners } from "/tests/unit/test-utils/dom.js";
+
+const SWAL_ROOT_CLASSES = ["swal2-shown", "swal2-height-auto", "swal2-no-backdrop", "swal2-toast-shown"];
+
+/** Loads the bundled SweetAlert2 script once and returns its global constructor. */
+const loadBundledSweetAlert = async () => {
+  if (!globalThis.Sweetalert2) {
+    await new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.addEventListener("load", resolve, { once: true });
+      script.addEventListener("error", reject, { once: true });
+      script.src = `/ocg-server${VENDOR_BUNDLES.sweetalert2}`;
+      document.head.append(script);
+    });
+  }
+  return globalThis.Sweetalert2;
+};
 
 describe("navigation state", () => {
   let listeners;
@@ -29,6 +47,8 @@ describe("navigation state", () => {
   afterEach(() => {
     listeners.restore();
     globalThis.Swal = originalSwal;
+    document.documentElement.classList.remove(...SWAL_ROOT_CLASSES);
+    document.body.classList.remove(...SWAL_ROOT_CLASSES);
     resetDom();
   });
 
@@ -70,6 +90,162 @@ describe("navigation state", () => {
     expect(document.querySelector("[data-actions-menu]").open).to.equal(false);
     expect(document.querySelector('[role="dialog"]').classList.contains("hidden")).to.equal(true);
     expect(document.body.style.overflow).to.equal("");
+  });
+
+  it("strips orphaned SweetAlert2 root classes when no popup remains", () => {
+    // Simulate stale SweetAlert2 classes left on root elements after popup removal.
+    document.documentElement.classList.add("swal2-shown", "swal2-height-auto");
+    document.body.classList.add("swal2-shown", "swal2-height-auto", "swal2-no-backdrop");
+    globalThis.Swal = {
+      close: () => {
+        swalCloseCount += 1;
+      },
+      getPopup: () => null,
+    };
+    initializeNavigationState();
+
+    document.dispatchEvent(
+      new CustomEvent("htmx:beforeSwap", {
+        detail: { target: document.body },
+      }),
+    );
+
+    expect(swalCloseCount).to.equal(1);
+    expect(document.documentElement.classList.contains("swal2-shown")).to.equal(false);
+    expect(document.documentElement.classList.contains("swal2-height-auto")).to.equal(false);
+    expect(document.body.classList.contains("swal2-shown")).to.equal(false);
+    expect(document.body.classList.contains("swal2-height-auto")).to.equal(false);
+    expect(document.body.classList.contains("swal2-no-backdrop")).to.equal(false);
+  });
+
+  it("clears bundled SweetAlert2 scroll lock and aria-hidden before a body swap", async () => {
+    const sweetAlert = await loadBundledSweetAlert();
+    globalThis.Swal = sweetAlert;
+    document.body.innerHTML = '<main id="page-root">Content</main>';
+    initializeNavigationState();
+
+    try {
+      const confirmation = confirmAction({
+        confirmText: "Leave",
+        message: "Leave without saving?",
+      });
+      expect(document.body.classList.contains("swal2-shown")).to.equal(true);
+      expect(document.getElementById("page-root").getAttribute("aria-hidden")).to.equal("true");
+
+      // Confirm and immediately run a body swap before the 150ms hide animation ends.
+      sweetAlert.getConfirmButton().click();
+      expect(await confirmation).to.equal(true);
+      document.dispatchEvent(
+        new CustomEvent("htmx:beforeSwap", {
+          detail: { target: document.body },
+        }),
+      );
+
+      expect(document.querySelector(".swal2-container")).to.equal(null);
+      expect(document.documentElement.classList.contains("swal2-shown")).to.equal(false);
+      expect(document.body.classList.contains("swal2-shown")).to.equal(false);
+      expect(document.getElementById("page-root").hasAttribute("aria-hidden")).to.equal(false);
+    } finally {
+      sweetAlert.close();
+      sweetAlert.getPopup()?.dispatchEvent(new Event("animationend"));
+      document.querySelectorAll(".swal2-container").forEach((container) => container.remove());
+    }
+  });
+
+  it("cleans up bundled SweetAlert2 before HTMX captures a history snapshot", async () => {
+    const sweetAlert = await loadBundledSweetAlert();
+    globalThis.Swal = sweetAlert;
+    document.body.innerHTML = '<main id="events-root">Events</main>';
+    initializeNavigationState();
+
+    try {
+      const confirmation = confirmAction({
+        confirmText: "Yes",
+        message: "Publish this event?",
+      });
+      expect(document.getElementById("events-root").getAttribute("aria-hidden")).to.equal("true");
+
+      // Simulate browser Back/Forward triggering history save while the dialog is open.
+      document.body.dispatchEvent(
+        new CustomEvent("htmx:beforeHistorySave", {
+          bubbles: true,
+          detail: { historyElt: document.body },
+        }),
+      );
+      const snapshot = document.body.cloneNode(true);
+      expect(await confirmation).to.equal(false);
+
+      expect(snapshot.querySelector(".swal2-container")).to.equal(null);
+      expect(snapshot.querySelector("#events-root").hasAttribute("aria-hidden")).to.equal(false);
+      expect(document.documentElement.classList.contains("swal2-shown")).to.equal(false);
+      expect(document.body.classList.contains("swal2-shown")).to.equal(false);
+    } finally {
+      sweetAlert.close();
+      sweetAlert.getPopup()?.dispatchEvent(new Event("animationend"));
+      document.querySelectorAll(".swal2-container").forEach((container) => container.remove());
+    }
+  });
+
+  it("keeps a live bundled SweetAlert2 alert open during a partial refresh history save", async () => {
+    const sweetAlert = await loadBundledSweetAlert();
+    globalThis.Swal = sweetAlert;
+    document.body.innerHTML = '<div id="dashboard-content"></div>';
+    initializeNavigationState();
+
+    try {
+      showSuccessAlert("Refund requeued.");
+      expect(sweetAlert.isVisible()).to.equal(true);
+
+      // A partial #dashboard-content refresh with HX-Push-Url fires beforeSwap then beforeHistorySave.
+      document.dispatchEvent(
+        new CustomEvent("htmx:beforeSwap", {
+          detail: { target: document.getElementById("dashboard-content") },
+        }),
+      );
+      document.body.dispatchEvent(
+        new CustomEvent("htmx:beforeHistorySave", {
+          bubbles: true,
+          detail: { historyElt: document.body },
+        }),
+      );
+
+      expect(sweetAlert.isVisible()).to.equal(true);
+      expect(document.querySelector(".swal2-container")).to.not.equal(null);
+    } finally {
+      sweetAlert.close();
+      sweetAlert.getPopup()?.dispatchEvent(new Event("animationend"));
+      document.querySelectorAll(".swal2-container").forEach((container) => container.remove());
+    }
+  });
+
+  ["htmx:historyCacheHit", "htmx:historyCacheMissLoad"].forEach((restoreEventName) => {
+    it(`closes an open bundled SweetAlert2 dialog before ${restoreEventName} swaps the DOM`, async () => {
+      const sweetAlert = await loadBundledSweetAlert();
+      globalThis.Swal = sweetAlert;
+      document.body.innerHTML = '<main id="editor-root" hx-history="false">Editor</main>';
+      initializeNavigationState();
+
+      try {
+        const confirmation = confirmAction({
+          confirmText: "Yes",
+          message: "Publish this event?",
+        });
+        expect(document.body.classList.contains("swal2-shown")).to.equal(true);
+
+        // Navigating Back from an hx-history="false" page skips beforeHistorySave and beforeSwap.
+        document.body.dispatchEvent(new CustomEvent(restoreEventName, { bubbles: true }));
+        expect(await confirmation).to.equal(false);
+
+        expect(document.querySelector(".swal2-container")).to.equal(null);
+        expect(document.documentElement.classList.contains("swal2-shown")).to.equal(false);
+        expect(document.body.classList.contains("swal2-shown")).to.equal(false);
+        expect(document.getElementById("editor-root").hasAttribute("aria-hidden")).to.equal(false);
+      } finally {
+        sweetAlert.close();
+        sweetAlert.getPopup()?.dispatchEvent(new Event("animationend"));
+        document.querySelectorAll(".swal2-container").forEach((container) => container.remove());
+      }
+    });
   });
 
   it("keeps the alert open for a marked layout refresher", () => {

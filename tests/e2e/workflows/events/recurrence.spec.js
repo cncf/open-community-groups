@@ -317,10 +317,16 @@ const selectScopedAction = async (page, row, action, scopeButtonName) => {
   await actionButton.click();
 
   const seriesConfirmationDialog = page.locator(".swal2-popup");
+  // The series has no ticket types, so its publish dialog also warns that registration stays closed.
+  const expectedConfirmationMessages = {
+    cancel:
+      "Canceling is permanent. Attendee registrations are canceled immediately, and full refunds for eligible paid purchases are queued and may take time to process. Which events would you like to cancel?",
+    publish:
+      "This event is part of a recurring series and has no tickets configured, so registration will remain closed until you add at least one ticket type. What would you like to publish?",
+  };
   const expectedConfirmationMessage =
-    action === "cancel"
-      ? "Canceling is permanent. Attendee registrations are canceled immediately, and full refunds for eligible paid purchases are queued and may take time to process. Which events would you like to cancel?"
-      : `This event is part of a recurring series. What would you like to ${action}?`;
+    expectedConfirmationMessages[action] ??
+    `This event is part of a recurring series. What would you like to ${action}?`;
   await expect(seriesConfirmationDialog).toContainText(expectedConfirmationMessage);
 
   await waitForActionResponse(

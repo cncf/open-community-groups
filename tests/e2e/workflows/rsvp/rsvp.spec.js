@@ -1,6 +1,6 @@
 import { expect, test } from "../../fixtures.js";
 
-import { createApprovalRequiredEvent } from "../../dashboard/group/events/helpers.js";
+import { createApprovalRequiredEvent } from "../../dashboard/group/events/event-form-helpers.js";
 import { cleanupEventsByIds } from "../../data-graphs/events.js";
 import { TEST_COMMUNITY_NAME, TEST_USER_IDS } from "../../seed.js";
 import {

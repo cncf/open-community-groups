@@ -1834,4 +1834,31 @@ describe("dashboard group attendees", () => {
       icon: "error",
     });
   });
+
+  it("shows empty-ticket guidance and disables invitation submit when no ticket select is rendered", () => {
+    document.body.innerHTML = `
+      <div id="attendees-content">
+        <button id="open-attendee-invitation-modal" type="button">Invite</button>
+        <div id="attendee-invitation-modal" class="hidden"></div>
+        <button id="close-attendee-invitation-modal" type="button">Close</button>
+        <button id="cancel-attendee-invitation" type="button">Cancel</button>
+        <div id="overlay-attendee-invitation-modal"></div>
+        <form id="attendee-invitation-form">
+          <div id="attendee-invitation-search"></div>
+          <p data-attendee-invitation-ticket-empty class="hidden">
+            No ticket types are configured for this event yet.
+          </p>
+          <button id="submit-attendee-invitation" type="submit">Send invitation</button>
+        </form>
+      </div>
+    `;
+
+    initializeAttendeesUi();
+    document.getElementById("open-attendee-invitation-modal").click();
+
+    const emptyNotice = document.querySelector("[data-attendee-invitation-ticket-empty]");
+    const submitButton = document.getElementById("submit-attendee-invitation");
+    expect(emptyNotice.classList.contains("hidden")).to.equal(false);
+    expect(submitButton.disabled).to.equal(true);
+  });
 });

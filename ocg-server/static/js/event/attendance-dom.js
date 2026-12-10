@@ -201,6 +201,7 @@ export const getAttendanceMeta = (container) => {
     container?.dataset?.hasSoldOutTicketTypes !== undefined
       ? container.dataset.hasSoldOutTicketTypes === "true"
       : Array.from(ticketTypeOptions || []).some((option) => option.dataset.ticketSoldOut === "true");
+  const hasTicketTypes = container?.dataset?.hasTicketTypes !== "false";
   const hasVisibleTicketTypes =
     container?.dataset?.hasVisibleTicketTypes !== undefined
       ? container.dataset.hasVisibleTicketTypes === "true"
@@ -228,6 +229,7 @@ export const getAttendanceMeta = (container) => {
     canceled,
     hasNoCapacity,
     hasSoldOutTicketTypes,
+    hasTicketTypes,
     hasVisibleTicketTypes,
     isSoldOut,
     isPastEvent,

@@ -5,7 +5,7 @@
 -- ============================================================================
 
 begin;
-select plan(15);
+select plan(17);
 
 -- ============================================================================
 -- VARIABLES
@@ -39,12 +39,16 @@ select plan(15);
 \set groupID 'ab1b0000-0000-0000-0000-00000000001a'
 \set lastTierEventID 'ab1b0000-0000-0000-0000-00000000001e'
 \set lastTierTicketTypeID 'ab1b0000-0000-0000-0000-00000000001f'
+\set movedLastTierEventID 'ab1b0000-0000-0000-0000-000000000023'
+\set movedLastTierTicketTypeID 'ab1b0000-0000-0000-0000-000000000024'
 \set pairedTierEventID 'ab1b0000-0000-0000-0000-000000000020'
 \set repricedEventID 'ab1b0000-0000-0000-0000-00000000001b'
 \set repricedPriceWindowID 'ab1b0000-0000-0000-0000-00000000001c'
 \set repricedTicketTypeID 'ab1b0000-0000-0000-0000-00000000001d'
 \set spareTierEventID 'ab1b0000-0000-0000-0000-000000000021'
 \set spareTierTicketTypeID 'ab1b0000-0000-0000-0000-000000000022'
+\set waitlistLastTierEventID 'ab1b0000-0000-0000-0000-000000000025'
+\set waitlistLastTierTicketTypeID 'ab1b0000-0000-0000-0000-000000000026'
 
 -- ============================================================================
 -- SEED DATA
@@ -80,9 +84,13 @@ values (:'discountsRemainEventID', 'Discounts remain event', :'eventCategoryID',
 insert into event (event_id, description, event_category_id, event_kind_id, group_id, name, slug, timezone)
 values (:'freeEventID', 'Free event', :'eventCategoryID', 'virtual', :'groupID', 'Free Event', 'free-event', 'UTC');
 
--- Free event whose only ticket tier is deleted or moved away
+-- Free event whose only ticket tier is deleted
 insert into event (event_id, description, event_category_id, event_kind_id, group_id, name, slug, timezone)
 values (:'lastTierEventID', 'Last tier event', :'eventCategoryID', 'virtual', :'groupID', 'Last Tier Event', 'last-tier-event', 'UTC');
+
+-- Free event whose only ticket tier is moved away
+insert into event (event_id, description, event_category_id, event_kind_id, group_id, name, slug, timezone)
+values (:'movedLastTierEventID', 'Moved last tier event', :'eventCategoryID', 'virtual', :'groupID', 'Moved Last Tier Event', 'moved-last-tier-event', 'UTC');
 
 -- Free event that receives positive pricing and a payment currency together
 insert into event (event_id, description, event_category_id, event_kind_id, group_id, name, slug, timezone)
@@ -91,6 +99,10 @@ values (:'repricedEventID', 'Repriced event', :'eventCategoryID', 'virtual', :'g
 -- Free event that receives a moved ticket tier
 insert into event (event_id, description, event_category_id, event_kind_id, group_id, name, slug, timezone)
 values (:'spareTierEventID', 'Spare tier event', :'eventCategoryID', 'virtual', :'groupID', 'Spare Tier Event', 'spare-tier-event', 'UTC');
+
+-- Waitlist-enabled event whose last ticket tier is deleted
+insert into event (event_id, description, event_category_id, event_kind_id, group_id, name, slug, timezone, waitlist_enabled)
+values (:'waitlistLastTierEventID', 'Waitlist last tier event', :'eventCategoryID', 'virtual', :'groupID', 'Waitlist Last Tier Event', 'waitlist-last-tier-event', 'UTC', true);
 
 -- Discount code of the cleared event
 insert into event_discount_code (event_discount_code_id, event_id, code, kind, title, amount_minor)
@@ -128,9 +140,13 @@ values (:'discountsRemainTicketTypeID', :'discountsRemainEventID', 1, 10, 'Gener
 insert into event_ticket_type (event_ticket_type_id, event_id, "order", seats_total, title)
 values (:'freeTicketTypeID', :'freeEventID', 1, 10, 'General admission');
 
--- Only ticket tier of the event whose last tier is deleted or moved away
+-- Only ticket tier of the event whose last tier is deleted
 insert into event_ticket_type (event_ticket_type_id, event_id, "order", seats_total, title)
 values (:'lastTierTicketTypeID', :'lastTierEventID', 1, 10, 'General admission');
+
+-- Only ticket tier of the event whose last tier is moved away
+insert into event_ticket_type (event_ticket_type_id, event_id, "order", seats_total, title)
+values (:'movedLastTierTicketTypeID', :'movedLastTierEventID', 1, 10, 'General admission');
 
 -- Ticket tier of the repriced event
 insert into event_ticket_type (event_ticket_type_id, event_id, "order", seats_total, title)
@@ -139,6 +155,10 @@ values (:'repricedTicketTypeID', :'repricedEventID', 1, 10, 'General admission')
 -- Ticket tier of the event that receives a moved tier
 insert into event_ticket_type (event_ticket_type_id, event_id, "order", seats_total, title)
 values (:'spareTierTicketTypeID', :'spareTierEventID', 1, 10, 'General admission');
+
+-- Only ticket tier of the waitlist-enabled event
+insert into event_ticket_type (event_ticket_type_id, event_id, "order", seats_total, title)
+values (:'waitlistLastTierTicketTypeID', :'waitlistLastTierEventID', 1, 10, 'General admission');
 
 -- Positive price window of the cleared event
 insert into event_ticket_price_window (amount_minor, event_ticket_price_window_id, event_ticket_type_id)
@@ -287,12 +307,10 @@ select throws_ok(
     'Should reject a positive ticket tier moved to an event without a payment currency'
 );
 
--- Should reject deleting an event's last ticket tier
-select throws_ok(
+-- Should accept deleting an event's last ticket tier
+select lives_ok(
     format($$delete from event_ticket_type where event_ticket_type_id = %L::uuid$$, :'lastTierTicketTypeID'),
-    'OCG01',
-    'events require at least one ticket type',
-    'Should reject deleting an event''s last ticket tier'
+    'Should accept deleting an event''s last ticket tier'
 );
 
 -- Should reject discount codes when the event has no positive ticket pricing
@@ -309,20 +327,18 @@ select throws_ok(
     'Should reject discount codes when the event has no positive ticket pricing'
 );
 
--- Should reject moving an event's last ticket tier to another event
-select throws_ok(
+-- Should accept moving an event's last ticket tier to another event
+select lives_ok(
     format(
         $$update event_ticket_type set event_id = %L::uuid where event_ticket_type_id = %L::uuid$$,
         :'spareTierEventID',
-        :'lastTierTicketTypeID'
+        :'movedLastTierTicketTypeID'
     ),
-    'OCG01',
-    'events require at least one ticket type',
-    'Should reject moving an event''s last ticket tier to another event'
+    'Should accept moving an event''s last ticket tier to another event'
 );
 
--- Should reject persisting an event without a ticket tier
-select throws_ok(
+-- Should accept persisting an event without a ticket tier
+select lives_ok(
     format(
         $$
             insert into event (event_id, description, event_category_id, event_kind_id, group_id, name, slug, timezone)
@@ -331,9 +347,7 @@ select throws_ok(
         :'eventCategoryID',
         :'groupID'
     ),
-    'OCG01',
-    'events require at least one ticket type',
-    'Should reject persisting an event without a ticket tier'
+    'Should accept persisting an event without a ticket tier'
 );
 
 -- Should reject positive pricing without a payment currency
@@ -378,6 +392,29 @@ select throws_ok(
     'P0001',
     'unsupported event ticketing consistency trigger table: ticketing_probe',
     'Should reject wiring the trigger to an unsupported table'
+);
+
+-- Should reject deleting the last ticket tier of a waitlist-enabled event
+select throws_ok(
+    format($$delete from event_ticket_type where event_ticket_type_id = %L::uuid$$, :'waitlistLastTierTicketTypeID'),
+    'OCG01',
+    'waitlist enabled events must define a capacity',
+    'Should reject deleting the last ticket tier of a waitlist-enabled event'
+);
+
+-- Should reject inserting a waitlist-enabled event without a ticket tier
+select throws_ok(
+    format(
+        $$
+            insert into event (event_id, description, event_category_id, event_kind_id, group_id, name, slug, timezone, waitlist_enabled)
+            values (gen_random_uuid(), 'Waitlist tierless event', %L::uuid, 'virtual', %L::uuid, 'Waitlist Tierless Event', 'waitlist-tierless-event', 'UTC', true)
+        $$,
+        :'eventCategoryID',
+        :'groupID'
+    ),
+    'OCG01',
+    'waitlist enabled events must define a capacity',
+    'Should reject inserting a waitlist-enabled event without a ticket tier'
 );
 
 -- ============================================================================

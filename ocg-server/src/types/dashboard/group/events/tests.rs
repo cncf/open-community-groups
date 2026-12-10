@@ -582,7 +582,7 @@ fn test_to_db_payload_serializes_dated_ticketing_timestamps_as_utc_z() {
 }
 
 #[test]
-fn test_to_db_payload_sets_ticketing_keys_to_null_when_inputs_are_present_but_empty() {
+fn test_to_db_payload_sets_present_empty_ticketing_keys() {
     let mut event = sample_event();
     event.discount_codes_present = Some(true);
     event.ticket_types_present = Some(true);
@@ -590,7 +590,7 @@ fn test_to_db_payload_sets_ticketing_keys_to_null_when_inputs_are_present_but_em
     let payload = event.to_db_payload().unwrap();
 
     assert_eq!(payload["discount_codes"], Value::Null);
-    assert_eq!(payload["ticket_types"], Value::Null);
+    assert_eq!(payload["ticket_types"], serde_json::json!([]));
 }
 
 #[test]

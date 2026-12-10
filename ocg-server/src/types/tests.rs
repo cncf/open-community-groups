@@ -569,6 +569,7 @@ pub(crate) fn sample_event_summary(event_id: Uuid) -> EventSummary {
         has_external_payment: false,
         has_registration_questions: false,
         has_related_events: false,
+        has_ticket_types: true,
         kind: EventKind::Virtual,
         logo_url: "https://example.test/logo.png".to_string(),
         name: "Sample Event".to_string(),

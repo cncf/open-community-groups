@@ -209,6 +209,9 @@ const updateAvailabilityMeta = (container, availability) => {
   container.dataset.attendeeMeetingAccessOpen = String(availability.is_live === true);
   container.dataset.canceled = String(availability.canceled === true);
   container.dataset.hasSoldOutTicketTypes = String(availability.has_sold_out_ticket_types === true);
+  if (typeof availability.has_ticket_types === "boolean") {
+    container.dataset.hasTicketTypes = String(availability.has_ticket_types);
+  }
   container.dataset.hasVisibleTicketTypes = String(availability.has_visible_ticket_types === true);
   container.dataset.isPast = String(availability.is_past === true);
   container.dataset.isSimpleRsvp = String(availability.is_simple_rsvp === true);

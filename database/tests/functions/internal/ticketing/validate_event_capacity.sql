@@ -5,7 +5,7 @@
 -- ============================================================================
 
 begin;
-select plan(10);
+select plan(14);
 
 -- ============================================================================
 -- VARIABLES
@@ -13,6 +13,7 @@ select plan(10);
 
 \set communityID '3a410000-0000-0000-0000-000000000001'
 \set eventCategoryID '3a410000-0000-0000-0000-000000000002'
+\set eventEmptyID '3a410000-0000-0000-0000-000000000015'
 \set eventID '3a410000-0000-0000-0000-000000000003'
 \set eventManualOverCapacityID '3a410000-0000-0000-0000-000000000004'
 \set eventQuestionsID '3a410000-0000-0000-0000-000000000005'
@@ -51,6 +52,13 @@ select fx_event(:'eventID', :'groupID', :'eventCategoryID', jsonb_build_object(
     'ends_at', '2030-01-01 11:00:00+00',
     'event_kind_id', 'virtual',
     'starts_at', '2030-01-01 10:00:00+00'
+));
+
+-- Event with no attendees used to verify clearing capacity
+select fx_event(:'eventEmptyID', :'groupID', :'eventCategoryID', jsonb_build_object(
+    'capacity', 10,
+    'event_kind_id', 'virtual',
+    'starts_at', '2030-01-02 10:00:00+00'
 ));
 
 -- Event with pending registration-question attendee used for capacity counting
@@ -92,8 +100,10 @@ insert into event_attendee (event_id, user_id, manually_invited, status) values
 -- Should reject capacity above the meeting provider limit
 select throws_ok(
     $$select validate_event_capacity(
-        '{"capacity": 200, "meeting_requested": true, "meeting_provider_id": "zoom"}'::jsonb,
-        '{"zoom": {"max_duration_minutes": 720, "max_participants": 100, "min_duration_minutes": 5}}'::jsonb
+        '{"meeting_requested": true, "meeting_provider_id": "zoom"}'::jsonb,
+        '{"zoom": {"max_duration_minutes": 720, "max_participants": 100, "min_duration_minutes": 5}}'::jsonb,
+        null,
+        200
     )$$,
     'OCG01',
     'event capacity (200) exceeds maximum participants allowed (100)',
@@ -103,8 +113,10 @@ select throws_ok(
 -- Should accept capacity within the meeting provider limit
 select lives_ok(
     $$select validate_event_capacity(
-        '{"capacity": 100, "meeting_requested": true, "meeting_provider_id": "zoom"}'::jsonb,
-        '{"zoom": {"max_duration_minutes": 720, "max_participants": 100, "min_duration_minutes": 5}}'::jsonb
+        '{"meeting_requested": true, "meeting_provider_id": "zoom"}'::jsonb,
+        '{"zoom": {"max_duration_minutes": 720, "max_participants": 100, "min_duration_minutes": 5}}'::jsonb,
+        null,
+        100
     )$$,
     'Should accept capacity within the meeting provider limit'
 );
@@ -112,8 +124,10 @@ select lives_ok(
 -- Should ignore provider limits when no meeting is requested
 select lives_ok(
     $$select validate_event_capacity(
-        '{"capacity": 200, "meeting_requested": false}'::jsonb,
-        '{"zoom": {"max_duration_minutes": 720, "max_participants": 100, "min_duration_minutes": 5}}'::jsonb
+        '{"meeting_requested": false}'::jsonb,
+        '{"zoom": {"max_duration_minutes": 720, "max_participants": 100, "min_duration_minutes": 5}}'::jsonb,
+        null,
+        200
     )$$,
     'Should ignore provider limits when no meeting is requested'
 );
@@ -121,8 +135,10 @@ select lives_ok(
 -- Should accept any capacity for a requested meeting when no limits are configured
 select lives_ok(
     $$select validate_event_capacity(
-        '{"capacity": 1000, "meeting_requested": true, "meeting_provider_id": "zoom"}'::jsonb,
-        null
+        '{"meeting_requested": true, "meeting_provider_id": "zoom"}'::jsonb,
+        null,
+        null,
+        1000
     )$$,
     'Should accept any capacity for a requested meeting when no limits are configured'
 );
@@ -144,9 +160,10 @@ select throws_ok(
 select throws_ok(
     format(
         $$select validate_event_capacity(
-            '{"capacity": 2}'::jsonb,
+            '{}'::jsonb,
             null,
-            '%s'::uuid
+            '%s'::uuid,
+            2
         )$$,
         :'eventID'
     ),
@@ -159,9 +176,10 @@ select throws_ok(
 select lives_ok(
     format(
         $$select validate_event_capacity(
-            '{"capacity": 3}'::jsonb,
+            '{}'::jsonb,
             null,
-            '%s'::uuid
+            '%s'::uuid,
+            3
         )$$,
         :'eventID'
     ),
@@ -171,7 +189,7 @@ select lives_ok(
 -- Should exclude pending registration rows without an active checkout hold
 select throws_ok(
     format(
-        $$select validate_event_capacity('{"capacity": 0}'::jsonb, null::jsonb, '%s'::uuid)$$,
+        $$select validate_event_capacity('{}'::jsonb, null::jsonb, '%s'::uuid, 0)$$,
         :'eventQuestionsID'
     ),
     'OCG01',
@@ -182,7 +200,7 @@ select throws_ok(
 -- Should allow manual invitation seats above event capacity
 select lives_ok(
     format(
-        $$select validate_event_capacity('{"capacity": 2}'::jsonb, null::jsonb, '%s'::uuid)$$,
+        $$select validate_event_capacity('{}'::jsonb, null::jsonb, '%s'::uuid, 2)$$,
         :'eventManualOverCapacityID'
     ),
     'Should allow manual invitation seats above event capacity'
@@ -191,12 +209,56 @@ select lives_ok(
 -- Should reject capacity below non-manual occupied seats
 select throws_ok(
     format(
-        $$select validate_event_capacity('{"capacity": 1}'::jsonb, null::jsonb, '%s'::uuid)$$,
+        $$select validate_event_capacity('{}'::jsonb, null::jsonb, '%s'::uuid, 1)$$,
         :'eventManualOverCapacityID'
     ),
     'OCG01',
     'event capacity (1) cannot be less than current number of attendees (3)',
     'Should reject capacity below non-manual occupied seats'
+);
+
+-- Should reject null capacity when an automatic meeting is requested
+select throws_ok(
+    $$select validate_event_capacity(
+        '{"capacity": 50, "meeting_requested": true, "meeting_provider_id": "zoom"}'::jsonb,
+        '{"zoom": {"max_duration_minutes": 720, "max_participants": 100, "min_duration_minutes": 5}}'::jsonb
+    )$$,
+    'OCG01',
+    'automatic meetings require event capacity greater than 0',
+    'Should reject null capacity when an automatic meeting is requested'
+);
+
+-- Should reject zero capacity when an automatic meeting is requested
+select throws_ok(
+    $$select validate_event_capacity(
+        '{"meeting_requested": true, "meeting_provider_id": "zoom"}'::jsonb,
+        '{"zoom": {"max_duration_minutes": 720, "max_participants": 100, "min_duration_minutes": 5}}'::jsonb,
+        null,
+        0
+    )$$,
+    'OCG01',
+    'automatic meetings require event capacity greater than 0',
+    'Should reject zero capacity when an automatic meeting is requested'
+);
+
+-- Should reject clearing capacity while attendees are registered
+select throws_ok(
+    format(
+        $$select validate_event_capacity('{}'::jsonb, null::jsonb, '%s'::uuid)$$,
+        :'eventID'
+    ),
+    'OCG01',
+    'events with attendees must keep at least one ticket type',
+    'Should reject clearing capacity while attendees are registered'
+);
+
+-- Should allow clearing capacity when no attendees are registered
+select lives_ok(
+    format(
+        $$select validate_event_capacity('{}'::jsonb, null::jsonb, '%s'::uuid)$$,
+        :'eventEmptyID'
+    ),
+    'Should allow clearing capacity when no attendees are registered'
 );
 
 -- ============================================================================

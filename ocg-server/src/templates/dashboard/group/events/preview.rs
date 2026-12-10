@@ -46,6 +46,8 @@ pub(crate) struct Event {
     pub community_display_name: Option<String>,
     /// Event description.
     pub description: Option<String>,
+    /// Whether the event editor currently has at least one configured ticket type.
+    pub has_ticket_types: bool,
     /// Event-level hosts.
     pub hosts: Vec<ContextPerson>,
     /// Submitted editor state used to build the preview.
@@ -254,6 +256,7 @@ impl From<Input> for Event {
             cohosts,
             community_display_name,
             description: normalize_text(input.description.clone()),
+            has_ticket_types: context.has_ticket_types.unwrap_or(true),
             hosts,
             input,
             kind_label,
@@ -448,6 +451,8 @@ pub(crate) struct Context {
     pub community: Option<ContextCommunity>,
     /// Group details for fallback branding.
     pub group: Option<ContextGroup>,
+    /// Whether the editor currently has at least one configured ticket type.
+    pub has_ticket_types: Option<bool>,
     /// Event-level hosts selected in the editor.
     #[serde(default)]
     pub hosts: Vec<ContextPerson>,
@@ -740,6 +745,11 @@ fn build_missing_fields(
         if normalize_text(input.cfs_description.clone()).is_none() {
             missing.push("CFS description".to_string());
         }
+    }
+
+    // Highlight events without ticket types since registration will remain closed
+    if context.has_ticket_types == Some(false) {
+        missing.push("Ticket types".to_string());
     }
 
     missing

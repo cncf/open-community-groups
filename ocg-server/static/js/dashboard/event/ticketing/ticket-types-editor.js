@@ -398,7 +398,7 @@ class TicketTypesEditor extends TicketingEditorBase {
    * @returns {void}
    */
   _removeTicketType(rowId) {
-    if (this.disabled || this._rows.length <= 1) {
+    if (this.disabled) {
       return;
     }
 
@@ -619,14 +619,12 @@ class TicketTypesEditor extends TicketingEditorBase {
               <button
                 type="button"
                 class="rounded-full p-2 transition-colors ${
-                  this.disabled || this._rows.length <= 1
-                    ? "opacity-60 cursor-not-allowed"
-                    : "hover:bg-stone-100"
+                  this.disabled ? "opacity-60 cursor-not-allowed" : "hover:bg-stone-100"
                 }"
                 data-ticketing-action="delete-ticket"
                 data-row-id=${String(row._row_id)}
-                title=${this._rows.length <= 1 ? "Every event needs at least one ticket type" : "Delete"}
-                ?disabled=${this.disabled || this._rows.length <= 1}
+                title="Delete"
+                ?disabled=${this.disabled}
                 @click=${() => this._removeTicketType(row._row_id)}
               >
                 <div class="svg-icon size-4 icon-trash bg-stone-600"></div>
@@ -791,7 +789,8 @@ class TicketTypesEditor extends TicketingEditorBase {
           <tbody data-ticketing-role="empty-state" class=${this._rows.length > 0 ? "hidden" : ""}>
             <tr class="bg-surface border-b border-stone-200">
               <td class="px-8 py-12 text-center text-stone-500" colspan="5">
-                No ticket tiers yet. Configured ticket tiers will appear here.
+                No ticket types configured yet. Registration will remain closed until you add at least one
+                ticket type${this.freeOnly ? "" : " (set price to 0 for free tickets)"}.
               </td>
             </tr>
           </tbody>

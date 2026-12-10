@@ -3,8 +3,7 @@
 -- normalized once here (trimmed optional text, upper-cased codes, timestamps
 -- in the event timezone, boolean and array defaults). Keys that the dashboard
 -- may omit from an update payload are merged over the prior row when the
--- payload lacks them; without a prior row (add) their defaults apply and a
--- missing ticket configuration falls back to a single public tier. Payment
+-- payload lacks them; without a prior row (add) their defaults apply. Payment
 -- rail selection is delegated to resolve_event_payment_rail. Columns owned by
 -- the callers (identifiers, slug, audit and sync state) stay null.
 create or replace function resolve_event_payload(
@@ -40,25 +39,6 @@ begin
         -- Preserve the stored ticket types of an existing event
         when not v_adding then list_event_ticket_types(p_before.event_id)
     end;
-
-    -- Give new events without ticket types a single public tier
-    if v_adding then
-        v_ticket_types := coalesce(
-            v_ticket_types,
-            jsonb_build_array(jsonb_build_object(
-                'active', true,
-                'availability', 'public',
-                'event_ticket_type_id', gen_random_uuid(),
-                'order', 1,
-                'price_windows', jsonb_build_array(jsonb_build_object(
-                    'amount_minor', 0,
-                    'event_ticket_price_window_id', gen_random_uuid()
-                )),
-                'seats_total', 500,
-                'title', 'General Admission'
-            ))
-        );
-    end if;
 
     -- Parse the columns the payload always carries
     v_resolved.attendee_approval_required := coalesce((p_event->>'attendee_approval_required')::boolean, false);
@@ -203,4 +183,4 @@ begin
     -- Return the resolved payload
     return query select v_discount_codes, v_rail.external_mode, v_rail.resolved, v_ticket_types;
 end;
-$$ language plpgsql;
+$$ language plpgsql stable;

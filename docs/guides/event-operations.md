@@ -145,16 +145,24 @@ paid-capable events.
 
 These are the ticketing rules to keep in mind:
 
-- Every event has at least one ticket type. New events begin with a free,
-  public `General Admission` tier with 500 seats.
+- Ticket types are optional when creating or publishing an event. Events without
+  ticket types keep registration closed (`Registration not open`) until at least
+  one ticket type is added, which allows publishing a live page early (for
+  example, to collect Call for Speakers submissions before pricing is finalized).
+  Adding ticket types later does not automatically send another event-published
+  announcement email, so organizers should announce registration opening when
+  ready.
 - Free-only events require no payment provider, group recipient,
   currency, or discount codes.
 - Any positive current or future price window makes the event paid-capable,
   including inactive and invitation-only tiers.
 - Multiple ticket types can exist on the same event.
 - Early-bird pricing is modeled as multiple price windows on the same ticket type.
-- Events automatically derive total capacity from ticket seat counts. The last
-  ticket type cannot be removed.
+- Events automatically derive total capacity from ticket seat counts (or leave
+  capacity unset when no ticket types are configured). Ticket types with
+  existing purchases, offers, waitlist entries, or invitation requests cannot be
+  removed, and events with pending invitation requests must keep at least one
+  ticket type.
 - Public tiers support direct enrollment, approval requests, or per-tier
   waiting lists according to event mode.
 - Invitation-only tiers are disclosed only to the recipient of an assigned

@@ -4,7 +4,7 @@
 - radio "Use my own meeting link Paste a Zoom, Teams, Meet, or other link." [checked]
 - text: Use my own meeting link
 - paragraph: Paste a Zoom, Teams, Meet, or other link.
-- 'radio /Create meeting automatically We will create and manage a meeting when you save this event\. Complete these requirements to enable this option: Automatic meeting capacity is based on total seats across all ticket types\. Event must be virtual or hybrid\. Set start and end times\. Total ticket seats \(\d+\) exceed the meeting limit \(\d+\)\. Reduce ticket seats in Tickets\./ [disabled]'
+- 'radio "Create meeting automatically We will create and manage a meeting when you save this event. Complete these requirements to enable this option: Automatic meeting capacity is based on total seats across all ticket types. Event must be virtual or hybrid. Set start and end times. Add seats to at least one ticket type in Tickets." [disabled]'
 - text: Create meeting automatically
 - paragraph: We will create and manage a meeting when you save this event.
 - paragraph: "Complete these requirements to enable this option:"
@@ -12,7 +12,7 @@
 - list:
   - listitem: Event must be virtual or hybrid.
   - listitem: Set start and end times.
-  - listitem: /Total ticket seats \(\d+\) exceed the meeting limit \(\d+\)\. Reduce ticket seats in Tickets\./
+  - listitem: Add seats to at least one ticket type in Tickets.
 - text: Meeting URL
 - textbox "Meeting URL":
   - /placeholder: https://meet.example.com/123456789

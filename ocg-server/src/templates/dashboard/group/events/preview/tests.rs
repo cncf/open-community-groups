@@ -429,6 +429,18 @@ fn test_event_sanitizes_unsafe_image_urls() {
     assert!(html.contains("/images/valid.png"));
 }
 
+#[test]
+fn test_preview_reports_missing_ticket_types_and_closed_registration_cta() {
+    let input = input_with_context(r#"{"has_ticket_types":false,"kind_label":"Virtual"}"#);
+    let event = Event::from(input);
+
+    assert!(!event.has_ticket_types);
+    assert!(event.missing_fields.iter().any(|field| field == "Ticket types"));
+
+    let html = Page { event }.render().unwrap();
+    assert!(html.contains("Registration not open"));
+}
+
 // Helpers.
 
 /// Returns an input with the given (light, dark) event and group pairs for one

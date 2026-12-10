@@ -184,19 +184,26 @@
 
               {# Status -#}
               <td class="px-3 xl:px-5 py-4 whitespace-nowrap min-w-[100px] max-w-[150px]">
-                {% if event.canceled -%}
-                  {{ badges::status_badge(label = "Canceled", canceled = true, published = false) -}}
-                {% else if event.published -%}
-                  {{ badges::status_badge(label = "Published", canceled = false, published = true) -}}
-                {% else -%}
-                  {{ badges::status_badge(label = "Draft", canceled = false, published = false) -}}
-                {% endif -%}
+                <div class="flex flex-wrap items-center gap-1.5">
+                  {% if event.canceled -%}
+                    {{ badges::status_badge(label = "Canceled", canceled = true, published = false) -}}
+                  {% else if event.published -%}
+                    {{ badges::status_badge(label = "Published", canceled = false, published = true) -}}
+                  {% else -%}
+                    {{ badges::status_badge(label = "Draft", canceled = false, published = false) -}}
+                  {% endif -%}
+                  {% if !event.has_ticket_types() && !event.canceled -%}
+                    {{ badges::no_tickets_badge(extra_styles = Some("2xl:hidden")) -}}
+                  {% endif -%}
+                </div>
               </td>
               {# End status -#}
 
               {# Attendees -#}
               <td class="hidden 2xl:table-cell px-3 xl:px-5 py-4 whitespace-nowrap">
-                {% if let Some(attendee_count) = event.attendee_count -%}
+                {% if !event.has_ticket_types() && !event.canceled -%}
+                  <div class="flex flex-wrap items-center gap-1.5">{{ badges::no_tickets_badge() -}}</div>
+                {% else if let Some(attendee_count) = event.attendee_count -%}
                   {% if let Some(capacity) = event.capacity -%}
                     {{ attendee_count }} / {{ capacity }}
                   {% else -%}
@@ -472,13 +479,15 @@
 
               {# Status -#}
               <td class="px-3 xl:px-5 py-4 whitespace-nowrap min-w-[100px] max-w-[150px]">
-                {% if event.canceled -%}
-                  {{ badges::status_badge(label = "Canceled", canceled = true, published = false) -}}
-                {% else if event.published -%}
-                  {{ badges::status_badge(label = "Published", canceled = false, published = true) -}}
-                {% else -%}
-                  {{ badges::status_badge(label = "Draft", canceled = false, published = false) -}}
-                {% endif -%}
+                <div class="flex flex-wrap items-center gap-1.5">
+                  {% if event.canceled -%}
+                    {{ badges::status_badge(label = "Canceled", canceled = true, published = false) -}}
+                  {% else if event.published -%}
+                    {{ badges::status_badge(label = "Published", canceled = false, published = true) -}}
+                  {% else -%}
+                    {{ badges::status_badge(label = "Draft", canceled = false, published = false) -}}
+                  {% endif -%}
+                </div>
               </td>
               {# End status -#}
 
@@ -621,8 +630,8 @@
             {% endif -%}
             data-confirm-text="{% if action == "cancel" %}Cancel event{% else %}Yes{% endif %}"
             data-cancel-text="{% if action == "cancel" %}Keep event{% else %}No{% endif %}"
-            data-series-message="{% if action == "cancel" && event.has_external_payment %}Canceling is permanent. Attendee registrations are canceled immediately. Any external payments already received must be returned by an organizer outside OCG. Which events would you like to cancel?{% else if action == "unpublish" && event.has_external_payment %}Unpublishing expires pending reservations awaiting external payment and tells those attendees not to pay. Confirmed attendees remain registered. Which events would you like to unpublish?{% else %}{{ series_message }}{% endif %}"
-            data-single-message="{% if action == "cancel" && event.has_external_payment %}Cancel this event? This cannot be undone. All attendee registrations will be canceled immediately. Any external payments already received must be returned by an organizer outside OCG.{% else if action == "unpublish" && event.has_external_payment %}Unpublish this event? Pending reservations awaiting external payment will expire and those attendees will be told not to pay. Confirmed attendees will remain registered.{% else %}{{ single_message }}{% endif %}"
+            data-series-message="{% if action == "cancel" && event.has_external_payment %}Canceling is permanent. Attendee registrations are canceled immediately. Any external payments already received must be returned by an organizer outside OCG. Which events would you like to cancel?{% else if action == "unpublish" && event.has_external_payment %}Unpublishing expires pending reservations awaiting external payment and tells those attendees not to pay. Confirmed attendees remain registered. Which events would you like to unpublish?{% else if action == "publish" && !event.has_ticket_types() %}This event is part of a recurring series and has no tickets configured, so registration will remain closed until you add at least one ticket type. What would you like to publish?{% else %}{{ series_message }}{% endif %}"
+            data-single-message="{% if action == "cancel" && event.has_external_payment %}Cancel this event? This cannot be undone. All attendee registrations will be canceled immediately. Any external payments already received must be returned by an organizer outside OCG.{% else if action == "unpublish" && event.has_external_payment %}Unpublish this event? Pending reservations awaiting external payment will expire and those attendees will be told not to pay. Confirmed attendees will remain registered.{% else if action == "publish" && !event.has_ticket_types() %}No tickets are configured for this event, so registration will remain closed until you add at least one ticket type. Are you sure you wish to publish this event?{% else %}{{ single_message }}{% endif %}"
             data-success-message="{{ success_message }}"
             data-series-success-message="{{ series_success_message }}"
             data-series-error-message="{{ series_error_message }}"

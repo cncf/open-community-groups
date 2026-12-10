@@ -1,4 +1,8 @@
--- Maintains event capacity from ticket type seats after locking affected events in stable order.
+-- Maintains event capacity from ticket type seats after locking affected events
+-- in stable order. Deleting the last ticket type sets event.capacity to NULL;
+-- callers must validate meeting_requested (enforced immediately by
+-- event_meeting_capacity_required_chk) and waitlist_enabled before pruning an
+-- event down to zero tiers.
 create or replace function sync_event_capacity_from_ticket_types()
 returns trigger as $$
 declare
@@ -40,13 +44,13 @@ begin
         where event_id = v_event_id
         for no key update;
 
-        -- Persist the summed seats as the event capacity
+        -- Persist the summed seats as the event capacity, or null when no tiers remain
         update event e
-        set capacity = coalesce((
+        set capacity = (
             select sum(ett.seats_total)::int
             from event_ticket_type ett
             where ett.event_id = v_event_id
-        ), 0)
+        )
         where e.event_id = v_event_id;
     end loop;
 

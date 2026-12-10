@@ -103,10 +103,13 @@ listed once elsewhere on the site, under the group that owns it.
 The event page is the best place to check event details, enrollment options,
 logistics, links, and speaker-program status.
 
-Every event uses admission tiers. When an event has one free public tier, OCG
-keeps the experience simple and shows `Attend event`. Other configurations use
-one of these states:
+Events use admission tiers for attendee enrollment. When an event has one free
+public tier, OCG keeps the experience simple and shows `Attend event`. Other
+configurations use one of these states:
 
+- `Registration not open` means the event has been published without any ticket
+  types configured yet; registration opens once organizers add at least one
+  ticket type.
 - `Get free ticket` completes an intrinsically free ticket inside OCG.
 - `Get ticket` opens public ticket selection and starts hosted checkout only
   when the final price is positive.

@@ -5,7 +5,7 @@
 -- ============================================================================
 
 begin;
-select plan(31);
+select plan(32);
 
 -- ============================================================================
 -- VARIABLES
@@ -1389,6 +1389,7 @@ select is(
         "has_registration_questions": false,
         "has_related_events": true,
         "has_ticket_purchases": false,
+        "has_ticket_types": false,
         "kind": "hybrid",
         "labels": [
             {
@@ -2530,6 +2531,19 @@ select is(
         "session_meeting_recording_url": "https://youtube.com/watch?v=session2-override"
     }'::jsonb,
     'Should keep organizer and raw recording URLs while hiding unpublished public recording URLs'
+);
+
+-- Should report has_ticket_types as true for an event with ticket types
+select is(
+    (
+        get_event_full(
+            :'communityID'::uuid,
+            :'groupID'::uuid,
+            :'eventPaidID'::uuid
+        )::jsonb->>'has_ticket_types'
+    )::boolean,
+    true,
+    'Should report has_ticket_types as true for an event with ticket types'
 );
 
 -- ============================================================================

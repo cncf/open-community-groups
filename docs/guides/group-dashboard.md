@@ -185,9 +185,10 @@ medium. Link values are matched case-insensitively. Changes apply to new views w
 
 ## Payments: Fiscal Sponsor Setup
 
-Every event uses ticket inventory. Payment setup is unnecessary when every
-configured ticket price is zero. Positive pricing requires either server-side Stripe configuration
-and a fiscal-sponsor connected account in `Settings`, or the
+Events sell admission through ticket types. Payment setup is unnecessary when
+no paid tickets are configured (including events with only free tickets or no
+ticket types yet). Positive pricing requires either server-side Stripe
+configuration and a fiscal-sponsor connected account in `Settings`, or the
 [external payments](#external-payments) opt-in described below.
 
 To set up the group side, open [Settings](/dashboard/group?tab=settings ':ignore'), enter the
@@ -406,11 +407,13 @@ chosen.
 
 Enrollment-aware event operations also include:
 
-- A `Waitlist enabled` toggle in event details.
-- New events start with one free, public `General Admission` ticket type with
-  500 seats. Organizers can rename it, change its seat count, or add tiers.
-- Event capacity is the sum of ticket-type seat counts. It is not edited
-  separately, and every event must retain at least one ticket type.
+- A `Waitlist enabled` toggle in event details (available once at least one
+  ticket type is configured).
+- New events start without ticket types so organizers can publish an event page
+  (for example, to open Call for Speakers) before finalizing pricing. Registration
+  remains closed until at least one ticket type is added.
+- Event capacity is the sum of ticket-type seat counts (or unset when no ticket
+  types are configured). It is not edited separately.
 - Waiting lists use each public tier's seat allocation.
 - Ticket types can be `Public` or `Invitation only`. Private tiers never appear
   in public event responses.

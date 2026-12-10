@@ -5,7 +5,7 @@
 -- ============================================================================
 
 begin;
-select plan(59);
+select plan(61);
 
 -- ============================================================================
 -- VARIABLES
@@ -22,6 +22,8 @@ select plan(59);
 \set eventFullNoWaitlistID '5e020000-0000-0000-0000-000000000005'
 \set eventFullWaitlistID '5e020000-0000-0000-0000-000000000006'
 \set eventInviteOnlyID '5e020000-0000-0000-0000-000000000008'
+\set eventNoTicketsApprovalID '5e020000-0000-0000-0000-000000000080'
+\set eventNoTicketsID '5e020000-0000-0000-0000-00000000007f'
 \set eventOKID '5e020000-0000-0000-0000-000000000009'
 \set eventQuestionsApprovalID '5e020000-0000-0000-0000-00000000000b'
 \set eventQuestionsFullWaitlistID '5e020000-0000-0000-0000-00000000000c'
@@ -238,6 +240,19 @@ select fx_event(:'eventFullWaitlistID', :'groupID', :'eventCategoryID', jsonb_bu
 -- Published approval-required event with earlier invitation request decisions
 select fx_event(:'eventInviteOnlyID', :'groupID', :'eventCategoryID', jsonb_build_object(
     'attendee_approval_required', true,
+    'published', true
+));
+
+-- Published event without configured ticket types
+select fx_event(:'eventNoTicketsID', :'groupID', :'eventCategoryID', jsonb_build_object(
+    'name', 'No Tickets',
+    'published', true
+));
+
+-- Published approval-required event without configured ticket types
+select fx_event(:'eventNoTicketsApprovalID', :'groupID', :'eventCategoryID', jsonb_build_object(
+    'attendee_approval_required', true,
+    'name', 'No Tickets Approval',
     'published', true
 ));
 
@@ -1481,6 +1496,28 @@ select throws_ok(
     'OCG01',
     'questionnaire answers are required',
     'Should require registration answers for approval requests'
+);
+
+-- Should reject attendance when an event has no configured ticket types
+select throws_ok(
+    format(
+        'select attend_event(%L::uuid,%L::uuid,%L::uuid)',
+        :'communityID', :'eventNoTicketsID', :'user1ID'
+    ),
+    'OCG01',
+    'event registration is not open',
+    'Should reject attendance when an event has no configured ticket types'
+);
+
+-- Should reject approval requests when an event has no configured ticket types
+select throws_ok(
+    format(
+        'select attend_event(%L::uuid,%L::uuid,%L::uuid)',
+        :'communityID', :'eventNoTicketsApprovalID', :'user1ID'
+    ),
+    'OCG01',
+    'event registration is not open',
+    'Should reject approval requests when an event has no configured ticket types'
 );
 
 -- ============================================================================

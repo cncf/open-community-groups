@@ -259,6 +259,109 @@ describe("attendance status renderer", () => {
       expect(container.dataset.phoneBar).to.equal("hidden");
       expect(container.hasAttribute("data-bar-reason")).to.equal(false);
     });
+
+    it("shows Registration not open when an event has no ticket types", () => {
+      // Signed-out visitors and signed-in guests on ticketless events both see Registration not open.
+      const container = renderContainer({
+        dataset: {
+          attendeeApprovalRequired: "true",
+          hasTicketTypes: "false",
+          hasVisibleTicketTypes: "false",
+          isSimpleRsvp: "false",
+          ticketPurchaseAvailable: "false",
+        },
+      });
+      const signinBtn = container.querySelector('[data-attendance-role="signin-btn"]');
+      const attendBtn = container.querySelector('[data-attendance-role="attend-btn"]');
+
+      renderAttendanceCheckResponse(container, signedOutEvent);
+      expect(signinBtn.classList.contains("hidden")).to.equal(true);
+      expect(attendBtn.classList.contains("hidden")).to.equal(false);
+      expect(attendBtn.disabled).to.equal(true);
+      expect(attendBtn.querySelector("[data-attendance-label]").textContent).to.equal(
+        "Registration not open",
+      );
+      expect(attendBtn.title).to.equal("Registration is not open yet.");
+      expect(getReason(container)).to.equal("Registration is not open yet.");
+
+      renderAttendanceCheckResponse(container, enrollmentEvent({ status: "guest" }));
+      expect(attendBtn.classList.contains("hidden")).to.equal(false);
+      expect(attendBtn.disabled).to.equal(true);
+      expect(attendBtn.querySelector("[data-attendance-label]").textContent).to.equal(
+        "Registration not open",
+      );
+      expect(attendBtn.title).to.equal("Registration is not open yet.");
+      expect(getReason(container)).to.equal("Registration is not open yet.");
+    });
+
+    it("keeps Invitation only distinct when invitation-only tiers exist", () => {
+      const container = renderContainer({
+        dataset: {
+          hasTicketTypes: "true",
+          hasVisibleTicketTypes: "false",
+          isSimpleRsvp: "false",
+          ticketPurchaseAvailable: "false",
+        },
+      });
+      const attendBtn = container.querySelector('[data-attendance-role="attend-btn"]');
+
+      renderAttendanceCheckResponse(container, enrollmentEvent({ status: "guest" }));
+      expect(attendBtn.disabled).to.equal(true);
+      expect(attendBtn.querySelector("[data-attendance-label]").textContent).to.equal("Invitation only");
+    });
+
+    it("uses the registration window title when a ticketless event also has a closed window", () => {
+      const container = renderContainer({
+        dataset: {
+          hasTicketTypes: "false",
+          hasVisibleTicketTypes: "false",
+          isSimpleRsvp: "false",
+          registrationWindowOpen: "false",
+          registrationWindowUnavailableTitle: "Registration opens Jan 1, 2099.",
+          ticketPurchaseAvailable: "false",
+        },
+      });
+      const attendBtn = container.querySelector('[data-attendance-role="attend-btn"]');
+
+      renderAttendanceCheckResponse(container, enrollmentEvent({ status: "guest" }));
+      expect(attendBtn.disabled).to.equal(true);
+      expect(attendBtn.querySelector("[data-attendance-label]").textContent).to.equal(
+        "Registration not open",
+      );
+      expect(attendBtn.title).to.equal("Registration opens Jan 1, 2099.");
+    });
+
+    it("shows canceled or past states instead of Registration not open for ticketless events", () => {
+      const canceledContainer = renderContainer({
+        dataset: {
+          canceled: "true",
+          hasTicketTypes: "false",
+          hasVisibleTicketTypes: "false",
+          isSimpleRsvp: "false",
+        },
+      });
+      renderAttendanceCheckResponse(canceledContainer, enrollmentEvent({ status: "guest" }));
+      const canceledBtn = canceledContainer.querySelector('[data-attendance-role="attend-btn"]');
+      expect(canceledBtn.disabled).to.equal(true);
+      expect(canceledBtn.querySelector("[data-attendance-label]").textContent).to.equal("Get ticket");
+      expect(canceledBtn.title).to.equal("This event has been canceled.");
+
+      for (const status of ["guest", "signed_out"]) {
+        const pastContainer = renderContainer({
+          dataset: {
+            hasTicketTypes: "false",
+            hasVisibleTicketTypes: "false",
+            isPast: "true",
+            isSimpleRsvp: "false",
+          },
+        });
+        renderAttendanceCheckResponse(pastContainer, enrollmentEvent({ status }));
+        const pastBtn = pastContainer.querySelector('[data-attendance-role="attend-btn"]');
+        expect(pastBtn.disabled).to.equal(true);
+        expect(pastBtn.querySelector("[data-attendance-label]").textContent).to.equal("Get ticket");
+        expect(pastBtn.title).to.equal(PAST_TITLE);
+      }
+    });
   });
 
   describe("off phones", () => {

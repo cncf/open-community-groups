@@ -4,7 +4,6 @@ import {
   getSheetCloseButton,
   isBottomSheet,
 } from "/static/js/common/modals/sheet-gestures.js";
-import { isPhoneViewport } from "/static/js/common/phone-viewport.js";
 
 const MODAL_AUTOFOCUS_SELECTOR = "[autofocus]";
 const RESTORABLE_MODAL_SELECTOR = '[data-restorable-modal], [role="dialog"][aria-modal="true"]';
@@ -48,19 +47,15 @@ const getSheetPanel = (modal) =>
   modal.matches(SHEET_PANEL_SELECTOR) ? modal : modal.querySelector(SHEET_PANEL_SELECTOR);
 
 /**
- * Tells whether a modal focus target is out of reach. Phones read the layout
- * instead of the hidden class, because a dashboard panel shown with phone:block
- * keeps that class on its root.
+ * Tells whether a modal focus target is out of reach. Layout is checked instead
+ * of the hidden class, because responsive panels (such as hidden md:block or
+ * hidden phone:block) keep that class on a visible root.
  * @param {HTMLElement} target Focus target.
  * @returns {boolean} True when the target cannot take focus.
  */
-const isFocusTargetHidden = (target) => {
-  if (!isPhoneViewport()) {
-    return target.closest('[hidden], [aria-hidden="true"], .hidden') !== null;
-  }
-
-  return target.closest('[hidden], [aria-hidden="true"]') !== null || target.getClientRects().length === 0;
-};
+const isFocusTargetHidden = (target) =>
+  target.closest('[hidden], [aria-hidden="true"], [inert]') !== null ||
+  !target.checkVisibility({ visibilityProperty: true });
 
 /**
  * Returns available keyboard focus targets inside a modal.

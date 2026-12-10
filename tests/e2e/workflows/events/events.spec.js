@@ -46,6 +46,7 @@ import {
 
 import {
   addSession,
+  addTicketType,
   editTicketType,
   enableAutomaticMeetingCreation,
   expectAutomaticMeetingControls,
@@ -471,7 +472,7 @@ test.describe("event management workflows", () => {
     };
 
     // Fill every rich event field used by create and update flows.
-    const fillEventForm = async (values) => {
+    const fillEventForm = async (values, { createTicketType = false } = {}) => {
       await openDetailsSection(organizerGroupPage);
       await organizerGroupPage.locator("#name").fill(values.name);
       await organizerGroupPage.locator("#kind_id").selectOption(values.kindId);
@@ -485,11 +486,20 @@ test.describe("event management workflows", () => {
       await organizerGroupPage.locator("#description_short").fill(values.descriptionShort);
       await fillMarkdownEditor(organizerGroupPage, "description", values.description);
       await openPaymentsSection(organizerGroupPage);
-      await editTicketType(organizerGroupPage, "General Admission", {
-        description: "Default free admission tier.",
-        seatsTotal: values.seatsTotal,
-        title: "General Admission",
-      });
+      if (createTicketType) {
+        await addTicketType(organizerGroupPage, {
+          description: "Default free admission tier.",
+          priceWindows: [{ amount: "0" }],
+          seatsTotal: values.seatsTotal,
+          title: "General Admission",
+        });
+      } else {
+        await editTicketType(organizerGroupPage, "General Admission", {
+          description: "Default free admission tier.",
+          seatsTotal: values.seatsTotal,
+          title: "General Admission",
+        });
+      }
       await openDetailsSection(organizerGroupPage);
       await setToggleChecked(organizerGroupPage.locator("#toggle_test_event"), values.testEvent);
       await setToggleChecked(organizerGroupPage.locator("#toggle_waitlist_enabled"), values.waitlistEnabled);
@@ -559,7 +569,7 @@ test.describe("event management workflows", () => {
     await expect(organizerGroupPage.locator("#name")).toBeVisible();
 
     // Create the temporary event with the initial rich values.
-    await fillEventForm(initialValues);
+    await fillEventForm(initialValues, { createTicketType: true });
 
     // Target the visible submit button after pending changes appear.
     const addEventButton = organizerGroupPage.locator(

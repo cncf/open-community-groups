@@ -1108,19 +1108,17 @@
                   {% endfor -%}
                 </select>
               </div>
+              <p class="form-legend">The admission tier is reserved when the invitation is sent.</p>
             {% endif -%}
-            <p class="form-legend">The admission tier is reserved when the invitation is sent.</p>
-            {% if event.ticket_types.is_some() -%}
-              <div data-attendee-invitation-ticket-empty
-                   class="mt-4 hidden rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm/6 text-amber-900"
-                   role="note">
-                No ticket types can be assigned. Add seats or activate a ticket type with a current
-                price before sending an invitation.
-              </div>
-            {% endif -%}
+            <div data-attendee-invitation-ticket-empty
+                 class="mt-4 hidden rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm/6 text-amber-900"
+                 role="note">
+              No ticket types can be assigned. Add a ticket type with available seats and a current
+              price before sending an invitation.
+            </div>
           </div>
 
-          <div class="mt-auto bg-yellow-50 border border-yellow-200 text-yellow-900 rounded-lg p-4 text-sm">
+          <div class="mt-auto rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
             When <span class="font-semibold">inviting by email</span>, the email address must match the primary email on the invitee's LF account.
             They will need to sign in with LF SSO using that account to accept the invitation.
           </div>

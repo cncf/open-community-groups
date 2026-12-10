@@ -1362,4 +1362,51 @@ describe("ticketing editors", () => {
     expect(modal.getAttribute("aria-hidden")).to.equal("true");
     expect(document.activeElement).to.equal(ticketButton);
   });
+
+  it("allows deleting the last ticket type and syncs the no-tickets warning banner", async () => {
+    // Mount enrollment controls, a no-tickets warning banner, and one ticket tier.
+    mountEnrollmentControls();
+    const warning = document.createElement("div");
+    warning.setAttribute("data-no-tickets-warning", "");
+    warning.classList.add("hidden");
+    document.body.append(warning);
+
+    const uiRoot = mountTicketTypesUi();
+    uiRoot.setAttribute(
+      "ticket-types",
+      JSON.stringify([
+        {
+          active: true,
+          seats_total: 25,
+          title: "General admission",
+          price_windows: [{ amount_minor: 0, starts_at: "", ends_at: "" }],
+        },
+      ]),
+    );
+    await uiRoot.updateComplete;
+
+    initializeEventEnrollmentState();
+    expect(warning.classList.contains("hidden")).to.equal(true);
+
+    // Delete the only ticket type row.
+    const events = [];
+    uiRoot.addEventListener("ticket-types-changed", (event) => events.push(event.detail));
+    const deleteButton = uiRoot.querySelector('[data-ticketing-action="delete-ticket"]');
+    expect(deleteButton.disabled).to.equal(false);
+    deleteButton.click();
+    await uiRoot.updateComplete;
+
+    // Verify zero tiers remain, empty-state guidance renders, and the warning banner is revealed.
+    expect(uiRoot.hasConfiguredTicketTypes()).to.equal(false);
+    expect(uiRoot.querySelector('input[name="ticket_types_present"]')?.value).to.equal("true");
+    expect(uiRoot.querySelector('input[name="ticket_types[0][title]"]')).to.equal(null);
+    expect(uiRoot.textContent.replace(/\s+/g, " ")).to.contain(
+      "No ticket types configured yet. Registration will remain closed until you add at least one ticket type (set price to 0 for free tickets).",
+    );
+    expect(events.at(-1)).to.deep.equal({
+      hasPositivePrices: false,
+      hasTicketTypes: false,
+    });
+    expect(warning.classList.contains("hidden")).to.equal(false);
+  });
 });

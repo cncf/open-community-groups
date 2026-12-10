@@ -44,6 +44,7 @@
       {# End draft event facts and actions -#}
     </header>
     {# End draft event header -#}
+    {{ event_form::no_tickets_warning(message = "No tickets are set up yet. You can save and publish this event without tickets, but registration will remain closed until you add at least one ticket type.") -}}
   </div>
 
   {% call event_form::pending_changes_alert(message = "You have pending changes for this new event. If you leave without saving, this event will not be created.") -%}

@@ -152,7 +152,7 @@ begin
     -- Validate update-specific event and session date rules
     perform validate_update_event_dates(p_event, v_before);
 
-    -- Validate capacity
+    -- Validate capacity against the capacity derived from ticket types
     perform validate_event_capacity(
         p_event,
         p_cfg_meeting_limits,
@@ -182,6 +182,7 @@ begin
         banner_mobile_dark_url = v_event.banner_mobile_dark_url,
         banner_mobile_url = v_event.banner_mobile_url,
         banner_url = v_event.banner_url,
+        capacity = v_event.capacity,
         cfs_description = v_event.cfs_description,
         cfs_enabled = v_event.cfs_enabled,
         cfs_ends_at = v_event.cfs_ends_at,
