@@ -857,6 +857,62 @@ test.describe("site explore events page", () => {
     await expect(dateGroup.getByLabel("To", { exact: true })).toHaveAttribute("type", "date");
   });
 
+  test("hides finished events and keeps in-progress ones when no date filter is set", async ({
+    owned,
+    page,
+  }) => {
+    // Seed finished, multi-day in-progress and upcoming events under a unique search token
+    const token = uniqueName("explore timing");
+    const now = Date.now();
+    const hourMs = 60 * 60 * 1000;
+    const finishedStart = new Date(now - 3 * hourMs);
+    const finishedDate = formatDate(finishedStart);
+    const finished = owned.event({
+      endsAt: formatUtcDateTime(new Date(now - hourMs)),
+      groupId: TEST_GROUP_IDS.community1.alpha,
+      name: `${token} Finished`,
+      startsAt: formatUtcDateTime(finishedStart),
+    });
+    const inProgress = owned.event({
+      endsAt: formatUtcDateTime(new Date(now + 2 * hourMs)),
+      groupId: TEST_GROUP_IDS.community1.alpha,
+      name: `${token} In Progress`,
+      startsAt: formatUtcDateTime(new Date(now - 48 * hourMs)),
+    });
+    const upcoming = owned.event({
+      endsAt: formatUtcDateTime(new Date(now + 5 * hourMs)),
+      groupId: TEST_GROUP_IDS.community1.alpha,
+      name: `${token} Upcoming`,
+      startsAt: formatUtcDateTime(new Date(now + 3 * hourMs)),
+    });
+
+    // Load explore without date filters and verify the inputs stay blank
+    await navigateToPath(
+      page,
+      `/explore?entity=events&community[0]=${TEST_COMMUNITY_NAME}&ts_query=${encodeURIComponent(token)}`,
+    );
+    const dateGroup = page.locator("#events-form").getByRole("group", { name: "Date" });
+    const dateFromInput = dateGroup.getByLabel("From", { exact: true });
+    const dateToInput = dateGroup.getByLabel("To", { exact: true });
+    await expect(dateFromInput).toHaveValue("");
+    await expect(dateToInput).toHaveValue("");
+
+    // Verify only the in-progress and upcoming events appear by default
+    const eventCards = page.locator("#cards-list article .card-title");
+    await expect(eventCards).toHaveText([inProgress.name, upcoming.name]);
+
+    // Set From to the finished event's UTC date and verify the finished event appears
+    await waitForActionResponse(page, () => dateFromInput.fill(finishedDate), {
+      method: "GET",
+      params: { date_from: finishedDate },
+      pathname: "/explore/events-section",
+      status: 200,
+    });
+    await expect(page).toHaveURL((url) => url.searchParams.get("date_from") === finishedDate);
+    await expect(dateFromInput).toHaveValue(finishedDate);
+    await expect(eventCards).toHaveText([finished.name, upcoming.name]);
+  });
+
   test("opens the search tips dialog and returns focus to its trigger on Escape", async ({ page }) => {
     // Load the events list.
     await navigateToPath(page, "/explore?entity=events");
@@ -2368,6 +2424,14 @@ const formatDate = (date) => {
   const day = String(date.getUTCDate()).padStart(2, "0");
 
   return `${year}-${month}-${day}`;
+};
+
+/** Formats a date as YYYY-MM-DD HH:MM using UTC components. */
+const formatUtcDateTime = (date) => {
+  const hours = String(date.getUTCHours()).padStart(2, "0");
+  const minutes = String(date.getUTCMinutes()).padStart(2, "0");
+
+  return `${formatDate(date)} ${hours}:${minutes}`;
 };
 
 /** Returns a UTC date at an hour of a day of a UTC month. */

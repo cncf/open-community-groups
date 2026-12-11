@@ -11,15 +11,6 @@ const TEXT_SEARCH_INPUT_SELECTOR = 'input[name="ts_query"]';
 export const FILTER_CHANGE_EVENT = "filter-change";
 
 /**
- * Formats a date object to ISO format (YYYY-MM-DD).
- * @param {Date} date - The date object to format
- * @returns {string} The formatted date string in YYYY-MM-DD format
- */
-const formatDate = (date) => {
-  return date.toISOString().split("T")[0];
-};
-
-/**
  * Sets date range values on matching inputs.
  * @param {NodeListOf<HTMLInputElement>} inputs - Date fields to update
  * @param {object} range - Date range values
@@ -37,13 +28,13 @@ const setDateRangeInputs = (inputs, { from, to }) => {
 };
 
 /**
- * Resets date filters to the default range for the current form mode.
+ * Clears date inputs, or resets hidden date inputs to the current month in calendar view.
  * @param {HTMLFormElement} form - Form containing date filter inputs
  */
 const resetDateInputs = (form) => {
   const dateInputs = form.querySelectorAll("input[type=date]");
   if (dateInputs.length > 0) {
-    setDateRangeInputs(dateInputs, getDefaultDateRange());
+    setDateRangeInputs(dateInputs, { from: "", to: "" });
     return;
   }
 
@@ -330,18 +321,6 @@ export const updateDateInput = (date) => {
 };
 
 /**
- * Gets the default date range from today to one year from now.
- * @returns {object} Object with 'from' and 'to' properties containing formatted date strings
- */
-export const getDefaultDateRange = () => {
-  const date = new Date();
-  const aYearFromNow = new Date();
-  aYearFromNow.setFullYear(aYearFromNow.getFullYear() + 1);
-
-  return { from: formatDate(date), to: formatDate(aYearFromNow) };
-};
-
-/**
  * Checks if any filters have been actively applied by the user.
  * @param {string} formId - The ID of the form to check
  * @param {object} options - Options for filter detection
@@ -352,8 +331,6 @@ export const hasActiveFilters = (formId, { ignoreDateRange = false } = {}) => {
   const form = getElementById(document, formId);
   if (!form) return false;
 
-  const defaultDateRange = getDefaultDateRange();
-
   // Check kind checkboxes
   const checkedKinds = form.querySelectorAll('input[name="kind[]"]:checked');
   if (checkedKinds.length > 0) return true;
@@ -363,10 +340,7 @@ export const hasActiveFilters = (formId, { ignoreDateRange = false } = {}) => {
   const dateToInput = form.querySelector('input[name="date_to"]');
   const dateFrom = dateFromInput ? dateFromInput.value.trim() : "";
   const dateTo = dateToInput ? dateToInput.value.trim() : "";
-  if (!ignoreDateRange) {
-    if (dateFrom && dateFrom !== defaultDateRange.from) return true;
-    if (dateTo && dateTo !== defaultDateRange.to) return true;
-  }
+  if (!ignoreDateRange && (dateFrom || dateTo)) return true;
 
   // Check custom filter components
   const customFilters = form.querySelectorAll(

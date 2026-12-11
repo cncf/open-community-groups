@@ -1157,12 +1157,13 @@ async fn test_search_scopes_events_to_selected_group() {
         .withf(|filters| {
             filters.community == vec!["test-community".to_string()]
                 && filters.group == vec!["npq6789".to_string()]
-                && filters.date_from.is_some()
+                && filters.date_from.is_none()
                 && filters.latitude.is_none()
                 && filters.limit == Some(5)
                 && filters.longitude.is_none()
                 && filters.sort_direction.as_deref() == Some("desc")
                 && filters.ts_query.as_deref() == Some("kubernetes")
+                && filters.upcoming_only == Some(true)
         })
         .returning(move |_| Ok(sample_search_events_output(event_id)));
 

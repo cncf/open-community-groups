@@ -42,7 +42,10 @@ If you prefer a faster task-oriented run-through first, use
 "too many options" to a confident choice.
 
 For events, begin broad and narrow in this order: community, type, category,
-and date range. Keeping this order avoids over-filtering too early.
+and date range. Keeping this order avoids over-filtering too early. By default,
+`List` leaves the date inputs blank and shows upcoming and in-progress events;
+`From` and `To` are UTC dates, so set `From` or a past `To` date to include past
+events, or switch to `Calendar` to view every event in the selected month.
 
 ?> Start with community, then add type, category, and date range only if you
 need to narrow results further.

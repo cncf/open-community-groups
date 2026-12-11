@@ -5,7 +5,7 @@
 -- ============================================================================
 
 begin;
-select plan(27);
+select plan(32);
 
 -- Reproduce a server whose default text search config is not simple
 set local default_text_search_config = 'pg_catalog.english';
@@ -17,25 +17,37 @@ set local default_text_search_config = 'pg_catalog.english';
 \set communityID '5ea70000-0000-0000-0000-000000000001'
 \set communityInactiveID '5ea70000-0000-0000-0000-000000000002'
 \set communityOtherID '5ea70000-0000-0000-0000-000000000003'
+\set communityUpcomingID '5ea70000-0000-0000-0000-00000000001d'
 \set eventCanceledID '5ea70000-0000-0000-0000-000000000004'
 \set eventCategoryID '5ea70000-0000-0000-0000-000000000005'
 \set eventCategoryInactiveID '5ea70000-0000-0000-0000-000000000006'
 \set eventCategoryOtherID '5ea70000-0000-0000-0000-000000000007'
 \set eventCategoryTalksID '5ea70000-0000-0000-0000-000000000008'
+\set eventCategoryUpcomingID '5ea70000-0000-0000-0000-00000000001e'
 \set eventHybridID '5ea70000-0000-0000-0000-00000000000a'
 \set eventInactiveCommunityID '5ea70000-0000-0000-0000-00000000000b'
 \set eventLocatedID '5ea70000-0000-0000-0000-00000000000d'
 \set eventOnsiteID '5ea70000-0000-0000-0000-00000000000e'
 \set eventOtherID '5ea70000-0000-0000-0000-00000000000f'
+\set eventUpcomingEndsNowID '5ea70000-0000-0000-0000-000000000028'
+\set eventUpcomingFinishedID '5ea70000-0000-0000-0000-000000000021'
+\set eventUpcomingInProgressID '5ea70000-0000-0000-0000-000000000022'
+\set eventUpcomingLaterID '5ea70000-0000-0000-0000-000000000023'
+\set eventUpcomingMultiDayID '5ea70000-0000-0000-0000-000000000024'
+\set eventUpcomingNoEndFutureID '5ea70000-0000-0000-0000-000000000025'
+\set eventUpcomingNoEndPastID '5ea70000-0000-0000-0000-000000000026'
+\set eventUpcomingUndatedID '5ea70000-0000-0000-0000-000000000027'
 \set eventVirtualID '5ea70000-0000-0000-0000-000000000012'
 \set groupCategoryBusinessID '5ea70000-0000-0000-0000-000000000013'
 \set groupCategoryID '5ea70000-0000-0000-0000-000000000014'
 \set groupCategoryInactiveID '5ea70000-0000-0000-0000-000000000015'
 \set groupCategoryOtherID '5ea70000-0000-0000-0000-000000000016'
+\set groupCategoryUpcomingID '5ea70000-0000-0000-0000-00000000001f'
 \set groupInactiveCommunityID '5ea70000-0000-0000-0000-000000000017'
 \set groupNewYorkID '5ea70000-0000-0000-0000-000000000019'
 \set groupOtherID '5ea70000-0000-0000-0000-00000000001a'
 \set groupSanFranciscoID '5ea70000-0000-0000-0000-00000000001b'
+\set groupUpcomingID '5ea70000-0000-0000-0000-000000000020'
 \set regionID '5ea70000-0000-0000-0000-00000000001c'
 
 -- ============================================================================
@@ -54,6 +66,9 @@ select fx_community(:'communityInactiveID', jsonb_build_object(
 -- Second active community
 select fx_community(:'communityOtherID', jsonb_build_object('name', 'sem-other-community'));
 
+-- Dedicated community for upcoming_only filter scenarios
+select fx_community(:'communityUpcomingID', jsonb_build_object('name', 'sem-upcoming-community'));
+
 -- Event category used by events outside the category filter
 select fx_event_category(:'eventCategoryID', :'communityID');
 
@@ -68,6 +83,9 @@ select fx_event_category(:'eventCategoryTalksID', :'communityID', jsonb_build_ob
     'name', 'SEM Talks'
 ));
 
+-- Event category in the upcoming-only test community
+select fx_event_category(:'eventCategoryUpcomingID', :'communityUpcomingID');
+
 -- Group category used by group-category filtering
 select fx_group_category(:'groupCategoryBusinessID', :'communityID', jsonb_build_object(
     'name', 'SEM Business'
@@ -81,6 +99,9 @@ select fx_group_category(:'groupCategoryInactiveID', :'communityInactiveID');
 
 -- Group category in the second community
 select fx_group_category(:'groupCategoryOtherID', :'communityOtherID');
+
+-- Group category in the upcoming-only test community
+select fx_group_category(:'groupCategoryUpcomingID', :'communityUpcomingID');
 
 -- Region used by region filtering
 insert into region (region_id, community_id, name)
@@ -114,6 +135,12 @@ select fx_group(:'groupSanFranciscoID', :'communityID', :'groupCategoryID', json
     'region_id', :'regionID',
     'slug', 'sem-group-sf',
     'slug_pretty', 'sem-group-sf-pretty'
+));
+
+-- Group hosting the upcoming-only scenarios
+select fx_group(:'groupUpcomingID', :'communityUpcomingID', :'groupCategoryUpcomingID', jsonb_build_object(
+    'active', true,
+    'slug', 'sem-group-upcoming'
 ));
 
 -- Canceled event
@@ -158,6 +185,58 @@ select fx_event(:'eventOtherID', :'groupOtherID', :'eventCategoryOtherID', jsonb
     'starts_at', '2040-03-05 10:00:00+00'
 ));
 
+-- Event ending at the exact current timestamp
+select fx_event(:'eventUpcomingEndsNowID', :'groupUpcomingID', :'eventCategoryUpcomingID', jsonb_build_object(
+    'ends_at', current_timestamp,
+    'published', true,
+    'starts_at', current_timestamp - interval '2 hours'
+));
+
+-- Event that started and finished earlier today
+select fx_event(:'eventUpcomingFinishedID', :'groupUpcomingID', :'eventCategoryUpcomingID', jsonb_build_object(
+    'ends_at', current_timestamp - interval '2 hours',
+    'published', true,
+    'starts_at', current_timestamp - interval '4 hours'
+));
+
+-- Event currently in progress
+select fx_event(:'eventUpcomingInProgressID', :'groupUpcomingID', :'eventCategoryUpcomingID', jsonb_build_object(
+    'ends_at', current_timestamp + interval '1 hour',
+    'published', true,
+    'starts_at', current_timestamp - interval '1 hour'
+));
+
+-- Upcoming event beyond a short date_to bound
+select fx_event(:'eventUpcomingLaterID', :'groupUpcomingID', :'eventCategoryUpcomingID', jsonb_build_object(
+    'ends_at', current_timestamp + interval '10 days' + interval '2 hours',
+    'published', true,
+    'starts_at', current_timestamp + interval '10 days'
+));
+
+-- Multi-day event that started yesterday and is still in progress
+select fx_event(:'eventUpcomingMultiDayID', :'groupUpcomingID', :'eventCategoryUpcomingID', jsonb_build_object(
+    'ends_at', current_timestamp + interval '1 day',
+    'published', true,
+    'starts_at', current_timestamp - interval '1 day'
+));
+
+-- Upcoming event without an end time
+select fx_event(:'eventUpcomingNoEndFutureID', :'groupUpcomingID', :'eventCategoryUpcomingID', jsonb_build_object(
+    'published', true,
+    'starts_at', current_timestamp + interval '1 hour'
+));
+
+-- Past event without an end time
+select fx_event(:'eventUpcomingNoEndPastID', :'groupUpcomingID', :'eventCategoryUpcomingID', jsonb_build_object(
+    'published', true,
+    'starts_at', current_timestamp - interval '1 hour'
+));
+
+-- Undated event excluded by upcoming_only
+select fx_event(:'eventUpcomingUndatedID', :'groupUpcomingID', :'eventCategoryUpcomingID', jsonb_build_object(
+    'published', true
+));
+
 -- Virtual event tagged for text search
 select fx_event(:'eventVirtualID', :'groupSanFranciscoID', :'eventCategoryTalksID', jsonb_build_object(
     'event_kind_id', 'virtual',
@@ -169,6 +248,28 @@ select fx_event(:'eventVirtualID', :'groupSanFranciscoID', :'eventCategoryTalksI
 -- ============================================================================
 -- TESTS
 -- ============================================================================
+
+-- Should combine upcoming_only with date_to
+select set_eq(
+    format(
+        $$
+            select event_id
+            from search_events_matches(jsonb_build_object(
+                'community', jsonb_build_array('sem-upcoming-community'),
+                'date_to', %L,
+                'upcoming_only', true
+            ))
+        $$,
+        ((current_timestamp at time zone 'UTC')::date + 2)::text
+    ),
+    array[
+        :'eventUpcomingEndsNowID',
+        :'eventUpcomingInProgressID',
+        :'eventUpcomingMultiDayID',
+        :'eventUpcomingNoEndFutureID'
+    ]::uuid[],
+    'Should combine upcoming_only with date_to'
+);
 
 -- Should compute distances from the event location, falling back to the group location
 select results_eq(
@@ -200,6 +301,40 @@ select results_eq(
     ),
     'Should compute distances from the event location, falling back to the group location'
 );
+
+-- Should evaluate date_from in UTC regardless of negative session timezone
+-- At 10:00 UTC on 2040-03-01, Pacific/Pago_Pago is still on 2040-02-29
+set local time zone 'Pacific/Pago_Pago';
+select set_eq(
+    $$
+        select event_id
+        from search_events_matches('{
+            "community": ["sem-community"],
+            "date_from": "2040-03-01",
+            "date_to": "2040-03-01"
+        }'::jsonb)
+    $$,
+    array[:'eventOnsiteID']::uuid[],
+    'Should evaluate date_from in UTC regardless of negative session timezone'
+);
+set local time zone default;
+
+-- Should evaluate date_to in UTC regardless of positive session timezone
+-- At 18:00 UTC on 2040-03-04, Pacific/Auckland is already on 2040-03-05
+set local time zone 'Pacific/Auckland';
+select set_eq(
+    $$
+        select event_id
+        from search_events_matches('{
+            "community": ["sem-community"],
+            "date_from": "2040-03-04",
+            "date_to": "2040-03-04"
+        }'::jsonb)
+    $$,
+    array[:'eventLocatedID']::uuid[],
+    'Should evaluate date_to in UTC regardless of positive session timezone'
+);
+set local time zone default;
 
 -- Should exclude canceled events
 select ok(
@@ -362,6 +497,25 @@ select set_eq(
     'Should filter events by text search query'
 );
 
+-- Should filter events by upcoming_only using effective end time
+select set_eq(
+    $$
+        select event_id
+        from search_events_matches('{
+            "community": ["sem-upcoming-community"],
+            "upcoming_only": true
+        }'::jsonb)
+    $$,
+    array[
+        :'eventUpcomingEndsNowID',
+        :'eventUpcomingInProgressID',
+        :'eventUpcomingLaterID',
+        :'eventUpcomingMultiDayID',
+        :'eventUpcomingNoEndFutureID'
+    ]::uuid[],
+    'Should filter events by upcoming_only using effective end time'
+);
+
 -- Should include events starting later on the date_to day
 select set_eq(
     $$
@@ -374,6 +528,28 @@ select set_eq(
     $$,
     array[:'eventLocatedID']::uuid[],
     'Should include events starting later on the date_to day'
+);
+
+-- Should include past and undated events when upcoming_only is false
+select set_eq(
+    $$
+        select event_id
+        from search_events_matches('{
+            "community": ["sem-upcoming-community"],
+            "upcoming_only": false
+        }'::jsonb)
+    $$,
+    array[
+        :'eventUpcomingEndsNowID',
+        :'eventUpcomingFinishedID',
+        :'eventUpcomingInProgressID',
+        :'eventUpcomingLaterID',
+        :'eventUpcomingMultiDayID',
+        :'eventUpcomingNoEndFutureID',
+        :'eventUpcomingNoEndPastID',
+        :'eventUpcomingUndatedID'
+    ]::uuid[],
+    'Should include past and undated events when upcoming_only is false'
 );
 
 -- Should leave distances empty unless sorting by distance
@@ -489,6 +665,14 @@ select set_eq(
         :'eventLocatedID',
         :'eventOnsiteID',
         :'eventOtherID',
+        :'eventUpcomingEndsNowID',
+        :'eventUpcomingFinishedID',
+        :'eventUpcomingInProgressID',
+        :'eventUpcomingLaterID',
+        :'eventUpcomingMultiDayID',
+        :'eventUpcomingNoEndFutureID',
+        :'eventUpcomingNoEndPastID',
+        :'eventUpcomingUndatedID',
         :'eventVirtualID'
     ]::uuid[],
     'Should return every visible event without filters'
