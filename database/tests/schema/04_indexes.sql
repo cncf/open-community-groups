@@ -5,7 +5,7 @@
 -- ============================================================================
 
 begin;
-select plan(148);
+select plan(150);
 
 -- ============================================================================
 -- TESTS
@@ -234,6 +234,7 @@ select indexes_are('event', array[
     'event_pkey',
     'event_event_id_group_id_key',
     'event_slug_group_id_key',
+    'event_effective_ends_at_idx',
     'event_event_category_id_idx',
     'event_event_kind_id_idx',
     'event_event_series_id_idx',
@@ -248,6 +249,24 @@ select indexes_are('event', array[
     'event_group_not_deleted_starts_at_idx'
 ]);
 select index_is_unique('event', 'event_event_id_group_id_key');
+
+-- Test: event effective_ends_at index should cover upcoming explore searches
+select is(
+    (select indexdef from pg_indexes where indexname = 'event_effective_ends_at_idx'),
+    'CREATE INDEX event_effective_ends_at_idx ON public.event USING btree (COALESCE(ends_at, starts_at)) INCLUDE (ends_at, event_category_id, event_id, event_kind_id, group_id, location, starts_at, test_event) WHERE ((published = true) AND (canceled = false) AND (deleted = false))',
+    'event effective_ends_at index should cover upcoming explore searches'
+);
+
+-- Test: event effective_ends_at statistics should exist for upcoming explore selectivity
+select is(
+    (
+        select pg_get_statisticsobjdef(oid)
+        from pg_statistic_ext
+        where stxname = 'event_effective_ends_at_stats'
+    ),
+    'CREATE STATISTICS public.event_effective_ends_at_stats ON COALESCE(ends_at, starts_at) FROM event',
+    'event effective_ends_at statistics should exist for upcoming explore selectivity'
+);
 
 -- Test: event meeting sync claim index should be partial on out of sync or claimed events
 select is(

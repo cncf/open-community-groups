@@ -70,7 +70,8 @@ impl Page {
 
     /// Builds the Explore link for all past events in this group hierarchy.
     pub(crate) fn past_events_link(&self) -> String {
-        let date_to = (chrono::Utc::now() - chrono::Duration::days(1)).format("%Y-%m-%d");
+        // Include today UTC so events that finished earlier today stay reachable
+        let date_to = chrono::Utc::now().format("%Y-%m-%d");
 
         format!(
             "/explore?entity=events&{}&community[0]={}&date_from=1900-01-01&sort_direction=desc&date_to={}",
