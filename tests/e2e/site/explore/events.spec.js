@@ -913,6 +913,41 @@ test.describe("site explore events page", () => {
     await expect(eventCards).toHaveText([finished.name, upcoming.name]);
   });
 
+  test("clears the date and search filters and reloads the results with Reset @smoke", async ({ page }) => {
+    // Load a search whose date filter leaves no results
+    await navigateToPath(
+      page,
+      `/explore?entity=events&community[0]=${TEST_COMMUNITY_NAME}&ts_query=Upcoming&date_from=2099-01-01`,
+    );
+    const dateGroup = page.locator("#events-form").getByRole("group", { name: "Date" });
+    const dateFromInput = dateGroup.getByLabel("From", { exact: true });
+    const searchInput = page.locator("#ts_query");
+    const eventCards = page.locator("#cards-list article");
+    await expect(dateFromInput).toHaveValue("2099-01-01");
+    await expect(searchInput).toHaveValue("Upcoming");
+    await expect(eventCards).toHaveCount(0);
+
+    // Reset from the desktop filters header
+    await waitForActionResponse(
+      page,
+      () => page.locator("#explore-filters").getByRole("button", { name: "Reset", exact: true }).click(),
+      {
+        method: "GET",
+        params: { date_from: null, ts_query: null },
+        pathname: "/explore/events-section",
+        status: 200,
+      },
+    );
+
+    // Verify the cleared inputs, the pushed URL, and the reloaded results
+    await expect(dateFromInput).toHaveValue("");
+    await expect(searchInput).toHaveValue("");
+    await expect(page).toHaveURL(
+      (url) => !url.searchParams.has("date_from") && !url.searchParams.has("ts_query"),
+    );
+    await expect(eventCards.first()).toBeVisible();
+  });
+
   test("opens the search tips dialog and returns focus to its trigger on Escape", async ({ page }) => {
     // Load the events list.
     await navigateToPath(page, "/explore?entity=events");
