@@ -153,6 +153,24 @@ fn test_page_omits_organizers_without_named_organizers() {
 }
 
 #[test]
+fn test_page_past_events_link_includes_today_utc() {
+    // Build a group page template
+    let page = sample_page(Vec::new());
+
+    // Generate the link around UTC today to tolerate midnight rollover
+    let before = Utc::now().format("%Y-%m-%d").to_string();
+    let link = page.past_events_link();
+    let after = Utc::now().format("%Y-%m-%d").to_string();
+
+    // Check date_to covers today UTC so finished-today events remain reachable
+    assert!(
+        link.ends_with(&format!("&date_to={before}"))
+            || link.ends_with(&format!("&date_to={after}")),
+        "unexpected past events link: {link}"
+    );
+}
+
+#[test]
 fn test_page_pluralizes_member_count() {
     // (case, members count, expected label)
     let cases = [

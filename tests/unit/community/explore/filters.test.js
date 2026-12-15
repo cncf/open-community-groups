@@ -3,7 +3,6 @@ import { expect } from "@open-wc/testing";
 import {
   cleanInputField,
   closeFiltersDrawer,
-  getDefaultDateRange,
   getFirstAndLastDayOfMonth,
   hasActiveCalendarFilters,
   hasActiveFilters,
@@ -176,44 +175,49 @@ describe("explore filters", () => {
     // Assert the saved value was updated.
     expect(document.querySelector('input[name="date_from"]')?.value).to.equal("2025-03-01");
     expect(document.querySelector('input[name="date_to"]')?.value).to.equal("2025-03-31");
-
-    // Prepare default range for formatting and updates date ranges.
-    const defaultRange = getDefaultDateRange();
-    expect(defaultRange.from).to.match(/^\d{4}-\d{2}-\d{2}$/);
-    expect(defaultRange.to).to.match(/^\d{4}-\d{2}-\d{2}$/);
   });
 
   it("detects active filters from kinds, custom filters, dates, and text search", () => {
-    // Keep references to the fixture controls under assertion.
-    const { from, to } = getDefaultDateRange();
+    // Render a form with checked kind and custom filter.
     document.body.innerHTML = `
       <div id="entity-section">
         <form id="events-form">
           <input type="checkbox" name="kind[]" checked />
-          <input name="date_from" value="${from}" />
-          <input name="date_to" value="${to}" />
+          <input name="date_from" value="" />
+          <input name="date_to" value="" />
           <collapsible-filter name="region" selected='["emea"]'></collapsible-filter>
         </form>
         <input name="ts_query" value="" />
       </div>
     `;
 
-    // Verify detects active filters from kinds, custom filters, dates, and text.
+    // Verify kind and custom filter mark the form active.
     expect(hasActiveFilters("events-form")).to.equal(true);
 
-    // Render the DOM fixture for detecting active filters from kinds, custom.
+    // Render an unfiltered form with blank date inputs.
     document.body.innerHTML = `
       <div id="entity-section">
         <form id="events-form">
-          <input name="date_from" value="${from}" />
-          <input name="date_to" value="${to}" />
+          <input name="date_from" value="" />
+          <input name="date_to" value="" />
         </form>
         <input name="ts_query" value="" />
       </div>
     `;
 
-    // Verify detects active filters from kinds, custom filters, dates, and text.
+    // Verify blank default date inputs are not active.
     expect(hasActiveFilters("events-form")).to.equal(false);
+
+    // Verify setting either date marks the form active unless date range is ignored.
+    document.querySelector('input[name="date_from"]').value = "2026-11-07";
+    expect(hasActiveFilters("events-form")).to.equal(true);
+    expect(hasActiveFilters("events-form", { ignoreDateRange: true })).to.equal(false);
+    document.querySelector('input[name="date_from"]').value = "";
+
+    document.querySelector('input[name="date_to"]').value = "2026-12-31";
+    expect(hasActiveFilters("events-form")).to.equal(true);
+    expect(hasActiveFilters("events-form", { ignoreDateRange: true })).to.equal(false);
+    document.querySelector('input[name="date_to"]').value = "";
 
     // Add a search query and assert the form becomes active.
     document.querySelector('input[name="ts_query"]').value = "cloud native";
@@ -221,12 +225,11 @@ describe("explore filters", () => {
   });
 
   it("ignores text searches outside the active explore section", () => {
-    const { from, to } = getDefaultDateRange();
     document.body.innerHTML = `
       <div id="entity-section">
         <form id="events-form">
-          <input name="date_from" value="${from}" />
-          <input name="date_to" value="${to}" />
+          <input name="date_from" value="" />
+          <input name="date_to" value="" />
         </form>
         <input name="ts_query" value="" />
       </div>
@@ -261,7 +264,6 @@ describe("explore filters", () => {
 
   it("resets filters, custom components, search, and sort inputs back to defaults", async () => {
     // Keep references to the fixture controls under assertion.
-    const { from, to } = getDefaultDateRange();
     const collapsible = document.createElement("collapsible-filter");
     collapsible.cleanSelected = () => {
       collapsible.setAttribute("data-cleared", "true");
@@ -303,8 +305,8 @@ describe("explore filters", () => {
     expect(collapsible.dataset.cleared).to.equal("true");
     expect(multiSelect.dataset.cleared).to.equal("true");
     expect(document.querySelectorAll('input[name="kind[]"]:checked')).to.have.length(0);
-    expect(document.querySelector('input[name="date_from"]')?.value).to.equal(from);
-    expect(document.querySelector('input[name="date_to"]')?.value).to.equal(to);
+    expect(document.querySelector('input[name="date_from"]')?.value).to.equal("");
+    expect(document.querySelector('input[name="date_to"]')?.value).to.equal("");
     expect(document.querySelector('input[name="ts_query"]')?.value).to.equal("");
     expect(document.getElementById("outside-search")?.value).to.equal("dashboard");
     expect(document.getElementById("sort_selector")?.value).to.equal("date-asc");

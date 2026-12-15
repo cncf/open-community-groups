@@ -223,10 +223,18 @@ async fn db_contracts_search_events_minimal_deserializes() -> Result<()> {
         view_mode: Some(ViewMode::Calendar),
         ..Default::default()
     };
+    let upcoming_map_filters = SearchEventsFilters {
+        community: vec!["contract-community".to_string()],
+
+        upcoming_only: Some(true),
+        view_mode: Some(ViewMode::Map),
+        ..Default::default()
+    };
 
     // Search minimal events through the Rust contract, capping the map at one item
     let map_output = db.search_events_minimal(&map_filters, 1).await?;
     let calendar_output = db.search_events_minimal(&calendar_filters, 1000).await?;
+    let upcoming_map_output = db.search_events_minimal(&upcoming_map_filters, 1000).await?;
 
     // Check the capped map payload
     assert_eq!(map_output.events.len(), 1);
@@ -257,6 +265,11 @@ async fn db_contracts_search_events_minimal_deserializes() -> Result<()> {
     assert_eq!(calendar_output.total, 1);
     assert!(calendar_output.bbox.is_none());
     assert!(!calendar_output.truncated);
+
+    // Check upcoming_only map search excludes the past event
+    assert_eq!(upcoming_map_output.total, 1);
+    assert_eq!(upcoming_map_output.events.len(), 1);
+    assert_eq!(upcoming_map_output.events[0].event_id, event_id());
 
     Ok(())
 }

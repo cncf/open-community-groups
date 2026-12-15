@@ -5,7 +5,7 @@
 -- ============================================================================
 
 begin;
-select plan(3);
+select plan(4);
 
 -- ============================================================================
 -- VARIABLES
@@ -47,11 +47,11 @@ select fx_event(:'datelessEventID', :'groupID', :'eventCategoryID');
 -- TESTS
 -- ============================================================================
 
--- Should return the end date when configured
+-- Should be parallel safe so parallel queries can call it
 select is(
-    (select event_effective_ends_at(e) from event e where e.event_id = :'endedEventID'),
-    '2024-01-01 12:00:00+00'::timestamptz,
-    'Should return the end date when configured'
+    (select proparallel from pg_proc where proname = 'event_effective_ends_at'),
+    's'::"char",
+    'Should be parallel safe so parallel queries can call it'
 );
 
 -- Should fall back to the start date without an end date
@@ -66,6 +66,13 @@ select is(
     (select event_effective_ends_at(e) from event e where e.event_id = :'datelessEventID'),
     null::timestamptz,
     'Should return null for dateless events'
+);
+
+-- Should return the end date when configured
+select is(
+    (select event_effective_ends_at(e) from event e where e.event_id = :'endedEventID'),
+    '2024-01-01 12:00:00+00'::timestamptz,
+    'Should return the end date when configured'
 );
 
 -- ============================================================================

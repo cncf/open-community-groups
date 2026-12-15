@@ -5,7 +5,6 @@ use axum::{
         header::{CACHE_CONTROL, CONTENT_TYPE},
     },
 };
-use chrono::{Months, Utc};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -967,14 +966,12 @@ fn test_parse_events_filters_applies_location_and_defaults() {
     let filters = parse_events_filters(&headers, raw_query).expect("filters to be parsed");
 
     // Check the headers location and the normalized defaults were applied
-    let date_from = filters.date_from.expect("date_from to exist");
+    assert_eq!(filters.date_from, None);
+    assert_eq!(filters.date_to, None);
     assert_eq!(filters.event_category, vec!["conference".to_string()]);
     assert_eq!(filters.latitude, Some(51.5));
     assert_eq!(filters.longitude, Some(-0.12));
-    assert_eq!(
-        filters.date_to,
-        date_from.checked_add_months(Months::new(12))
-    );
+    assert_eq!(filters.upcoming_only, Some(true));
     assert_eq!(filters.view_mode, Some(ViewMode::List));
 }
 
@@ -1011,22 +1008,14 @@ fn test_parse_events_filters_rejects_invalid_dates() {
 
 #[test]
 fn test_parse_events_filters_treats_blank_dates_as_missing() {
-    // Capture the dates around parsing
-    let before = Utc::now().date_naive();
+    // Parse filters with blank date bounds
     let filters = parse_events_filters(&HeaderMap::new(), "date_from=&date_to=&view_mode=list")
         .expect("filters to be parsed");
-    let after = Utc::now().date_naive();
 
-    // Check the default date range was applied
-    let date_from = filters.date_from.expect("date_from to exist");
-    assert!(
-        date_from == before || date_from == after,
-        "date_from should match today"
-    );
-    assert_eq!(
-        filters.date_to,
-        date_from.checked_add_months(Months::new(12))
-    );
+    // Check blank date bounds stay unset and default to upcoming events
+    assert_eq!(filters.date_from, None);
+    assert_eq!(filters.date_to, None);
+    assert_eq!(filters.upcoming_only, Some(true));
 }
 
 #[test]
@@ -1111,6 +1100,9 @@ async fn test_search_events_map_success() {
                 && filters.view_mode == Some(ViewMode::Map)
                 && filters.bbox_ne_lat == Some(45.0)
                 && filters.bbox_sw_lon == Some(5.0)
+                && filters.date_from.is_none()
+                && filters.date_to.is_none()
+                && filters.upcoming_only == Some(true)
         })
         .returning(move |_, _| Ok(sample_search_events_minimal_output(event_id)));
     db.expect_search_events().never();

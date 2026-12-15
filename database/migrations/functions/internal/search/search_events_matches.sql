@@ -3,9 +3,11 @@
 -- distance filters use the event location, falling back to the group location,
 -- while the returned location is the event's own location. The bbox is matched
 -- as a planar longitude/latitude rectangle, like the map viewport. Distances are
--- only computed when sorting by distance from the viewer location. A non-empty
--- group selection that resolves to no group matches nothing. Uses PL/pgSQL with
--- `force_custom_plan` so each call is planned with the actual filter values.
+-- only computed when sorting by distance from the viewer location. Date bounds
+-- are interpreted in UTC. When `upcoming_only` is true, only events whose
+-- effective end time has not passed match. A non-empty group selection that
+-- resolves to no group matches nothing. Uses PL/pgSQL with `force_custom_plan`
+-- so each call is planned with the actual filter values.
 create or replace function search_events_matches(p_filters jsonb)
 returns table (
     community_id uuid,
@@ -23,6 +25,7 @@ declare
     v_group_ids uuid[];
     v_kind text[];
     v_sort_by text := coalesce(p_filters->>'sort_by', 'date');
+    v_upcoming_only boolean := coalesce((p_filters->>'upcoming_only')::boolean, false);
 begin
     -- Prepare shared filters and geographic bounds
     select *
@@ -101,10 +104,13 @@ begin
         r.normalized_name = any(v_explore.region) else true end
     and
         case when v_filters.date_from is not null then
-        e.starts_at >= v_filters.date_from else true end
+        e.starts_at >= (v_filters.date_from::timestamp at time zone 'UTC') else true end
     and
         case when v_filters.date_to is not null then
-        e.starts_at < (v_filters.date_to + interval '1 day') else true end
+        e.starts_at < ((v_filters.date_to + 1)::timestamp at time zone 'UTC') else true end
+    and
+        case when v_upcoming_only then
+        event_effective_ends_at(e) >= current_timestamp else true end
     and
         case when v_explore.max_distance is not null and v_explore.user_location is not null then
         st_dwithin(v_explore.user_location, coalesce(e.location, g.location), v_explore.max_distance) else true end

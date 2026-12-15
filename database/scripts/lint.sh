@@ -40,8 +40,9 @@
 #     or renamed by a schema migration.
 #   - Every language sql function declares its volatility (immutable, stable
 #     or volatile) on its language line.
-#   - The visibility predicates called from parallel-planned reads
-#     (is_event_listed, is_event_public, is_group_public) stay parallel safe.
+#   - The shared read helpers called from parallel-planned reads
+#     (event_effective_ends_at, is_event_listed, is_event_public,
+#     is_group_public) stay parallel safe.
 #
 # Test rules:
 #   - pgTAP schema and function tests run in parallel against one database, so
@@ -483,8 +484,13 @@ if [ -n "$unmarked" ]; then
     status=1
 fi
 
-# Visibility predicates called from parallel-planned reads stay parallel safe
-for file in internal/events/is_event_listed.sql internal/events/is_event_public.sql internal/groups/is_group_public.sql; do
+# Shared read helpers called from parallel-planned reads stay parallel safe
+for file in \
+    internal/events/event_effective_ends_at.sql \
+    internal/events/is_event_listed.sql \
+    internal/events/is_event_public.sql \
+    internal/groups/is_group_public.sql
+do
     if ! grep -qE '^\$\$ language sql [a-z]+ parallel safe;$' "$functions_dir/$file"; then
         fail "$functions_dir/$file must stay parallel safe; parallel-planned reads call it"
     fi

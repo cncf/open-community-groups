@@ -1,4 +1,4 @@
-use chrono::TimeZone;
+use chrono::{Months, TimeZone};
 
 use super::*;
 
@@ -13,9 +13,10 @@ fn test_events_filters_normalize_calendar_sets_month_date_range() {
     // Normalize filters in the last month of the year
     filters.normalize(sample_now(2031, 12, 15));
 
-    // Check the range covers the whole month
+    // Check the range covers the whole month without restricting to upcoming events
     assert_eq!(filters.date_from, NaiveDate::from_ymd_opt(2031, 12, 1));
     assert_eq!(filters.date_to, NaiveDate::from_ymd_opt(2031, 12, 31));
+    assert_eq!(filters.upcoming_only, None);
 }
 
 #[test]
@@ -41,37 +42,84 @@ fn test_events_filters_normalize_drops_empty_entries() {
 }
 
 #[test]
-fn test_events_filters_normalize_list_keeps_provided_date_range() {
-    // Setup list filters with date bounds
+fn test_events_filters_normalize_list_disables_upcoming_only_for_past_date_to() {
+    // Setup list filters with only a past end date
     let mut filters = SearchEventsFilters {
-        date_from: NaiveDate::from_ymd_opt(2031, 1, 15),
-        date_to: NaiveDate::from_ymd_opt(2031, 2, 20),
+        date_to: NaiveDate::from_ymd_opt(2031, 1, 14),
         view_mode: Some(ViewMode::List),
         ..Default::default()
     };
 
     // Normalize filters
-    filters.normalize(sample_now(2030, 6, 1));
+    filters.normalize(sample_now(2031, 1, 15));
 
-    // Check the provided range was kept
-    assert_eq!(filters.date_from, NaiveDate::from_ymd_opt(2031, 1, 15));
-    assert_eq!(filters.date_to, NaiveDate::from_ymd_opt(2031, 2, 20));
+    // Check the past end date is kept and upcoming_only stays disabled
+    assert_eq!(filters.date_from, None);
+    assert_eq!(filters.date_to, NaiveDate::from_ymd_opt(2031, 1, 14));
+    assert_eq!(filters.upcoming_only, None);
 }
 
 #[test]
-fn test_events_filters_normalize_list_sets_default_date_range() {
-    // Setup list filters without date bounds
-    let mut filters = SearchEventsFilters {
-        view_mode: Some(ViewMode::List),
-        ..Default::default()
-    };
+fn test_events_filters_normalize_list_enables_upcoming_only_for_today_or_future_date_to() {
+    for date_to in [
+        NaiveDate::from_ymd_opt(2031, 1, 15),
+        NaiveDate::from_ymd_opt(2031, 2, 15),
+    ] {
+        // Setup list filters with only an end date on or after today
+        let mut filters = SearchEventsFilters {
+            date_to,
+            view_mode: Some(ViewMode::List),
+            ..Default::default()
+        };
 
-    // Normalize filters
-    filters.normalize(sample_now(2031, 1, 31));
+        // Normalize filters
+        filters.normalize(sample_now(2031, 1, 15));
 
-    // Check the range starts today and spans twelve months
-    assert_eq!(filters.date_from, NaiveDate::from_ymd_opt(2031, 1, 31));
-    assert_eq!(filters.date_to, NaiveDate::from_ymd_opt(2032, 1, 31));
+        // Check the end date is kept and upcoming_only is enabled
+        assert_eq!(filters.date_from, None);
+        assert_eq!(filters.date_to, date_to);
+        assert_eq!(filters.upcoming_only, Some(true));
+    }
+}
+
+#[test]
+fn test_events_filters_normalize_list_keeps_provided_date_range() {
+    for date_to in [None, NaiveDate::from_ymd_opt(2031, 2, 20)] {
+        // Setup list filters with an explicit start date matching today
+        let mut filters = SearchEventsFilters {
+            date_from: NaiveDate::from_ymd_opt(2030, 6, 1),
+            date_to,
+            view_mode: Some(ViewMode::List),
+            ..Default::default()
+        };
+
+        // Normalize filters
+        filters.normalize(sample_now(2030, 6, 1));
+
+        // Check the provided range was kept without enabling upcoming_only
+        assert_eq!(filters.date_from, NaiveDate::from_ymd_opt(2030, 6, 1));
+        assert_eq!(filters.date_to, date_to);
+        assert_eq!(filters.upcoming_only, None);
+    }
+}
+
+#[test]
+fn test_events_filters_normalize_non_calendar_defaults_to_upcoming_only() {
+    for view_mode in [None, Some(ViewMode::List), Some(ViewMode::Map)] {
+        // Setup non-calendar filters without date bounds
+        let mut filters = SearchEventsFilters {
+            view_mode,
+            ..Default::default()
+        };
+
+        // Normalize filters
+        filters.normalize(sample_now(2031, 1, 31));
+
+        // Check date bounds stay unset and upcoming_only is enabled
+        assert_eq!(filters.date_from, None);
+        assert_eq!(filters.date_to, None);
+        assert_eq!(filters.upcoming_only, Some(true));
+    }
 }
 
 #[test]
@@ -95,6 +143,16 @@ fn test_events_filters_parse_blank_ts_query_as_missing() {
             "{label}: filters should be valid"
         );
     }
+}
+
+#[test]
+fn test_events_filters_parse_ignores_client_upcoming_only() {
+    // Parse a query string attempting to set the server-derived upcoming flag
+    let filters: SearchEventsFilters =
+        serde_qs::from_str("upcoming_only=true&view_mode=list").expect("filters to be parsed");
+
+    // Check the client-supplied value is ignored
+    assert_eq!(filters.upcoming_only, None);
 }
 
 #[test]
@@ -145,30 +203,46 @@ fn test_events_filters_to_raw_query_preserves_custom_values() {
 }
 
 #[test]
-fn test_events_filters_to_raw_query_resets_default_values() {
-    // Generate the raw query of filters using the default dates and sorting
-    let query = with_stable_today(|today| {
-        let filters = SearchEventsFilters {
-            date_from: Some(today),
-            date_to: today.checked_add_months(Months::new(12)),
-            event_category: vec!["meetup".to_string()],
-            limit: Some(20),
-            sort_by: Some("date".to_string()),
-            sort_direction: Some("asc".to_string()),
-            view_mode: Some(ViewMode::List),
-            ..Default::default()
-        };
-        filters.to_raw_query().expect("raw query to be generated")
-    });
+fn test_events_filters_to_raw_query_preserves_today_date_bounds() {
+    // Prepare filters with explicit UTC today and +12-month bounds
+    let today = Utc::now().date_naive();
+    let date_to = today.checked_add_months(Months::new(12)).expect("valid date");
+    let filters = SearchEventsFilters {
+        date_from: Some(today),
+        date_to: Some(date_to),
+        view_mode: Some(ViewMode::List),
+        ..Default::default()
+    };
 
-    // Check only the non-default values remain
+    // Generate raw query
+    let query = filters.to_raw_query().expect("raw query to be generated");
+
+    // Check explicit bounds matching today are kept in the query string
+    assert!(query.contains(&format!("date_from={today}")));
+    assert!(query.contains(&format!("date_to={date_to}")));
+}
+
+#[test]
+fn test_events_filters_to_raw_query_resets_default_values() {
+    // Generate the raw query of filters using default sorting and server-derived fields
+    let filters = SearchEventsFilters {
+        event_category: vec!["meetup".to_string()],
+        limit: Some(20),
+        sort_by: Some("date".to_string()),
+        sort_direction: Some("asc".to_string()),
+        upcoming_only: Some(true),
+        view_mode: Some(ViewMode::List),
+        ..Default::default()
+    };
+    let query = filters.to_raw_query().expect("raw query to be generated");
+
+    // Check only the non-default client values remain
     assert!(query.contains("event_category[0]=meetup"));
     assert!(query.contains("limit=20"));
     assert!(query.contains("view_mode=list"));
-    assert!(!query.contains("date_from"));
-    assert!(!query.contains("date_to"));
     assert!(!query.contains("sort_by"));
     assert!(!query.contains("sort_direction"));
+    assert!(!query.contains("upcoming_only"));
 }
 
 #[test]
@@ -328,17 +402,6 @@ fn test_groups_filters_uses_viewer_location_for_distance_searches() {
 }
 
 // Helpers.
-
-/// Runs `f` with today's UTC date, retrying if the date changes meanwhile.
-fn with_stable_today<T>(f: impl Fn(NaiveDate) -> T) -> T {
-    loop {
-        let today = Utc::now().date_naive();
-        let result = f(today);
-        if Utc::now().date_naive() == today {
-            return result;
-        }
-    }
-}
 
 /// Returns a fixed noon UTC instant for the given date.
 fn sample_now(year: i32, month: u32, day: u32) -> DateTime<Utc> {

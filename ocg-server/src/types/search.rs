@@ -1,7 +1,7 @@
 //! Shared search filter types and helpers used across the application.
 
 use anyhow::Result;
-use chrono::{DateTime, Datelike, Months, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use garde::Validate;
 use serde::{Deserialize, Serialize};
 use serde_with::{NoneAsEmptyString, serde_as, skip_serializing_none};
@@ -112,6 +112,12 @@ pub(crate) struct SearchEventsFilters {
     #[serde(default, deserialize_with = "blank_string_as_none")]
     #[garde(custom(trimmed_non_empty_opt), length(max = MAX_LEN_M))]
     pub ts_query: Option<String>,
+    /// Whether to restrict results to upcoming and in-progress events.
+    ///
+    /// Derived by `normalize`; client-supplied values are ignored.
+    #[serde(skip_deserializing)]
+    #[garde(skip)]
+    pub upcoming_only: Option<bool>,
     /// Display mode for results (list, calendar, or map).
     #[garde(skip)]
     pub view_mode: Option<ViewMode>,
@@ -120,8 +126,10 @@ pub(crate) struct SearchEventsFilters {
 impl SearchEventsFilters {
     /// Normalizes parsed filters by dropping empty entries and applying view defaults.
     ///
-    /// Missing date bounds default to the month of `now` in calendar view, and
-    /// to the twelve months starting on `now` in other views.
+    /// Missing date bounds default to the UTC month of `now` in calendar view.
+    /// In other views, omitted date bounds stay unset and `upcoming_only` is
+    /// enabled when `date_from` is omitted unless `date_to` is before `now`'s
+    /// UTC date.
     pub(crate) fn normalize(&mut self, now: DateTime<Utc>) {
         // Drop entries that are empty strings
         self.event_category.retain(|c| !c.is_empty());
@@ -129,33 +137,28 @@ impl SearchEventsFilters {
         self.group_category.retain(|c| !c.is_empty());
         self.region.retain(|r| !r.is_empty());
 
-        // Default the missing start date for the active view
-        if self.date_from.is_none() {
-            let default_date_from = if self.view_mode == Some(ViewMode::Calendar) {
-                // First day of the current month
-                NaiveDate::from_ymd_opt(now.year(), now.month(), 1).expect("valid date")
-            } else {
-                // Today
-                now.date_naive()
-            };
-            self.date_from = Some(default_date_from);
-        }
+        if self.view_mode == Some(ViewMode::Calendar) {
+            // Default missing start date to the first day of the current month
+            if self.date_from.is_none() {
+                self.date_from =
+                    Some(NaiveDate::from_ymd_opt(now.year(), now.month(), 1).expect("valid date"));
+            }
 
-        // Default the missing end date for the active view
-        if self.date_to.is_none() {
-            let default_to_date = if self.view_mode == Some(ViewMode::Calendar) {
-                // Last day of the current month
-                NaiveDate::from_ymd_opt(now.year(), now.month() + 1, 1)
+            // Default missing end date to the last day of the current month
+            if self.date_to.is_none() {
+                let default_date_to = NaiveDate::from_ymd_opt(now.year(), now.month() + 1, 1)
                     .unwrap_or(NaiveDate::from_ymd_opt(now.year() + 1, 1, 1).expect("valid date"))
                     .pred_opt()
-                    .expect("valid date")
-            } else {
-                // 12 months from now
-                now.date_naive()
-                    .checked_add_months(Months::new(12))
-                    .expect("valid date")
-            };
-            self.date_to = Some(default_to_date);
+                    .expect("valid date");
+                self.date_to = Some(default_date_to);
+            }
+
+            self.upcoming_only = None;
+        } else {
+            // Restrict non-calendar views to upcoming and in-progress events unless an
+            // explicit start date or a past UTC end date was requested
+            let ends_in_past = self.date_to.is_some_and(|date_to| date_to < now.date_naive());
+            self.upcoming_only = (self.date_from.is_none() && !ends_in_past).then_some(true);
         }
     }
 
@@ -169,19 +172,11 @@ impl SearchEventsFilters {
 
 impl ToRawQuery for SearchEventsFilters {
     fn to_raw_query(&self) -> Result<String> {
-        // Reset some filters we don't want to include in the query string
+        // Reset server-derived and default filters we don't want in the query string
         let mut filters = self.clone();
-        let today = Utc::now().date_naive();
-        if filters.date_from == Some(today) {
-            filters.date_from = None;
-        }
-        if let Some(date_to) = today.checked_add_months(Months::new(12))
-            && filters.date_to == Some(date_to)
-        {
-            filters.date_to = None;
-        }
         filters.latitude = None;
         filters.longitude = None;
+        filters.upcoming_only = None;
         if filters.sort_by == Some("date".to_string()) {
             filters.sort_by = None;
         }
