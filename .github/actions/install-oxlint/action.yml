@@ -15,20 +15,22 @@ runs:
       env:
         OXLINT_VERSION: ${{ inputs.version }}
       run: |
-        set -eu
-        case "$OXLINT_VERSION" in
-          ''|*[!0-9.]*) echo "Invalid oxlint version: $OXLINT_VERSION" >&2; exit 1 ;;
-        esac
+        set -euo pipefail
+        if [[ ! "$OXLINT_VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+          echo "Invalid oxlint version: $OXLINT_VERSION" >&2
+          exit 1
+        fi
         arch=$(uname -m)
         case "$arch" in
           x86_64) target="x86_64-unknown-linux-gnu" ;;
           aarch64|arm64) target="aarch64-unknown-linux-gnu" ;;
           *) echo "Unsupported architecture: $arch" >&2; exit 1 ;;
         esac
+        tmp_dir=$(mktemp -d)
+        trap 'rm -rf "$tmp_dir"' EXIT
         curl -sSL --fail --retry 3 \
           "https://github.com/oxc-project/oxc/releases/download/oxlint_v${OXLINT_VERSION}/oxlint-${target}.tar.gz" \
-          -o oxlint.tar.gz
-        tar -xzf oxlint.tar.gz
-        chmod +x "oxlint-${target}"
-        sudo mv "oxlint-${target}" /usr/local/bin/oxlint
-        rm -f oxlint.tar.gz
+          -o "${tmp_dir}/oxlint.tar.gz"
+        tar -xzf "${tmp_dir}/oxlint.tar.gz" -C "$tmp_dir" "oxlint-${target}"
+        chmod +x "${tmp_dir}/oxlint-${target}"
+        sudo mv "${tmp_dir}/oxlint-${target}" /usr/local/bin/oxlint

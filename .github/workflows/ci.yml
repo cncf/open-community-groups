@@ -5,8 +5,7 @@ on:
     branches:
       - main
 
-permissions:
-  contents: read
+permissions: {}
 
 # Cancel stale runs when a PR receives new commits.
 concurrency:
@@ -20,8 +19,9 @@ env:
 jobs:
   changes:
     permissions:
-      pull-requests: read
+      pull-requests: read # Read changed PR files via dorny/paths-filter
     runs-on: ubuntu-latest-4-cores
+    timeout-minutes: 15
     outputs:
       charts: ${{ steps.filter.outputs.charts }}
       database: ${{ steps.filter.outputs.database }}
@@ -139,10 +139,15 @@ jobs:
   audit-dependencies:
     needs: changes
     if: needs.changes.outputs.dependencies == 'true'
+    permissions:
+      contents: read
     runs-on: ubuntu-latest-4-cores
+    timeout-minutes: 15
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
@@ -161,10 +166,15 @@ jobs:
   check-js-files-format:
     needs: changes
     if: needs.changes.outputs.js_lint == 'true'
+    permissions:
+      contents: read
     runs-on: ubuntu-latest-4-cores
+    timeout-minutes: 15
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Run prettier
         uses: creyD/prettier_action@8c18391fdc98ed0d884c6345f03975edac71b8f0 # v4.6
         with:
@@ -190,10 +200,15 @@ jobs:
   lint-theme-colors:
     needs: changes
     if: needs.changes.outputs.theme == 'true'
+    permissions:
+      contents: read
     runs-on: ubuntu-latest-4-cores
+    timeout-minutes: 15
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
@@ -206,10 +221,15 @@ jobs:
   lint-server:
     needs: changes
     if: needs.changes.outputs.server == 'true'
+    permissions:
+      contents: read
     runs-on: ubuntu-latest-8-cores
+    timeout-minutes: 30
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
@@ -229,6 +249,8 @@ jobs:
   lint-dockerfiles:
     needs: changes
     if: needs.changes.outputs.dockerfiles == 'true'
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -256,9 +278,12 @@ jobs:
             context: .
             runs-on: ubuntu-latest-8-cores
     runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 60
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Verify Dockerfile matrix coverage
         if: matrix.name == 'db-migrator'
         run: |
@@ -316,10 +341,15 @@ jobs:
   lint-helm:
     needs: changes
     if: needs.changes.outputs.charts == 'true'
+    permissions:
+      contents: read
     runs-on: ubuntu-latest-4-cores
+    timeout-minutes: 15
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Set up Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
@@ -333,10 +363,15 @@ jobs:
   lint-markdown-files:
     needs: changes
     if: needs.changes.outputs.markdown == 'true'
+    permissions:
+      contents: read
     runs-on: ubuntu-latest-4-cores
+    timeout-minutes: 15
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Run markdownlint
         uses: DavidAnson/markdownlint-cli2-action@07035fd053f7be764496c0f8d8f9f41f98305101 # v22.0.0
         with:
@@ -349,10 +384,15 @@ jobs:
   lint-templates:
     needs: changes
     if: needs.changes.outputs.templates == 'true'
+    permissions:
+      contents: read
     runs-on: ubuntu-latest-4-cores
+    timeout-minutes: 15
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Install djlint
         run: pip install djlint==1.54.0 click==8.4.2
       - name: Run djlint
@@ -365,13 +405,18 @@ jobs:
   test-server:
     needs: changes
     if: needs.changes.outputs.server == 'true'
+    permissions:
+      contents: read
     runs-on: ubuntu-latest-8-cores
+    timeout-minutes: 30
     env:
       # Keep in sync with test-database-contracts and cache.yml (part of the cache key).
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
@@ -388,10 +433,16 @@ jobs:
   test-database:
     needs: changes
     if: needs.changes.outputs.database == 'true'
-    runs-on: ubuntu-latest-4-cores
     permissions:
       contents: read
-      packages: read
+      packages: read # Pull database test images from GHCR
+    runs-on: ubuntu-latest-4-cores
+    timeout-minutes: 30
+    env:
+      PGHOST: postgres
+      PGPASSWORD: tests
+      PGPORT: "5432"
+      PGUSER: tests
     container: ghcr.io/cncf/open-community-groups/db-tests
     services:
       postgres:
@@ -406,31 +457,39 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Run database lint
         run: |
           sh database/scripts/lint.sh
           sh database/scripts/lint-test.sh
       - name: Apply database migrations
         working-directory: ./database/migrations
-        run: TERN_CONF=../../../.github/workflows/tern.conf PGPORT=${{ job.services.postgres.ports[5432] }} ./migrate.sh
+        run: TERN_CONF=../../../.github/workflows/tern.conf ./migrate.sh
       - name: Install pgtap and plpgsql_check database extensions
-        run: PGPASSWORD=tests psql -h postgres -p ${{ job.services.postgres.ports[5432] }} -U tests tests -c 'create extension pgtap;' -c 'create extension plpgsql_check;'
+        run: psql -d tests -c 'create extension pgtap;' -c 'create extension plpgsql_check;'
       - name: Install database test fixtures
         working-directory: ./database/tests
-        run: for file in fixtures/*.sql; do PGPASSWORD=tests psql -h postgres -p ${{ job.services.postgres.ports[5432] }} -U tests tests -q -v ON_ERROR_STOP=1 -f "$file" || exit 1; done
+        run: for file in fixtures/*.sql; do psql -d tests -q -v ON_ERROR_STOP=1 -f "$file" || exit 1; done
       - name: Run database tests
         working-directory: ./database/tests
-        run: PGPASSWORD=tests pg_prove --host postgres --dbname tests --username tests --jobs 4 --verbose $(find schema functions -type f -name '*.sql' | sort)
+        run: pg_prove --dbname tests --jobs 4 --verbose $(find schema functions -type f -name '*.sql' | sort)
       - name: Check database test seed keys
-        run: PGPASSWORD=tests sh database/scripts/check-seed-keys.sh -h postgres -p ${{ job.services.postgres.ports[5432] }} -U tests tests
+        run: sh database/scripts/check-seed-keys.sh -d tests
 
   test-database-migrations:
     needs: changes
     if: needs.changes.outputs.database == 'true'
-    runs-on: ubuntu-latest-4-cores
     permissions:
       contents: read
-      packages: read
+      packages: read # Pull database test images from GHCR
+    runs-on: ubuntu-latest-4-cores
+    timeout-minutes: 30
+    env:
+      PGHOST: postgres
+      PGPASSWORD: tests
+      PGPORT: "5432"
+      PGUSER: tests
     container: ghcr.io/cncf/open-community-groups/db-tests
     services:
       postgres:
@@ -445,16 +504,13 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       # Mirrors `just db-migration-tests`: for each seed file, migrate a fresh
       # database to the schema before the migration, load the seed, migrate the
       # rest plus the functions, and run the matching pgTAP test.
       - name: Run database migration tests
         working-directory: ./database
-        env:
-          PGHOST: postgres
-          PGPASSWORD: tests
-          PGPORT: ${{ job.services.postgres.ports[5432] }}
-          PGUSER: tests
         run: |
           set -eu
           # Print tern's per-migration SQL echo only when it fails.
@@ -481,13 +537,20 @@ jobs:
   test-database-contracts:
     needs: changes
     if: needs.changes.outputs.database_contracts == 'true'
-    runs-on: ubuntu-latest-8-cores
     permissions:
       contents: read
-      packages: read
+      packages: read # Pull database test image from GHCR
+    runs-on: ubuntu-latest-8-cores
+    timeout-minutes: 30
     env:
       # Keep in sync with test-server and cache.yml (part of the cache key).
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      OCG_CONFIG: /tmp/ocg
+      OCG_DB_HOST: 127.0.0.1
+      OCG_DB_PASSWORD: tests
+      OCG_DB_PORT: "5432"
+      OCG_DB_USER: tests
+      OCG_PG_BIN: /usr/bin
     services:
       postgres:
         image: ghcr.io/cncf/open-community-groups/postgres-db-tests
@@ -501,6 +564,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
@@ -521,32 +586,30 @@ jobs:
         uses: ./.github/actions/install-tern
       - name: Create contract test tern config
         run: |
-          mkdir -p /tmp/ocg
-          cat >/tmp/ocg/tern-tests-contract.conf <<EOF
+          mkdir -p "$OCG_CONFIG"
+          cat >"${OCG_CONFIG}/tern-tests-contract.conf" <<EOF
           [database]
-          host = 127.0.0.1
-          port = ${{ job.services.postgres.ports[5432] }}
+          host = ${OCG_DB_HOST}
+          port = ${OCG_DB_PORT}
           database = ocg_tests_contract
-          user = tests
-          password = tests
+          user = ${OCG_DB_USER}
+          password = ${OCG_DB_PASSWORD}
           EOF
       - name: Run database contract tests
-        env:
-          OCG_CONFIG: /tmp/ocg
-          OCG_DB_HOST: 127.0.0.1
-          OCG_DB_PORT: ${{ job.services.postgres.ports[5432] }}
-          OCG_DB_PASSWORD: tests
-          OCG_DB_USER: tests
-          OCG_PG_BIN: /usr/bin
         run: just db-contract-tests
 
   test-frontend:
     needs: changes
     if: needs.changes.outputs.frontend_unit == 'true'
+    permissions:
+      contents: read
     runs-on: ubuntu-latest-4-cores
+    timeout-minutes: 30
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
