@@ -5,14 +5,15 @@ on:
     branches:
       - main
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   build-image:
     name: Build ocg-${{ matrix.name }} image
     if: github.ref == 'refs/heads/main'
     environment: image-publishing
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -27,11 +28,14 @@ jobs:
             dockerfile: ocg-server/Dockerfile
             build_commit_sha: true
     runs-on: ubuntu-latest-4-cores
+    timeout-minutes: 60
     env:
       LOCAL_IMAGE: ocg/${{ matrix.name }}:${{ github.sha }}
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Build ocg-${{ matrix.name }} image
         env:
           BUILD_COMMIT_SHA: ${{ matrix.build_commit_sha }}

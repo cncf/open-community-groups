@@ -7,7 +7,7 @@ inputs:
     required: false
     default: 0.8.0
   sha256:
-    description: Expected SHA-256 of the kubeconform-linux-amd64 release archive.
+    description: Expected SHA-256 of the kubeconform-linux-amd64 release archive for the selected version; update together with version.
     required: false
     default: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
 
@@ -20,14 +20,20 @@ runs:
         KUBECONFORM_SHA256: ${{ inputs.sha256 }}
         KUBECONFORM_VERSION: ${{ inputs.version }}
       run: |
-        set -eu
-        case "$KUBECONFORM_VERSION" in
-          ''|*[!0-9.]*) echo "Invalid kubeconform version: $KUBECONFORM_VERSION" >&2; exit 1 ;;
-        esac
+        set -euo pipefail
+        if [[ ! "$KUBECONFORM_VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+          echo "Invalid kubeconform version: $KUBECONFORM_VERSION" >&2
+          exit 1
+        fi
+        if [[ ! "$KUBECONFORM_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+          echo "Invalid kubeconform SHA-256: $KUBECONFORM_SHA256" >&2
+          exit 1
+        fi
+        tmp_dir=$(mktemp -d)
+        trap 'rm -rf "$tmp_dir"' EXIT
         curl -sSL --fail --retry 3 \
           "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
-          -o kubeconform.tar.gz
-        echo "${KUBECONFORM_SHA256}  kubeconform.tar.gz" | sha256sum -c -
-        tar -xzf kubeconform.tar.gz kubeconform
-        sudo mv kubeconform /usr/local/bin/kubeconform
-        rm -f kubeconform.tar.gz
+          -o "${tmp_dir}/kubeconform.tar.gz"
+        echo "${KUBECONFORM_SHA256}  ${tmp_dir}/kubeconform.tar.gz" | sha256sum -c -
+        tar -xzf "${tmp_dir}/kubeconform.tar.gz" -C "$tmp_dir" kubeconform
+        sudo mv "${tmp_dir}/kubeconform" /usr/local/bin/kubeconform

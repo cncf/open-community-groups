@@ -19,8 +19,7 @@ on:
         type: boolean
         default: false
 
-permissions:
-  contents: read
+permissions: {}
 
 # Cancel stale runs when a PR receives new commits. Dispatch runs get their own group so that
 # back-to-back measurement dispatches on one branch do not cancel each other.
@@ -36,8 +35,9 @@ jobs:
   changes:
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: read # Read changed PR files via dorny/paths-filter
     runs-on: ubuntu-latest-4-cores
+    timeout-minutes: 15
     outputs:
       boundaries: ${{ steps.filter.outputs.boundaries || steps.manual.outputs.boundaries }}
       e2e: ${{ steps.scope.outputs.e2e || steps.manual.outputs.e2e }}
@@ -47,6 +47,8 @@ jobs:
       - name: Checkout code
         if: github.event_name == 'pull_request'
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Determine changed paths
         if: github.event_name == 'pull_request'
@@ -144,7 +146,10 @@ jobs:
   build-server:
     needs: changes
     if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.e2e == 'true' || needs.changes.outputs.boundaries == 'true'
+    permissions:
+      contents: read
     runs-on: ubuntu-latest-8-cores
+    timeout-minutes: 30
     env:
       # Debuginfo is not needed by the e2e suite; skipping it speeds up the build and shrinks the
       # artifact. Keep in sync with cache.yml (part of the cache key).
@@ -152,6 +157,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
@@ -200,9 +207,13 @@ jobs:
       - changes
       - build-server
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.changes.outputs.e2e == 'true')
+    permissions:
+      contents: read
     # The only job that keeps more than 8 cores busy (six stacks); the other e2e jobs run one or
     # two stacks.
     runs-on: ubuntu-latest-16-cores
+    # Keep the default 360m ceiling on manual dispatches (high repeat_each flake measurements).
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 360 || 60 }}
     strategy:
       fail-fast: false
       matrix:
@@ -240,6 +251,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -281,6 +294,8 @@ jobs:
           ls ocg-server/dist/static/css/*.css >/dev/null
 
       - name: Run functional suite
+        # Below the job limit so subsequent !cancelled() steps still run if the suite hangs.
+        timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 345 || 50 }}
         env:
           OCG_E2E_RUN_ARCHIVE: ${{ runner.temp }}/e2e-runs/functional-${{ matrix.shard }}
           REPEAT_EACH: ${{ inputs.repeat_each || 1 }}
@@ -306,8 +321,11 @@ jobs:
       - changes
       - build-server
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.changes.outputs.e2e == 'true')
+    permissions:
+      contents: read
     # Two stacks running WebKit/Firefox plus two debug servers and Postgres contend on 4 cores.
     runs-on: ubuntu-latest-8-cores
+    timeout-minutes: 40
     services:
       postgres:
         image: postgis/postgis:17-3.5
@@ -336,6 +354,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -376,6 +396,7 @@ jobs:
           ls ocg-server/dist/static/css/*.css >/dev/null
 
       - name: Run Firefox and WebKit smoke tests
+        timeout-minutes: 25
         env:
           OCG_E2E_PARALLEL_WORKERS: "2"
           OCG_E2E_RUN_ARCHIVE: ${{ runner.temp }}/e2e-runs/smoke
@@ -399,7 +420,10 @@ jobs:
       - changes
       - build-server
     if: github.event_name == 'pull_request' && fromJSON(needs.changes.outputs.repeat_count) > 0
+    permissions:
+      contents: read
     runs-on: ubuntu-latest-4-cores
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -432,6 +456,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -471,6 +497,7 @@ jobs:
           ls ocg-server/dist/static/css/*.css >/dev/null
 
       - name: Repeat changed specs
+        timeout-minutes: 105
         env:
           SPECS: ${{ matrix.specs }}
           TMPDIR: ${{ runner.temp }}
@@ -498,7 +525,10 @@ jobs:
       - changes
       - build-server
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.changes.outputs.boundaries == 'true')
+    permissions:
+      contents: read
     runs-on: ubuntu-latest-4-cores
+    timeout-minutes: 40
     services:
       postgres:
         image: postgis/postgis:17-3.5
@@ -530,6 +560,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -580,6 +612,7 @@ jobs:
       # Every test runs three times on the same stack, without retries (the README repeat rule):
       # the suite is small, and repeating it always covers changes to the modules it imports.
       - name: Run boundary suite
+        timeout-minutes: 25
         env:
           TMPDIR: ${{ runner.temp }}
         run: just e2e-tests-boundaries --repeat-each=3 --retries=0
@@ -609,10 +642,15 @@ jobs:
       - functional
       - smoke
     if: ${{ !cancelled() && (needs.functional.result != 'skipped' || needs.smoke.result != 'skipped') }}
+    permissions:
+      contents: read
     runs-on: ubuntu-latest-4-cores
+    timeout-minutes: 30
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
